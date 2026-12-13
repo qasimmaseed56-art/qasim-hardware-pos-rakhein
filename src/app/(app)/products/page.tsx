@@ -5,6 +5,7 @@ import { makeT } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { listCategories, listProducts } from "@/lib/services/products";
 import { Badge, Rs } from "@/components/ui";
+import LiveSearch from "@/components/LiveSearch";
 
 export default async function ProductsPage({ searchParams }: PageProps<"/products">) {
   const user = await requireUser("product.view");
@@ -27,7 +28,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
         {manage && <Link href="/products/new" className="btn-primary">{tr("newProduct")}</Link>}
       </div>
       <form className="flex flex-wrap gap-2 mb-4 items-center">
-        <input name="q" defaultValue={q} autoFocus className="input !w-80" placeholder={tr("productSearchPh")} />
+        <LiveSearch placeholder={tr("productSearchPh")} />
         <select name="category" defaultValue={category} className="input !w-56">
           <option value="">{tr("allCategories")}</option>
           {listCategories(db).map((c) => <option key={c}>{c}</option>)}

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useT } from "@/components/I18n";
 import { formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { rankProducts } from "@/lib/search";
 
 export type PickProduct = { id: number; name: string; code: string; unit: string; cost: number; qty: number };
 export type PickLine = { productId: number; name: string; unit: string; qty: string; cost: string };
@@ -26,11 +27,7 @@ export function linesTotal(lines: PickLine[]) {
 export default function ItemPicker({ products, lines, setLines }: { products: PickProduct[]; lines: PickLine[]; setLines: (f: (l: PickLine[]) => PickLine[]) => void }) {
   const tr = useT();
   const [q, setQ] = useState("");
-  const results = useMemo(() => {
-    const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) return [];
-    return products.filter((p) => terms.every((t) => `${p.name} ${p.code}`.toLowerCase().includes(t))).slice(0, 12);
-  }, [q, products]);
+  const results = useMemo(() => rankProducts(products, q, 12), [q, products]);
 
   const add = (p: PickProduct) => {
     setLines((ls) => (ls.some((l) => l.productId === p.id) ? ls : [...ls, { productId: p.id, name: p.name, unit: p.unit, qty: "1", cost: String(p.cost / 100) }]));

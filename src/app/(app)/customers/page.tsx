@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { dueReminders, listCustomers } from "@/lib/services/customers";
 import { localDate } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
+import LiveSearch from "@/components/LiveSearch";
 import NewCustomerForm from "./NewCustomerForm";
 
 export default async function CustomersPage({ searchParams }: PageProps<"/customers">) {
@@ -45,7 +46,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
       <div className="grid lg:grid-cols-[1fr_320px] gap-4">
         <div>
           <form className="flex flex-wrap gap-2 mb-3 items-center">
-            <input name="q" defaultValue={q} className="input !w-72" placeholder={tr("custSearchPh")} />
+            <LiveSearch placeholder={tr("custSearchPh")} className="input !w-72" />
             <label className="flex items-center gap-1"><input type="checkbox" name="balance" value="1" defaultChecked={onlyBalance} /> {tr("onlyWithBalance")}</label>
             <button className="btn-primary">{tr("search")}</button>
           </form>

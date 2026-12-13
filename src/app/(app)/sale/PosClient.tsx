@@ -7,6 +7,7 @@ import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
+import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
 
 export type PosProduct = {
@@ -43,14 +44,10 @@ export default function PosClient({
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
-  const results = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) return products.slice(0, 40);
-    return products.filter((p) => {
-      const hay = `${p.name} ${p.code} ${p.barcode ?? ""}`.toLowerCase();
-      return terms.every((t) => hay.includes(t));
-    }).slice(0, 60);
-  }, [query, products]);
+  const results = useMemo(() => (query.trim() ? rankProducts(products, query, 60) : products.slice(0, 40)), [query, products]);
+  // Suggestions shown right under the search box while typing (arrow keys + Enter, or click).
+  const suggestions = query.trim() ? results.slice(0, 8) : [];
+  const [hi, setHi] = useState(0);
 
   const subtotal = lines.reduce((s, l) => s + lineTotal(byId.get(l.productId)!.price, l.qty), 0);
   let discountPaisa = 0;
@@ -82,12 +79,23 @@ export default function PosClient({
   }
 
   function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" && suggestions.length) { e.preventDefault(); setHi((h) => (h + 1) % suggestions.length); return; }
+    if (e.key === "ArrowUp" && suggestions.length) { e.preventDefault(); setHi((h) => (h - 1 + suggestions.length) % suggestions.length); return; }
+    if (e.key === "Escape") { setQuery(""); return; }
     if (e.key !== "Enter") return;
+    e.preventDefault();
     const q = query.trim().toLowerCase();
     // Barcode scanners type the code and press Enter: add an exact match straight away.
     const exact = products.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
-    const pick = exact ?? (results.length === 1 ? results[0] : null);
-    if (pick) { add(pick); setQuery(""); }
+    const pick = exact ?? suggestions[hi] ?? null;
+    if (pick) pickProduct(pick);
+  }
+
+  function pickProduct(p: PosProduct) {
+    add(p);
+    setQuery("");
+    setHi(0);
+    searchRef.current?.focus();
   }
 
   function reset() {
@@ -151,7 +159,7 @@ export default function PosClient({
   }
 
   const filteredCustomers = customerQuery.trim()
-    ? customers.filter((c) => `${c.name} ${c.phone ?? ""}`.toLowerCase().includes(customerQuery.trim().toLowerCase())).slice(0, 8)
+    ? customers.filter((c) => makeMatcher(customerQuery)!(c.name, c.phone)).slice(0, 8)
     : [];
 
   return (
@@ -162,15 +170,45 @@ export default function PosClient({
           <h1 className="text-2xl font-bold">{tr("saleTitle")}</h1>
           <Link href="/bills" className="ms-auto text-brand-600 underline">{tr("oldBills")}</Link>
         </div>
-        <input
-          ref={searchRef}
-          autoFocus
-          className="input text-xl py-4"
-          placeholder={tr("searchPlaceholder")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onSearchKey}
-        />
+        <div className="relative">
+          <input
+            ref={searchRef}
+            autoFocus
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={suggestions.length > 0}
+            className="input text-xl py-4"
+            placeholder={tr("searchPlaceholder")}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setHi(0); }}
+            onKeyDown={onSearchKey}
+          />
+          {query.trim() !== "" && (
+            <ul role="listbox" className="absolute z-20 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
+              {suggestions.map((p, i) => (
+                <li key={p.id} role="option" aria-selected={i === hi}>
+                  <button
+                    type="button"
+                    onMouseEnter={() => setHi(i)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pickProduct(p)}
+                    className={`w-full text-start px-4 py-2.5 flex items-center gap-3 ${i === hi ? "bg-brand-50" : ""}`}
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="font-semibold block truncate">{p.name}</span>
+                      <span className="text-xs text-gray-500">{p.code}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
+                    </span>
+                    <span className="text-end whitespace-nowrap">
+                      <span className="font-bold text-brand-700 block" dir="ltr">{formatRs(p.price)}</span>
+                      <span className={`text-xs ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {!suggestions.length && <li className="px-4 py-3 text-gray-500">{tr("noProduct")}</li>}
+            </ul>
+          )}
+        </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {results.map((p) => (
             <button key={p.id} onClick={() => add(p)} className="card !p-3 text-start hover:border-brand-600 hover:shadow flex gap-3 items-start">

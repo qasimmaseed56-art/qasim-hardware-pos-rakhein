@@ -3,6 +3,7 @@ import { audit } from "../db";
 import { assertCan, can } from "../permissions";
 import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
+import { rankProducts } from "../search";
 
 export type ProductRow = {
   id: number; name: string; code: string; barcode: string | null; category: string; unit: string;
@@ -30,15 +31,11 @@ export function listProducts(
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }
-  if (opts.q?.trim()) {
-    const terms = opts.q.trim().split(/\s+/);
-    for (const t of terms) {
-      where.push("(name LIKE ? OR code LIKE ? OR barcode = ?)");
-      params.push(`%${t}%`, `%${t}%`, t);
-    }
-  }
-  const sql = `SELECT * FROM products ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY name LIMIT 2000`;
-  return (db.prepare(sql).all(...params) as ProductRow[]).map((p) => visibleProduct(p, actor));
+  const sql = `SELECT * FROM products ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY name`;
+  let rows = db.prepare(sql).all(...params) as ProductRow[];
+  // Text search is done here (not in SQL) so it forgives case, word order and punctuation.
+  if (opts.q?.trim()) rows = rankProducts(rows, opts.q, 2000);
+  return rows.slice(0, 2000).map((p) => visibleProduct(p, actor));
 }
 
 export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | null {

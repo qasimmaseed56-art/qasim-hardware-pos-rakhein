@@ -5,6 +5,7 @@ import { makeT } from "@/lib/i18n";
 import { listSales } from "@/lib/services/sales";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
+import LiveSearch from "@/components/LiveSearch";
 
 export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   const user = await requireUser("sale.view");
@@ -18,7 +19,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
     <div className="max-w-6xl">
       <h1 className="page-title">{tr("bills")}</h1>
       <form className="flex flex-wrap gap-2 mb-4">
-        <input name="q" defaultValue={q} className="input !w-72" placeholder={tr("billSearchPh")} />
+        <LiveSearch placeholder={tr("billSearchPh")} className="input !w-72" />
         <input type="date" name="from" defaultValue={from} className="input !w-44" aria-label={tr("from")} />
         <input type="date" name="to" defaultValue={to} className="input !w-44" aria-label={tr("to")} />
         <button className="btn-primary">{tr("search")}</button>

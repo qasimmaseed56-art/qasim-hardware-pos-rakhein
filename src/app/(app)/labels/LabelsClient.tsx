@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useT } from "@/components/I18n";
 import { code128Svg } from "@/lib/barcode";
 import { formatRs } from "@/lib/money";
+import { rankProducts } from "@/lib/search";
 
 type P = { id: number; name: string; code: string; price: number };
 
@@ -13,11 +14,7 @@ export default function LabelsClient({ products, initialId }: { products: P[]; i
   const [counts, setCounts] = useState<Record<number, number>>(initialId ? { [initialId]: 1 } : {});
   const [showPrice, setShowPrice] = useState(true);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const results = useMemo(() => {
-    const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!terms.length) return [];
-    return products.filter((p) => terms.every((t) => `${p.name} ${p.code}`.toLowerCase().includes(t))).slice(0, 10);
-  }, [q, products]);
+  const results = useMemo(() => rankProducts(products, q, 10), [q, products]);
   const chosen = Object.entries(counts).filter(([, n]) => n > 0).map(([id, n]) => ({ p: byId.get(Number(id))!, n })).filter((x) => x.p);
   const labels = chosen.flatMap(({ p, n }) => Array.from({ length: n }, () => p));
   const svgs = new Map<number, string>();
