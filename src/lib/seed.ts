@@ -1,0 +1,93 @@
+import bcrypt from "bcryptjs";
+import type { DB } from "./db";
+
+// Starter data. Every product and customer here is marked is_dummy = 1 so it can be
+// removed in one step before real catalogue data is imported.
+
+export const DEFAULT_CATEGORIES = [
+  "Pipes & Fittings", "Taps & Mixers", "Sanitary Ware", "Showers", "Locks & Handles",
+  "Tools", "Paint", "Electrical", "Construction Hardware",
+];
+
+export const DEFAULT_UNITS = ["piece", "box", "dozen", "feet", "meter", "kg", "litre", "bundle", "roll", "set"];
+
+// [code, name, category, unit, purchase Rs, sale Rs, qty, reorder]
+const DUMMY_PRODUCTS: [string, string, string, string, number, number, number, number][] = [
+  ["PVC-050", "PVC Pipe 1/2 inch (10 ft)", "Pipes & Fittings", "piece", 320, 400, 120, 20],
+  ["PVC-075", "PVC Pipe 3/4 inch (10 ft)", "Pipes & Fittings", "piece", 450, 560, 90, 20],
+  ["PVC-100", "PVC Pipe 1 inch (10 ft)", "Pipes & Fittings", "piece", 620, 760, 60, 15],
+  ["PPR-050", "PPR Pipe 1/2 inch (per ft)", "Pipes & Fittings", "feet", 38, 50, 800, 100],
+  ["ELB-050", "PVC Elbow 1/2 inch", "Pipes & Fittings", "piece", 18, 30, 400, 50],
+  ["TEE-050", "PVC Tee 1/2 inch", "Pipes & Fittings", "piece", 22, 35, 300, 50],
+  ["SOC-075", "PVC Socket 3/4 inch", "Pipes & Fittings", "piece", 20, 32, 250, 50],
+  ["TAP-PIL", "Pillar Tap Chrome", "Taps & Mixers", "piece", 850, 1150, 25, 5],
+  ["TAP-BIB", "Bib Cock Brass", "Taps & Mixers", "piece", 650, 900, 30, 5],
+  ["MIX-SNK", "Sink Mixer Single Lever", "Taps & Mixers", "piece", 3200, 4200, 10, 3],
+  ["MIX-BTH", "Bath Mixer with Shower Set", "Taps & Mixers", "set", 7800, 9800, 6, 2],
+  ["BSN-WHT", "Wash Basin White 20 inch", "Sanitary Ware", "piece", 4200, 5500, 8, 2],
+  ["WC-CMD", "Commode Set (one piece)", "Sanitary Ware", "set", 16500, 21000, 4, 1],
+  ["WC-IND", "Indian Seat (W.C. Pan)", "Sanitary Ware", "piece", 2600, 3400, 7, 2],
+  ["SHW-HND", "Hand Shower with Pipe", "Showers", "set", 900, 1300, 20, 5],
+  ["SHW-RAI", "Rain Shower Head 8 inch", "Showers", "piece", 2400, 3200, 9, 3],
+  ["LCK-MRT", "Mortise Lock Set", "Locks & Handles", "set", 2100, 2800, 12, 3],
+  ["LCK-PAD", "Pad Lock 50mm", "Locks & Handles", "piece", 450, 650, 35, 10],
+  ["HND-DOR", "Door Handle Steel", "Locks & Handles", "piece", 380, 550, 40, 10],
+  ["TL-HAM", "Claw Hammer 500g", "Tools", "piece", 650, 900, 15, 4],
+  ["TL-PLR", "Plier 8 inch", "Tools", "piece", 480, 700, 18, 4],
+  ["TL-TPE", "Measuring Tape 5m", "Tools", "piece", 300, 450, 25, 5],
+  ["TL-TFL", "Teflon Tape", "Tools", "piece", 25, 50, 300, 50],
+  ["PNT-EML-1", "Enamel Paint White (1 litre)", "Paint", "litre", 1100, 1400, 30, 6],
+  ["PNT-EML-4", "Enamel Paint White (4 litre)", "Paint", "piece", 4100, 5000, 12, 3],
+  ["PNT-PRM", "Wall Primer (4 litre)", "Paint", "piece", 2300, 2900, 10, 3],
+  ["ELC-WIR", "Electric Wire 7/29 (per meter)", "Electrical", "meter", 95, 130, 500, 100],
+  ["NAL-3", "Steel Nails 3 inch", "Construction Hardware", "kg", 290, 380, 50, 10],
+  ["SCR-BOX", "Wood Screws (box of 100)", "Construction Hardware", "box", 180, 260, 40, 10],
+  ["CEM-WHT", "White Cement (1 kg)", "Construction Hardware", "kg", 120, 170, 60, 15],
+];
+
+const DUMMY_CUSTOMERS: [string, string][] = [
+  ["Ali Plumber (dummy)", "0300-0000001"],
+  ["Ahmed Contractor (dummy)", "0300-0000002"],
+  ["Bilal Builders (dummy)", "0300-0000003"],
+];
+
+export const DEFAULT_OWNER = { username: "owner", password: "owner123", name: "Owner" };
+
+export function seedIfEmpty(db: DB) {
+  const userCount = (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c;
+  if (userCount > 0) return;
+
+  const now = new Date().toISOString();
+  const tx = db.transaction(() => {
+    const ownerUsername = process.env.OWNER_USERNAME ?? DEFAULT_OWNER.username;
+    const ownerPassword = process.env.OWNER_PASSWORD ?? DEFAULT_OWNER.password;
+    db.prepare(
+      "INSERT INTO users(name, username, password_hash, role, created_at) VALUES (?,?,?,?,?)",
+    ).run(DEFAULT_OWNER.name, ownerUsername, bcrypt.hashSync(ownerPassword, 10), "owner", now);
+
+    const insCat = db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)");
+    DEFAULT_CATEGORIES.forEach((c) => insCat.run(c));
+    const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
+    DEFAULT_UNITS.forEach((u) => insUnit.run(u));
+
+    db.prepare("INSERT INTO customers(name, is_walkin, created_at) VALUES ('Walk-in Customer', 1, ?)").run(now);
+
+    if (process.env.SEED_DUMMY_DATA === "false") return;
+
+    const insProd = db.prepare(
+      `INSERT INTO products(name, code, category, unit, purchase_price, sale_price, quantity, reorder_level, is_dummy, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,1,?,?)`,
+    );
+    const insMove = db.prepare(
+      `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
+       VALUES (?,?, 'opening', ?, ?, 'Dummy opening stock', 1)`,
+    );
+    for (const [code, name, cat, unit, cost, price, qty, reorder] of DUMMY_PRODUCTS) {
+      const r = insProd.run(name, code, cat, unit, cost * 100, price * 100, qty, reorder, now, now);
+      insMove.run(r.lastInsertRowid, now, qty, qty);
+    }
+    const insCust = db.prepare("INSERT INTO customers(name, phone, is_dummy, created_at) VALUES (?,?,1,?)");
+    DUMMY_CUSTOMERS.forEach(([n, p]) => insCust.run(n, p, now));
+  });
+  tx();
+}

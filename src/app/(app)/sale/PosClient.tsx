@@ -1,0 +1,351 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { completeSaleAction, createCustomerAction } from "@/app/actions";
+import { formatRs, lineTotal, toPaisa } from "@/lib/money";
+import type { PaymentMethod } from "@/lib/services/sales";
+
+export type PosProduct = {
+  id: number; name: string; code: string; barcode: string | null; unit: string; price: number; qty: number;
+  category: string; photo: string | null;
+};
+type Customer = { id: number; name: string; phone: string | null; balance: number };
+type Line = { productId: number; qty: number };
+type PayRow = { method: PaymentMethod; amount: string };
+
+const METHODS: { id: PaymentMethod; label: string }[] = [
+  { id: "cash", label: "Cash" }, { id: "card", label: "Card" }, { id: "bank", label: "Bank Transfer" },
+  { id: "easypaisa", label: "Easypaisa" }, { id: "jazzcash", label: "JazzCash" },
+];
+
+const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+export default function PosClient({
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer, completeLabel,
+}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean; completeLabel: string }) {
+  const [query, setQuery] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [customers, setCustomers] = useState(initialCustomers);
+  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
+  const [discount, setDiscount] = useState("");
+  const [pays, setPays] = useState<PayRow[]>([{ method: "cash", amount: "" }]);
+  const [dueDays, setDueDays] = useState(15);
+  const [error, setError] = useState<string | null>(null);
+  const [stockWarning, setStockWarning] = useState<string | null>(null);
+  const [done, setDone] = useState<{ saleId: number; billNo: string; change: number; credit: number; total: number } | null>(null);
+  const [txnId, setTxnId] = useState(newTxnId);
+  const [pending, startTransition] = useTransition();
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+
+  const results = useMemo(() => {
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return products.slice(0, 40);
+    return products.filter((p) => {
+      const hay = `${p.name} ${p.code} ${p.barcode ?? ""}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    }).slice(0, 60);
+  }, [query, products]);
+
+  const subtotal = lines.reduce((s, l) => s + lineTotal(byId.get(l.productId)!.price, l.qty), 0);
+  let discountPaisa = 0;
+  try { discountPaisa = discount.trim() ? toPaisa(discount) : 0; } catch { discountPaisa = 0; }
+  const total = Math.max(0, subtotal - discountPaisa);
+  // A single empty cash row means "customer pays the full amount in cash".
+  const payPaisa = pays.map((p) => {
+    if (p.amount.trim() === "") return pays.length === 1 ? total : 0;
+    try { return toPaisa(p.amount); } catch { return 0; }
+  });
+  const received = payPaisa.reduce((a, b) => a + b, 0);
+  const credit = Math.max(0, total - received);
+  const change = Math.max(0, received - total);
+  const customer = customers.find((c) => c.id === customerId) ?? null;
+
+  function add(p: PosProduct) {
+    setError(null);
+    setStockWarning(null);
+    setLines((ls) => {
+      const i = ls.findIndex((l) => l.productId === p.id);
+      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+      return [...ls, { productId: p.id, qty: 1 }];
+    });
+  }
+
+  function setQty(productId: number, qty: number) {
+    setStockWarning(null);
+    setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== productId) : ls.map((l) => (l.productId === productId ? { ...l, qty } : l))));
+  }
+
+  function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter") return;
+    const q = query.trim().toLowerCase();
+    // Barcode scanners type the code and press Enter: add an exact match straight away.
+    const exact = products.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
+    const pick = exact ?? (results.length === 1 ? results[0] : null);
+    if (pick) { add(pick); setQuery(""); }
+  }
+
+  function reset() {
+    setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
+    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery("");
+    setTimeout(() => searchRef.current?.focus(), 0);
+  }
+
+  function submit(allowNegativeStock = false) {
+    setError(null);
+    if (!lines.length) return setError("Pehle bill mein product add karein.");
+    if (discountPaisa > subtotal) return setError("Discount bill se zyada nahi ho sakta.");
+    if (credit > 0 && !customer) return setError(`${formatRs(credit)} baqi hai. Udhaar ke liye customer chunein, ya poori raqam likhein.`);
+    startTransition(async () => {
+      const r = await completeSaleAction({
+        clientTxnId: txnId,
+        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty })),
+        discount: discountPaisa,
+        customerId,
+        payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
+        dueDays: credit > 0 ? dueDays : null,
+        allowNegativeStock,
+      });
+      if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total });
+      else if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
+      else setError(r.error);
+    });
+  }
+
+  if (done) {
+    return (
+      <div className="max-w-lg mx-auto card text-center space-y-4 mt-8">
+        <div className="text-5xl">✅</div>
+        <h1 className="text-2xl font-bold">Bill save ho gaya</h1>
+        <div className="text-lg">Bill No: <b>{done.billNo}</b></div>
+        <div className="text-lg">Total: <b>{formatRs(done.total)}</b></div>
+        {done.change > 0 && <div className="text-2xl font-bold text-green-700">Wapis dein (change): {formatRs(done.change)}</div>}
+        {done.credit > 0 && <div className="text-lg text-amber-700">Udhaar: {formatRs(done.credit)}</div>}
+        <div className="flex gap-3 justify-center pt-2">
+          <a className="btn-light" href={`/receipt/${done.saleId}`} target="_blank">🖨️ Receipt Print</a>
+          <button className="btn-primary" onClick={reset} autoFocus>🧾 Naya Bill</button>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredCustomers = customerQuery.trim()
+    ? customers.filter((c) => `${c.name} ${c.phone ?? ""}`.toLowerCase().includes(customerQuery.trim().toLowerCase())).slice(0, 8)
+    : [];
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_440px]">
+      {/* Product finder */}
+      <section className="min-w-0">
+        <div className="flex items-center gap-3 mb-3">
+          <h1 className="text-2xl font-bold">Naya Bill</h1>
+          <Link href="/bills" className="ml-auto text-brand-600 underline">Purane bills</Link>
+        </div>
+        <input
+          ref={searchRef}
+          autoFocus
+          className="input text-xl py-4"
+          placeholder="🔍 Product ka naam, code ya barcode likhein / scan karein"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKey}
+        />
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+          {results.map((p) => (
+            <button key={p.id} onClick={() => add(p)} className="card !p-3 text-left hover:border-brand-600 hover:shadow flex gap-3 items-start">
+              {p.photo ? <img src={p.photo} alt="" className="w-14 h-14 object-cover rounded" /> : <div className="w-14 h-14 rounded bg-gray-100 flex items-center justify-center text-2xl">📦</div>}
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold leading-tight">{p.name}</div>
+                <div className="text-xs text-gray-500">{p.code} · {p.unit}</div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 mt-1">
+                  <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(p.price)}</span>
+                  <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>Stock: {p.qty}</span>
+                </div>
+              </div>
+            </button>
+          ))}
+          {!results.length && <div className="text-gray-500 p-4">Koi product nahi mila.</div>}
+        </div>
+      </section>
+
+      {/* On phones the bill is below the product list: a bottom bar jumps to it. */}
+      {lines.length > 0 && (
+        <a href="#bill" className="lg:hidden fixed bottom-3 left-3 right-3 z-20 btn-success text-lg shadow-lg">
+          🧾 Bill dekhein ({lines.length}) — {formatRs(total)}
+        </a>
+      )}
+
+      {/* Current bill */}
+      <section id="bill" className="card !p-4 lg:sticky lg:top-4 self-start space-y-4 scroll-mt-4">
+        <div>
+          <h2 className="font-bold text-lg mb-2">Bill ({lines.length} items)</h2>
+          {!lines.length && <p className="text-gray-500">Product par click karein, woh yahan aa jayega.</p>}
+          <ul className="divide-y">
+            {lines.map((l) => {
+              const p = byId.get(l.productId)!;
+              const over = l.qty > p.qty;
+              return (
+                <li key={l.productId} className="py-2">
+                  <div className="flex justify-between gap-2">
+                    <div className="font-semibold leading-tight">{p.name}</div>
+                    <button className="text-red-600 text-sm" onClick={() => setQty(p.id, 0)} aria-label="Remove">✕</button>
+                  </div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <button className="btn-light !px-3 !py-1 text-lg" onClick={() => setQty(p.id, Math.round((l.qty - 1) * 1000) / 1000)}>−</button>
+                    <input
+                      className="input !w-20 !py-1 text-center"
+                      inputMode="decimal"
+                      value={l.qty}
+                      onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setQty(p.id, v); }}
+                    />
+                    <button className="btn-light !px-3 !py-1 text-lg" onClick={() => setQty(p.id, l.qty + 1)}>+</button>
+                    <span className="text-sm text-gray-500">{p.unit} × {formatRs(p.price)}</span>
+                    <span className="ml-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
+                  </div>
+                  {over && <div className="text-xs text-red-600 mt-1">Stock mein sirf {p.qty} hai</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {/* Customer */}
+        <div>
+          <label className="label">Customer</label>
+          {customer ? (
+            <div className="flex items-center justify-between rounded-lg bg-brand-50 px-3 py-2">
+              <div>
+                <div className="font-semibold">{customer.name}</div>
+                <div className="text-xs text-gray-600">{customer.phone} {customer.balance > 0 && `· Pehle ka udhaar ${formatRs(customer.balance)}`}</div>
+              </div>
+              <button className="text-sm text-brand-700 underline" onClick={() => setCustomerId(null)}>Badlein</button>
+            </div>
+          ) : (
+            <div className="relative">
+              <input className="input" placeholder="Walk-in Customer (naam/phone se talaash)" value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+              {filteredCustomers.length > 0 && (
+                <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow">
+                  {filteredCustomers.map((c) => (
+                    <li key={c.id}>
+                      <button className="w-full text-left px-3 py-2 hover:bg-gray-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
+                        {c.name} <span className="text-gray-500 text-sm">{c.phone}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canAddCustomer && !showNewCustomer && (
+                <button className="text-sm text-brand-700 underline mt-1" onClick={() => setShowNewCustomer(true)}>+ Naya customer</button>
+              )}
+              {showNewCustomer && (
+                <NewCustomer
+                  initialName={customerQuery}
+                  onCancel={() => setShowNewCustomer(false)}
+                  onCreated={(c) => { setCustomers((cs) => [...cs, c]); setCustomerId(c.id); setShowNewCustomer(false); setCustomerQuery(""); }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Discount */}
+        <div>
+          <label className="label" htmlFor="discount">Discount (Rs) — agar dena ho</label>
+          <input id="discount" className="input" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+        </div>
+
+        {/* Payment */}
+        <div>
+          <label className="label">Payment</label>
+          <div className="space-y-2">
+            {pays.map((p, i) => (
+              <div key={i} className="flex gap-2">
+                <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
+                  {METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  placeholder={pays.length === 1 ? `Poori raqam: ${formatRs(total)}` : "Raqam"}
+                  value={p.amount}
+                  onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
+                />
+                {pays.length > 1 && <button className="text-red-600 px-2" onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}>✕</button>}
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-3 mt-2 text-sm">
+            <button className="text-brand-700 underline" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>+ Aur payment method</button>
+            <button className="text-amber-700 underline" onClick={() => setPays([{ method: "cash", amount: "0" }])}>Poora udhaar</button>
+          </div>
+          {credit > 0 && (
+            <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
+              <div className="font-semibold text-amber-800">Udhaar: {formatRs(credit)}</div>
+              <div className="flex gap-2 mt-2 items-center">
+                <span className="text-sm">Wapsi kab:</span>
+                {[7, 15, 30].map((d) => (
+                  <button key={d} className={`btn !py-1 !px-3 ${dueDays === d ? "bg-amber-600 text-white" : "bg-white border"}`} onClick={() => setDueDays(d)}>{d} din</button>
+                ))}
+              </div>
+              {!customer && <div className="text-sm text-red-700 mt-1">Udhaar ke liye customer chunna zaroori hai.</div>}
+            </div>
+          )}
+        </div>
+
+        {/* Summary */}
+        <div className="rounded-lg bg-gray-50 p-3 space-y-1">
+          <Row label="Subtotal" value={formatRs(subtotal)} />
+          {discountPaisa > 0 && <Row label="Discount" value={"− " + formatRs(discountPaisa)} />}
+          <Row label="Total" value={formatRs(total)} big />
+          <Row label="Mila (received)" value={formatRs(received)} />
+          {change > 0 && <Row label="Wapis (change)" value={formatRs(change)} green />}
+        </div>
+
+        {error && <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-800">{error}</div>}
+        {stockWarning && (
+          <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
+            <div>{stockWarning}</div>
+            {canOverrideStock && <button className="btn-danger w-full" disabled={pending} onClick={() => submit(true)}>Phir bhi bill banayein (Owner)</button>}
+          </div>
+        )}
+        <button className="btn-success w-full text-xl py-4" disabled={pending || !lines.length} onClick={() => submit(false)}>
+          {pending ? "Save ho raha hai..." : `✔ ${completeLabel} — ${formatRs(total)}`}
+        </button>
+        {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>Bill khali karein</button>}
+      </section>
+    </div>
+  );
+}
+
+function Row({ label, value, big, green }: { label: string; value: string; big?: boolean; green?: boolean }) {
+  return (
+    <div className={`flex justify-between ${big ? "text-xl font-bold border-t pt-1" : ""} ${green ? "text-green-700 font-bold" : ""}`}>
+      <span>{label}</span><span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function NewCustomer({ initialName, onCreated, onCancel }: { initialName: string; onCreated: (c: Customer) => void; onCancel: () => void }) {
+  const [name, setName] = useState(initialName);
+  const [phone, setPhone] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="mt-2 rounded-lg border p-3 space-y-2">
+      <input className="input" placeholder="Naam" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="input" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {err && <div className="text-sm text-red-700">{err}</div>}
+      <div className="flex gap-2">
+        <button className="btn-primary !py-1.5" disabled={pending} onClick={() => start(async () => {
+          const r = await createCustomerAction({ name, phone });
+          if (r.ok) onCreated({ id: r.data, name, phone, balance: 0 }); else setErr(r.error);
+        })}>Save</button>
+        <button className="btn-light !py-1.5" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}

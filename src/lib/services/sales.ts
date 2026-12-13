@@ -1,0 +1,266 @@
+import type { DB } from "../db";
+import { audit, nextCounter } from "../db";
+import { assertCan, can } from "../permissions";
+import { lineTotal } from "../money";
+import { addDays, localDate, nowIso } from "../time";
+import { type Actor, UserError } from "./actor";
+import { round3, type ProductRow } from "./products";
+
+export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export type SaleInput = {
+  clientTxnId: string;                       // unique id made by the browser; repeats are ignored
+  items: { productId: number; quantity: number }[];
+  discount: number;                          // paisa
+  customerId: number | null;                 // null = walk-in
+  payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
+  dueDays?: number | null;                   // for udhaar
+  allowNegativeStock?: boolean;              // Owner only
+};
+
+export type SaleResult = {
+  saleId: number; billNo: string; total: number; paid: number; change: number; credit: number; duplicate: boolean;
+};
+
+export function walkInCustomerId(db: DB): number {
+  return (db.prepare("SELECT id FROM customers WHERE is_walkin = 1 LIMIT 1").get() as { id: number }).id;
+}
+
+/**
+ * Save a bill. Prices and costs always come from the database, never from the browser.
+ * Saving the bill, the payments and the stock decrease happen in one transaction.
+ */
+export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult {
+  assertCan(actor.role, "sale.create");
+  if (!input.clientTxnId || input.clientTxnId.length < 8) throw new UserError("Transaction id missing.");
+
+  // Idempotency: the same bill sent twice (double click, offline retry) is saved once.
+  const existing = db.prepare("SELECT id FROM sales WHERE client_txn_id = ?").get(input.clientTxnId) as { id: number } | undefined;
+  if (existing) return { ...summarize(db, existing.id), duplicate: true };
+
+  if (!input.items?.length) throw new UserError("Bill mein koi item nahi hai.");
+  const merged = new Map<number, number>();
+  for (const it of input.items) {
+    if (!(it.quantity > 0) || !Number.isFinite(it.quantity)) throw new UserError("Quantity sahi nahi hai.");
+    merged.set(it.productId, round3((merged.get(it.productId) ?? 0) + it.quantity));
+  }
+  const discount = input.discount ?? 0;
+  if (!Number.isInteger(discount) || discount < 0) throw new UserError("Discount sahi nahi hai.");
+  for (const p of input.payments ?? []) {
+    if (!PAYMENT_METHODS.includes(p.method)) throw new UserError("Payment method sahi nahi hai.");
+    if (!Number.isInteger(p.amount) || p.amount < 0) throw new UserError("Payment amount sahi nahi hai.");
+  }
+  const allowNegative = !!input.allowNegativeStock;
+  if (allowNegative) assertCan(actor.role, "sale.allow_negative_stock");
+
+  return db.transaction((): SaleResult => {
+    const now = nowIso();
+    const today = localDate();
+    const getProduct = db.prepare("SELECT * FROM products WHERE id = ?");
+
+    const lines: { p: ProductRow; qty: number; total: number }[] = [];
+    const shortages: { name: string; available: number; requested: number }[] = [];
+    for (const [productId, qty] of merged) {
+      const p = getProduct.get(productId) as ProductRow | undefined;
+      if (!p || !p.active) throw new UserError("Bill mein aik product ab available nahi hai.");
+      if (p.quantity < qty) shortages.push({ name: p.name, available: p.quantity, requested: qty });
+      lines.push({ p, qty, total: lineTotal(p.sale_price, qty) });
+    }
+    if (shortages.length && !allowNegative) {
+      const canOverride = can(actor.role, "sale.allow_negative_stock");
+      throw new UserError(
+        "Stock kam hai: " + shortages.map((s) => `${s.name} (maujood ${s.available}, chahiye ${s.requested})`).join(", "),
+        canOverride ? "INSUFFICIENT_STOCK_OVERRIDABLE" : "INSUFFICIENT_STOCK",
+        shortages,
+      );
+    }
+
+    const subtotal = lines.reduce((s, l) => s + l.total, 0);
+    if (discount > subtotal) throw new UserError("Discount bill se zyada nahi ho sakta.");
+    const total = subtotal - discount;
+
+    const tendered = (input.payments ?? []).filter((p) => p.amount > 0);
+    const received = tendered.reduce((s, p) => s + p.amount, 0);
+    const credit = Math.max(0, total - received);
+    const changeDue = Math.max(0, received - total);
+    // Change can only be given back from cash.
+    const cashTendered = tendered.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
+    if (changeDue > cashTendered) throw new UserError("Card/bank/mobile payment bill se zyada nahi ho sakti.");
+
+    const walkIn = walkInCustomerId(db);
+    const customerId = input.customerId ?? walkIn;
+    const customer = db.prepare("SELECT id, is_walkin FROM customers WHERE id = ?").get(customerId) as { id: number; is_walkin: number } | undefined;
+    if (!customer) throw new UserError("Customer nahi mila.");
+    let dueDate: string | null = null;
+    if (credit > 0) {
+      if (customer.is_walkin) throw new UserError("Udhaar ke liye customer chunna zaroori hai.");
+      const days = input.dueDays ?? 0;
+      if (!Number.isInteger(days) || days < 0 || days > 365) throw new UserError("Due date sahi nahi hai.");
+      dueDate = addDays(today, days);
+    }
+
+    const billNo = "QH-" + String(nextCounter(db, "bill")).padStart(6, "0");
+    const saleId = Number(
+      db.prepare(
+        `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,
+                           paid_amount, change_given, credit_amount, due_date)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(billNo, input.clientTxnId, now, today, actor.id, customerId, subtotal, discount, total,
+        total - credit, changeDue, credit, dueDate).lastInsertRowid,
+    );
+
+    const insItem = db.prepare(
+      `INSERT INTO sale_items(sale_id, product_id, product_name, unit, quantity, sale_price, cost_price, line_total)
+       VALUES (?,?,?,?,?,?,?,?)`,
+    );
+    const updQty = db.prepare("UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?");
+    const insMove = db.prepare(
+      `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reference, reason, user_id)
+       VALUES (?,?, 'sale', ?, ?, ?, ?, ?)`,
+    );
+    for (const l of lines) {
+      insItem.run(saleId, l.p.id, l.p.name, l.p.unit, l.qty, l.p.sale_price, l.p.purchase_price, l.total);
+      const balance = round3(l.p.quantity - l.qty);
+      updQty.run(balance, now, l.p.id);
+      insMove.run(l.p.id, now, -l.qty, balance, billNo, balance < 0 ? "Owner approved negative stock" : null, actor.id);
+    }
+
+    // Record what was actually kept: change is taken out of the cash amount.
+    let changeLeft = changeDue;
+    const insPay = db.prepare(
+      `INSERT INTO payments(created_at, local_date, kind, direction, method, amount, sale_id, customer_id, user_id)
+       VALUES (?,?, 'sale', 'in', ?, ?, ?, ?, ?)`,
+    );
+    for (const p of tendered) {
+      let amount = p.amount;
+      if (p.method === "cash" && changeLeft > 0) {
+        const take = Math.min(changeLeft, amount);
+        amount -= take;
+        changeLeft -= take;
+      }
+      if (amount > 0) insPay.run(now, today, p.method, amount, saleId, customerId, actor.id);
+    }
+
+    if (shortages.length) {
+      audit(db, { userId: actor.id, action: "sale.negative_stock", target: `sale:${saleId}`, after: shortages });
+    }
+    return { saleId, billNo, total, paid: total - credit, change: changeDue, credit, duplicate: false };
+  })();
+}
+
+function summarize(db: DB, saleId: number) {
+  const s = db.prepare("SELECT id, bill_no, total, paid_amount, change_given, credit_amount FROM sales WHERE id = ?").get(saleId) as {
+    id: number; bill_no: string; total: number; paid_amount: number; change_given: number; credit_amount: number;
+  };
+  return { saleId: s.id, billNo: s.bill_no, total: s.total, paid: s.paid_amount, change: s.change_given, credit: s.credit_amount };
+}
+
+export type SaleItemView = {
+  id: number; product_id: number; product_name: string; unit: string; quantity: number; sale_price: number;
+  line_total: number; cost_price?: number; profit?: number;
+};
+
+export type SaleView = {
+  id: number; bill_no: string; created_at: string; local_date: string; user_name: string;
+  customer_id: number; customer_name: string; customer_phone: string | null; is_walkin: number;
+  subtotal: number; discount: number; total: number; paid_amount: number; change_given: number;
+  credit_amount: number; credit_paid: number; due_date: string | null; status: string;
+  cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null;
+  items: SaleItemView[]; payments: { method: string; amount: number }[];
+  profit?: number;
+};
+
+export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
+  assertCan(actor.role, "sale.view");
+  const s = db.prepare(
+    `SELECT s.*, u.name AS user_name, c.name AS customer_name, c.phone AS customer_phone, c.is_walkin,
+            cu.name AS cancelled_by_name
+     FROM sales s JOIN users u ON u.id = s.user_id JOIN customers c ON c.id = s.customer_id
+     LEFT JOIN users cu ON cu.id = s.cancelled_by WHERE s.id = ?`,
+  ).get(id) as Omit<SaleView, "items" | "payments"> | undefined;
+  if (!s) return null;
+  const showCost = can(actor.role, "product.view_cost");
+  const rawItems = db.prepare("SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id").all(id) as (SaleItemView & { cost_price: number })[];
+  const items = rawItems.map((i) => {
+    const base: SaleItemView = {
+      id: i.id, product_id: i.product_id, product_name: i.product_name, unit: i.unit, quantity: i.quantity,
+      sale_price: i.sale_price, line_total: i.line_total,
+    };
+    if (showCost) {
+      base.cost_price = i.cost_price;
+      base.profit = i.line_total - Math.round(i.cost_price * i.quantity);
+    }
+    return base;
+  });
+  const payments = db.prepare("SELECT method, amount FROM payments WHERE sale_id = ? AND kind = 'sale'").all(id) as { method: string; amount: number }[];
+  const view: SaleView = { ...s, items, payments };
+  if (showCost) view.profit = items.reduce((a, i) => a + (i.profit ?? 0), 0) - s.discount;
+  return view;
+}
+
+export type SaleListRow = {
+  id: number; bill_no: string; created_at: string; customer_name: string; subtotal: number; discount: number;
+  total: number; credit_amount: number; status: string;
+};
+
+export function listSales(db: DB, actor: Actor, opts: { q?: string; from?: string; to?: string } = {}): SaleListRow[] {
+  assertCan(actor.role, "sale.view");
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (opts.from) { where.push("s.local_date >= ?"); params.push(opts.from); }
+  if (opts.to) { where.push("s.local_date <= ?"); params.push(opts.to); }
+  if (opts.q?.trim()) {
+    where.push("(s.bill_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)");
+    const q = `%${opts.q.trim()}%`;
+    params.push(q, q, q);
+  }
+  return db.prepare(
+    `SELECT s.id, s.bill_no, s.created_at, c.name AS customer_name, s.subtotal, s.discount, s.total, s.credit_amount, s.status
+     FROM sales s JOIN customers c ON c.id = s.customer_id
+     ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.id DESC LIMIT 500`,
+  ).all(...params) as SaleListRow[];
+}
+
+/**
+ * Owner cancels a saved bill. The bill is never deleted: it is marked cancelled with a reason,
+ * stock is put back once, and money taken at sale time is recorded as refunded.
+ */
+export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string) {
+  assertCan(actor.role, "sale.cancel");
+  if (!reason?.trim()) throw new UserError("Bill cancel karne ki wajah likhna zaroori hai.");
+  db.transaction(() => {
+    const s = db.prepare("SELECT * FROM sales WHERE id = ?").get(saleId) as
+      { id: number; bill_no: string; status: string; credit_paid: number; customer_id: number } | undefined;
+    if (!s) throw new UserError("Bill nahi mila.");
+    if (s.status === "cancelled") throw new UserError("Yeh bill pehle hi cancel ho chuka hai.");
+    if (s.credit_paid > 0) {
+      throw new UserError("Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.");
+    }
+    const now = nowIso();
+    const today = localDate();
+    const r = db.prepare(
+      "UPDATE sales SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=? WHERE id=? AND status='completed'",
+    ).run(reason.trim(), actor.id, now, saleId);
+    if (r.changes !== 1) throw new UserError("Bill cancel nahi ho saka.");
+
+    const items = db.prepare("SELECT product_id, quantity FROM sale_items WHERE sale_id = ?").all(saleId) as { product_id: number; quantity: number }[];
+    for (const it of items) {
+      const p = db.prepare("SELECT quantity FROM products WHERE id = ?").get(it.product_id) as { quantity: number };
+      const balance = round3(p.quantity + it.quantity);
+      db.prepare("UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?").run(balance, now, it.product_id);
+      db.prepare(
+        `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reference, reason, user_id)
+         VALUES (?,?, 'sale_cancel', ?, ?, ?, ?, ?)`,
+      ).run(it.product_id, now, it.quantity, balance, s.bill_no, reason.trim(), actor.id);
+    }
+    const pays = db.prepare("SELECT method, amount FROM payments WHERE sale_id = ? AND kind = 'sale'").all(saleId) as { method: string; amount: number }[];
+    for (const p of pays) {
+      db.prepare(
+        `INSERT INTO payments(created_at, local_date, kind, direction, method, amount, sale_id, customer_id, user_id, notes)
+         VALUES (?,?, 'sale_reversal', 'out', ?, ?, ?, ?, ?, ?)`,
+      ).run(now, today, p.method, p.amount, saleId, s.customer_id, actor.id, `Refund for cancelled bill ${s.bill_no}`);
+    }
+    audit(db, { userId: actor.id, action: "sale.cancel", target: `sale:${saleId}`, reason: reason.trim(), before: { status: "completed" }, after: { status: "cancelled" } });
+  })();
+}

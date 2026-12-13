@@ -1,0 +1,182 @@
+import type { DB } from "../db";
+import { audit } from "../db";
+import { assertCan, can } from "../permissions";
+import { nowIso } from "../time";
+import { type Actor, UserError } from "./actor";
+
+export type ProductRow = {
+  id: number; name: string; code: string; barcode: string | null; category: string; unit: string;
+  purchase_price: number; sale_price: number; quantity: number; reorder_level: number;
+  photo_url: string | null; active: number; is_dummy: number; created_at: string; updated_at: string;
+};
+
+/** Product as a given role may see it. Purchase price is removed for roles without product.view_cost. */
+export type VisibleProduct = Omit<ProductRow, "purchase_price"> & { purchase_price?: number };
+
+export function visibleProduct(p: ProductRow, actor: Actor): VisibleProduct {
+  if (can(actor.role, "product.view_cost")) return p;
+  const { purchase_price: _hidden, ...rest } = p;
+  void _hidden;
+  return rest;
+}
+
+export function listProducts(
+  db: DB, actor: Actor,
+  opts: { q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string } = {},
+): VisibleProduct[] {
+  assertCan(actor.role, "product.view");
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (!opts.includeInactive) where.push("active = 1");
+  if (opts.lowOnly) where.push("quantity <= reorder_level");
+  if (opts.category) { where.push("category = ?"); params.push(opts.category); }
+  if (opts.q?.trim()) {
+    const terms = opts.q.trim().split(/\s+/);
+    for (const t of terms) {
+      where.push("(name LIKE ? OR code LIKE ? OR barcode = ?)");
+      params.push(`%${t}%`, `%${t}%`, t);
+    }
+  }
+  const sql = `SELECT * FROM products ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY name LIMIT 2000`;
+  return (db.prepare(sql).all(...params) as ProductRow[]).map((p) => visibleProduct(p, actor));
+}
+
+export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | null {
+  assertCan(actor.role, "product.view");
+  const p = db.prepare("SELECT * FROM products WHERE id = ?").get(id) as ProductRow | undefined;
+  return p ? visibleProduct(p, actor) : null;
+}
+
+export type ProductInput = {
+  name: string; code: string; barcode?: string | null; category: string; unit: string;
+  purchasePrice: number; salePrice: number; reorderLevel: number; photoUrl?: string | null;
+};
+
+function validateProductInput(db: DB, input: ProductInput) {
+  if (!input.name?.trim()) throw new UserError("Product ka naam zaroori hai.");
+  if (!input.code?.trim()) throw new UserError("Product code zaroori hai.");
+  if (!input.category?.trim()) throw new UserError("Category zaroori hai.");
+  if (!input.unit?.trim()) throw new UserError("Unit zaroori hai.");
+  const unitOk = db.prepare("SELECT 1 FROM units WHERE name = ?").get(input.unit);
+  if (!unitOk) throw new UserError(`Unit "${input.unit}" list mein nahi hai.`);
+  for (const [label, v] of [["Purchase price", input.purchasePrice], ["Sale price", input.salePrice]] as const) {
+    if (!Number.isInteger(v) || v < 0) throw new UserError(`${label} sahi nahi hai.`);
+  }
+  if (!(input.reorderLevel >= 0)) throw new UserError("Reorder level sahi nahi hai.");
+}
+
+export function createProduct(db: DB, actor: Actor, input: ProductInput & { openingQty: number }): number {
+  assertCan(actor.role, "product.manage");
+  validateProductInput(db, input);
+  if (!(input.openingQty >= 0)) throw new UserError("Opening stock sahi nahi hai.");
+  const exists = db.prepare("SELECT id FROM products WHERE code = ?").get(input.code.trim());
+  if (exists) throw new UserError(`Code "${input.code}" pehle se maujood hai.`);
+  const now = nowIso();
+  return db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
+    const r = db.prepare(
+      `INSERT INTO products(name, code, barcode, category, unit, purchase_price, sale_price, quantity, reorder_level, photo_url, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
+      input.purchasePrice, input.salePrice, input.openingQty, input.reorderLevel, input.photoUrl?.trim() || null, now, now,
+    );
+    const id = Number(r.lastInsertRowid);
+    if (input.openingQty > 0) {
+      db.prepare(
+        `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
+         VALUES (?,?, 'opening', ?, ?, 'Opening stock', ?)`,
+      ).run(id, now, input.openingQty, input.openingQty, actor.id);
+    }
+    audit(db, { userId: actor.id, action: "product.create", target: `product:${id}`, after: input });
+    return id;
+  })();
+}
+
+export function updateProduct(db: DB, actor: Actor, id: number, input: ProductInput) {
+  assertCan(actor.role, "product.manage");
+  validateProductInput(db, input);
+  const before = db.prepare("SELECT * FROM products WHERE id = ?").get(id) as ProductRow | undefined;
+  if (!before) throw new UserError("Product nahi mila.");
+  const dup = db.prepare("SELECT id FROM products WHERE code = ? AND id <> ?").get(input.code.trim(), id);
+  if (dup) throw new UserError(`Code "${input.code}" kisi aur product ka hai.`);
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
+    db.prepare(
+      `UPDATE products SET name=?, code=?, barcode=?, category=?, unit=?, purchase_price=?, sale_price=?, reorder_level=?, photo_url=?, updated_at=?
+       WHERE id=?`,
+    ).run(
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
+      input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null, nowIso(), id,
+    );
+    const priceChanged = before.purchase_price !== input.purchasePrice || before.sale_price !== input.salePrice;
+    audit(db, {
+      userId: actor.id, action: priceChanged ? "product.price_change" : "product.update", target: `product:${id}`,
+      before: { name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price },
+      after: { name: input.name, code: input.code, purchase_price: input.purchasePrice, sale_price: input.salePrice },
+    });
+  })();
+}
+
+export function setProductActive(db: DB, actor: Actor, id: number, active: boolean) {
+  assertCan(actor.role, "product.manage");
+  const r = db.prepare("UPDATE products SET active = ?, updated_at = ? WHERE id = ?").run(active ? 1 : 0, nowIso(), id);
+  if (!r.changes) throw new UserError("Product nahi mila.");
+  audit(db, { userId: actor.id, action: active ? "product.activate" : "product.deactivate", target: `product:${id}` });
+}
+
+/** Owner-only manual stock correction. delta can be positive or negative. */
+export function adjustStock(db: DB, actor: Actor, productId: number, delta: number, reason: string) {
+  assertCan(actor.role, "stock.adjust");
+  if (!reason?.trim()) throw new UserError("Stock tabdeeli ki wajah likhna zaroori hai.");
+  if (!Number.isFinite(delta) || delta === 0) throw new UserError("Quantity sahi nahi hai.");
+  db.transaction(() => {
+    const p = db.prepare("SELECT quantity FROM products WHERE id = ?").get(productId) as { quantity: number } | undefined;
+    if (!p) throw new UserError("Product nahi mila.");
+    const balance = round3(p.quantity + delta);
+    if (balance < 0) throw new UserError("Stock minus mein nahi ja sakta.");
+    db.prepare("UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?").run(balance, nowIso(), productId);
+    db.prepare(
+      `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
+       VALUES (?,?, 'adjustment', ?, ?, ?, ?)`,
+    ).run(productId, nowIso(), delta, balance, reason.trim(), actor.id);
+    audit(db, { userId: actor.id, action: "stock.adjust", target: `product:${productId}`, reason, before: p.quantity, after: balance });
+  })();
+}
+
+export type StockMovement = {
+  id: number; created_at: string; type: string; qty_change: number; balance_after: number;
+  reference: string | null; reason: string | null; user_name: string | null;
+};
+
+export function stockHistory(db: DB, actor: Actor, productId: number): StockMovement[] {
+  assertCan(actor.role, "product.view");
+  return db.prepare(
+    `SELECT m.id, m.created_at, m.type, m.qty_change, m.balance_after, m.reference, m.reason, u.name AS user_name
+     FROM stock_movements m LEFT JOIN users u ON u.id = m.user_id
+     WHERE m.product_id = ? ORDER BY m.id DESC LIMIT 500`,
+  ).all(productId) as StockMovement[];
+}
+
+/** Total Mall = sum(current quantity x saved purchase price) for active products with stock. Owner only. */
+export function totalMall(db: DB, actor: Actor) {
+  assertCan(actor.role, "total_mall.view");
+  const byCategory = db.prepare(
+    `SELECT category, COUNT(*) AS products, SUM(quantity) AS qty, CAST(ROUND(SUM(quantity * purchase_price)) AS INTEGER) AS value
+     FROM products WHERE active = 1 AND quantity > 0 GROUP BY category ORDER BY value DESC`,
+  ).all() as { category: string; products: number; qty: number; value: number }[];
+  const total = byCategory.reduce((s, r) => s + r.value, 0);
+  return { total, byCategory };
+}
+
+export function listCategories(db: DB): string[] {
+  return (db.prepare("SELECT name FROM categories ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+}
+
+export function listUnits(db: DB): string[] {
+  return (db.prepare("SELECT name FROM units ORDER BY id").all() as { name: string }[]).map((r) => r.name);
+}
+
+export function round3(n: number) {
+  return Math.round(n * 1000) / 1000;
+}

@@ -1,0 +1,165 @@
+// Generated from the SQL below. Keep schema changes here.
+export const SCHEMA_SQL = `
+-- Qasim Hardware POS - database schema (SQLite)
+-- All money is stored as INTEGER paisa (1 rupee = 100 paisa) to avoid floating-point errors.
+-- Quantities are stored as REAL because units like feet/meter/kg can be fractional.
+
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY,
+  name          TEXT NOT NULL,
+  username      TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('owner','cashier')),
+  language      TEXT NOT NULL DEFAULT 'en',
+  active        INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token      TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id   INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS units (
+  id   INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id             INTEGER PRIMARY KEY,
+  name           TEXT NOT NULL,
+  code           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  barcode        TEXT UNIQUE,
+  category       TEXT NOT NULL,
+  unit           TEXT NOT NULL,
+  purchase_price INTEGER NOT NULL CHECK (purchase_price >= 0),
+  sale_price     INTEGER NOT NULL CHECK (sale_price >= 0),
+  quantity       REAL NOT NULL DEFAULT 0,
+  reorder_level  REAL NOT NULL DEFAULT 0,
+  photo_url      TEXT,
+  active         INTEGER NOT NULL DEFAULT 1,
+  is_dummy       INTEGER NOT NULL DEFAULT 0,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  phone      TEXT,
+  notes      TEXT,
+  is_walkin  INTEGER NOT NULL DEFAULT 0,
+  is_dummy   INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id             INTEGER PRIMARY KEY,
+  bill_no        TEXT NOT NULL UNIQUE,
+  client_txn_id  TEXT NOT NULL UNIQUE,         -- idempotency key (prevents duplicate bills)
+  created_at     TEXT NOT NULL,
+  local_date     TEXT NOT NULL,                -- YYYY-MM-DD in shop time zone (Asia/Karachi)
+  user_id        INTEGER NOT NULL REFERENCES users(id),
+  customer_id    INTEGER NOT NULL REFERENCES customers(id),
+  subtotal       INTEGER NOT NULL,
+  discount       INTEGER NOT NULL DEFAULT 0,
+  total          INTEGER NOT NULL,             -- subtotal - discount
+  paid_amount    INTEGER NOT NULL,             -- amount settled at sale time (after change)
+  change_given   INTEGER NOT NULL DEFAULT 0,
+  credit_amount  INTEGER NOT NULL DEFAULT 0,   -- udhaar given on this bill
+  credit_paid    INTEGER NOT NULL DEFAULT 0,   -- udhaar later recovered against this bill
+  due_date       TEXT,
+  status         TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed','cancelled')),
+  cancel_reason  TEXT,
+  cancelled_by   INTEGER REFERENCES users(id),
+  cancelled_at   TEXT,
+  sync_status    TEXT NOT NULL DEFAULT 'synced'
+);
+CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(local_date);
+CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales(customer_id);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id            INTEGER PRIMARY KEY,
+  sale_id       INTEGER NOT NULL REFERENCES sales(id),
+  product_id    INTEGER NOT NULL REFERENCES products(id),
+  product_name  TEXT NOT NULL,
+  unit          TEXT NOT NULL,
+  quantity      REAL NOT NULL CHECK (quantity > 0),
+  sale_price    INTEGER NOT NULL,   -- selling price at time of sale
+  cost_price    INTEGER NOT NULL,   -- purchase cost snapshot (Owner-only profit)
+  line_total    INTEGER NOT NULL
+);
+
+-- Money movements. direction 'in' = shop receives money.
+CREATE TABLE IF NOT EXISTS payments (
+  id          INTEGER PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  local_date  TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('sale','khata','sale_reversal')),
+  direction   TEXT NOT NULL CHECK (direction IN ('in','out')),
+  method      TEXT NOT NULL CHECK (method IN ('cash','card','bank','easypaisa','jazzcash')),
+  amount      INTEGER NOT NULL CHECK (amount > 0),
+  sale_id     INTEGER REFERENCES sales(id),
+  customer_id INTEGER REFERENCES customers(id),
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  notes       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(local_date);
+
+-- Which bills a khata payment was applied to (oldest unpaid bill first).
+CREATE TABLE IF NOT EXISTS payment_allocations (
+  id         INTEGER PRIMARY KEY,
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  sale_id    INTEGER NOT NULL REFERENCES sales(id),
+  amount     INTEGER NOT NULL CHECK (amount > 0)
+);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id            INTEGER PRIMARY KEY,
+  product_id    INTEGER NOT NULL REFERENCES products(id),
+  created_at    TEXT NOT NULL,
+  type          TEXT NOT NULL CHECK (type IN ('opening','sale','sale_cancel','purchase','customer_return','supplier_return','adjustment','import')),
+  qty_change    REAL NOT NULL,
+  balance_after REAL NOT NULL,
+  reference     TEXT,
+  reason        TEXT,
+  user_id       INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_stock_product ON stock_movements(product_id);
+
+CREATE TABLE IF NOT EXISTS day_closings (
+  id            INTEGER PRIMARY KEY,
+  local_date    TEXT NOT NULL,
+  expected_cash INTEGER NOT NULL,
+  counted_cash  INTEGER NOT NULL,
+  difference    INTEGER NOT NULL,
+  notes         TEXT,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  user_id    INTEGER REFERENCES users(id),
+  action     TEXT NOT NULL,
+  target     TEXT,
+  reason     TEXT,
+  before     TEXT,
+  after      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS counters (
+  name  TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+);
+`;

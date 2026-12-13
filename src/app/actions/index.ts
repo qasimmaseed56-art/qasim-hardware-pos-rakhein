@@ -1,0 +1,191 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { createSession, destroySession, requireUser } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { toPaisa } from "@/lib/money";
+import { PermissionError } from "@/lib/permissions";
+import { UserError } from "@/lib/services/actor";
+import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
+import { createCustomer, receiveCustomerPayment } from "@/lib/services/customers";
+import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
+import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
+import { closeDay } from "@/lib/services/reports";
+import { changePassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import type { PaymentMethod } from "@/lib/services/sales";
+import type { Role } from "@/lib/permissions";
+
+export type ActionResult<T = null> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string; details?: unknown };
+
+async function run<T>(fn: () => T | Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message, code: e.code, details: e.details };
+    if (e instanceof PermissionError) return { ok: false, error: e.message, code: "FORBIDDEN" };
+    throw e;
+  }
+}
+
+const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+const num = (f: FormData, k: string) => Number(str(f, k) || "0");
+const money = (f: FormData, k: string) => {
+  const v = str(f, k);
+  if (v === "" || !Number.isFinite(Number(v.replace(/,/g, "")))) throw new UserError("Raqam sahi likhein.");
+  return toPaisa(v);
+};
+
+// ---------- auth ----------
+export async function loginAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = verifyLogin(getDb(), str(form, "username"), String(form.get("password") ?? ""));
+  if (!user) return { ok: false, error: "Username ya password ghalat hai." };
+  await createSession(user.id);
+  redirect("/");
+}
+
+export async function logoutAction() {
+  await destroySession();
+  redirect("/login");
+}
+
+export async function setLanguageAction(lang: string) {
+  const user = await requireUser();
+  if (!["en", "roman", "ur"].includes(lang)) return;
+  getDb().prepare("UPDATE users SET language = ? WHERE id = ?").run(lang, user.id);
+  revalidatePath("/", "layout");
+}
+
+// ---------- sales ----------
+export async function completeSaleAction(input: SaleInput) {
+  const user = await requireUser();
+  const r = await run(() => completeSale(getDb(), user, input));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+export async function cancelSaleAction(saleId: number, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => cancelSale(getDb(), user, saleId, reason));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+// ---------- customers ----------
+export async function createCustomerAction(input: { name: string; phone?: string; notes?: string }) {
+  const user = await requireUser();
+  const r = await run(() => createCustomer(getDb(), user, input));
+  if (r.ok) revalidatePath("/customers");
+  return r;
+}
+
+export async function receivePaymentAction(_prev: ActionResult<{ remaining: number }> | null, form: FormData): Promise<ActionResult<{ remaining: number }>> {
+  const user = await requireUser();
+  const r = await run(() => {
+    const res = receiveCustomerPayment(getDb(), user, {
+      customerId: num(form, "customerId"), amount: money(form, "amount"),
+      method: str(form, "method") as PaymentMethod, notes: str(form, "notes"),
+    });
+    return { remaining: res.remaining };
+  });
+  if (r.ok) revalidatePath("/customers", "layout");
+  return r;
+}
+
+// ---------- products ----------
+function productInput(form: FormData) {
+  return {
+    name: str(form, "name"), code: str(form, "code"), barcode: str(form, "barcode") || null,
+    category: str(form, "category"), unit: str(form, "unit"),
+    purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
+    reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
+  };
+}
+
+export async function saveProductAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const id = num(form, "id");
+  const r = await run(() => {
+    if (id) { updateProduct(getDb(), user, id, productInput(form)); return id; }
+    return createProduct(getDb(), user, { ...productInput(form), openingQty: num(form, "openingQty") });
+  });
+  if (r.ok) {
+    revalidatePath("/products", "layout");
+    redirect(`/products/${r.data}`);
+  }
+  return r;
+}
+
+export async function setProductActiveAction(id: number, active: boolean) {
+  const user = await requireUser();
+  const r = await run(() => setProductActive(getDb(), user, id, active));
+  revalidatePath("/products", "layout");
+  return r;
+}
+
+export async function adjustStockAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => {
+    const dir = str(form, "direction") === "remove" ? -1 : 1;
+    adjustStock(getDb(), user, num(form, "productId"), dir * num(form, "quantity"), str(form, "reason"));
+    return null;
+  });
+  if (r.ok) revalidatePath("/products", "layout");
+  return r;
+}
+
+export async function previewImportAction(csv: string) {
+  const user = await requireUser();
+  return run(() => validateImport(getDb(), user, csv));
+}
+
+export async function importProductsAction(csv: string) {
+  const user = await requireUser();
+  const r = await run(() => importProducts(getDb(), user, csv));
+  if (r.ok) revalidatePath("/products", "layout");
+  return r;
+}
+
+// ---------- day closing ----------
+export async function closeDayAction(_prev: ActionResult<{ expected: number; difference: number }> | null, form: FormData) {
+  const user = await requireUser();
+  const r = await run(() => closeDay(getDb(), user, { countedCash: money(form, "counted"), notes: str(form, "notes") }));
+  if (r.ok) revalidatePath("/day-close");
+  return r;
+}
+
+// ---------- settings / users ----------
+export async function createUserAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const r = await run(() => createUser(getDb(), user, {
+    name: str(form, "name"), username: str(form, "username"), password: String(form.get("password") ?? ""),
+    role: str(form, "role") as Role,
+  }));
+  if (r.ok) revalidatePath("/settings");
+  return r;
+}
+
+export async function setUserActiveAction(userId: number, active: boolean) {
+  const user = await requireUser();
+  const r = await run(() => setUserActive(getDb(), user, userId, active));
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function changePasswordAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  return run(() => {
+    if (String(form.get("next")) !== String(form.get("confirm"))) throw new UserError("Naya password dono jagah aik jaisa likhein.");
+    changePassword(getDb(), user, String(form.get("current") ?? ""), String(form.get("next") ?? ""));
+    return null;
+  });
+}
+
+export async function removeDummyDataAction() {
+  const user = await requireUser();
+  const r = await run(() => removeDummyData(getDb(), user));
+  revalidatePath("/", "layout");
+  return r;
+}

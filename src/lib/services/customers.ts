@@ -1,0 +1,136 @@
+import type { DB } from "../db";
+import { audit } from "../db";
+import { assertCan } from "../permissions";
+import { daysBetween, localDate, nowIso } from "../time";
+import { type Actor, UserError } from "./actor";
+import { PAYMENT_METHODS, type PaymentMethod } from "./sales";
+
+// Customer balance (khata) = unpaid udhaar on completed bills.
+const BALANCE_SQL = `COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s
+  WHERE s.customer_id = c.id AND s.status = 'completed'), 0)`;
+
+export type CustomerRow = {
+  id: number; name: string; phone: string | null; notes: string | null; is_walkin: number; is_dummy: number;
+  balance: number; next_due: string | null;
+};
+
+export function listCustomers(db: DB, actor: Actor, opts: { q?: string; withBalanceOnly?: boolean } = {}): CustomerRow[] {
+  assertCan(actor.role, "customer.view");
+  const where = ["c.is_walkin = 0"];
+  const params: unknown[] = [];
+  if (opts.q?.trim()) {
+    where.push("(c.name LIKE ? OR c.phone LIKE ?)");
+    params.push(`%${opts.q.trim()}%`, `%${opts.q.trim()}%`);
+  }
+  const rows = db.prepare(
+    `SELECT c.*, ${BALANCE_SQL} AS balance,
+       (SELECT MIN(s.due_date) FROM sales s WHERE s.customer_id = c.id AND s.status='completed' AND s.credit_amount > s.credit_paid) AS next_due
+     FROM customers c WHERE ${where.join(" AND ")} ORDER BY c.name`,
+  ).all(...params) as CustomerRow[];
+  return opts.withBalanceOnly ? rows.filter((r) => r.balance > 0) : rows;
+}
+
+export function createCustomer(db: DB, actor: Actor, input: { name: string; phone?: string; notes?: string }): number {
+  assertCan(actor.role, "customer.create");
+  if (!input.name?.trim()) throw new UserError("Customer ka naam zaroori hai.");
+  const phone = input.phone?.trim() || null;
+  if (phone) {
+    const dup = db.prepare("SELECT name FROM customers WHERE phone = ?").get(phone) as { name: string } | undefined;
+    if (dup) throw new UserError(`Yeh phone number pehle se "${dup.name}" ka hai.`);
+  }
+  const r = db.prepare("INSERT INTO customers(name, phone, notes, created_at) VALUES (?,?,?,?)")
+    .run(input.name.trim(), phone, input.notes?.trim() || null, nowIso());
+  const id = Number(r.lastInsertRowid);
+  audit(db, { userId: actor.id, action: "customer.create", target: `customer:${id}`, after: input });
+  return id;
+}
+
+export type OpenBill = {
+  id: number; bill_no: string; local_date: string; due_date: string | null; credit_amount: number; credit_paid: number;
+  outstanding: number; age_days: number; overdue: boolean;
+};
+
+export function customerKhata(db: DB, actor: Actor, customerId: number, today = localDate()) {
+  assertCan(actor.role, "customer.view");
+  const customer = db.prepare(`SELECT c.*, ${BALANCE_SQL} AS balance FROM customers c WHERE c.id = ?`).get(customerId) as CustomerRow | undefined;
+  if (!customer) return null;
+  const openBills = (db.prepare(
+    `SELECT id, bill_no, local_date, due_date, credit_amount, credit_paid FROM sales
+     WHERE customer_id = ? AND status = 'completed' AND credit_amount > credit_paid ORDER BY local_date, id`,
+  ).all(customerId) as Omit<OpenBill, "outstanding" | "age_days" | "overdue">[]).map((b) => ({
+    ...b,
+    outstanding: b.credit_amount - b.credit_paid,
+    age_days: daysBetween(b.local_date, today),
+    overdue: !!b.due_date && b.due_date <= today,
+  }));
+  const ledger = db.prepare(
+    `SELECT * FROM (
+       SELECT s.created_at, 'Udhaar bill ' || s.bill_no AS description, s.credit_amount AS debit, 0 AS credit, s.id AS sale_id
+       FROM sales s WHERE s.customer_id = ? AND s.status = 'completed' AND s.credit_amount > 0
+       UNION ALL
+       SELECT p.created_at, 'Payment (' || p.method || ')' || COALESCE(' - ' || p.notes, ''), 0, p.amount, NULL
+       FROM payments p WHERE p.customer_id = ? AND p.kind = 'khata'
+     ) ORDER BY created_at`,
+  ).all(customerId, customerId) as { created_at: string; description: string; debit: number; credit: number; sale_id: number | null }[];
+  let running = 0;
+  const statement = ledger.map((l) => ({ ...l, balance: (running += l.debit - l.credit) }));
+  return { customer, openBills, statement, ageing: ageingBuckets(openBills) };
+}
+
+export function ageingBuckets(bills: { outstanding: number; age_days: number }[]) {
+  const b = { d0_30: 0, d31_60: 0, d61_90: 0, d90plus: 0 };
+  for (const x of bills) {
+    if (x.age_days <= 30) b.d0_30 += x.outstanding;
+    else if (x.age_days <= 60) b.d31_60 += x.outstanding;
+    else if (x.age_days <= 90) b.d61_90 += x.outstanding;
+    else b.d90plus += x.outstanding;
+  }
+  return b;
+}
+
+/** Record a khata payment and apply it to the oldest unpaid bill first. */
+export function receiveCustomerPayment(
+  db: DB, actor: Actor,
+  input: { customerId: number; amount: number; method: PaymentMethod; notes?: string },
+) {
+  assertCan(actor.role, "khata.receive_payment");
+  if (!Number.isInteger(input.amount) || input.amount <= 0) throw new UserError("Raqam sahi nahi hai.");
+  if (!PAYMENT_METHODS.includes(input.method)) throw new UserError("Payment method sahi nahi hai.");
+  return db.transaction(() => {
+    const bills = db.prepare(
+      `SELECT id, credit_amount - credit_paid AS outstanding FROM sales
+       WHERE customer_id = ? AND status = 'completed' AND credit_amount > credit_paid ORDER BY local_date, id`,
+    ).all(input.customerId) as { id: number; outstanding: number }[];
+    const totalDue = bills.reduce((s, b) => s + b.outstanding, 0);
+    if (totalDue === 0) throw new UserError("Is customer ka koi udhaar baqi nahi hai.");
+    if (input.amount > totalDue) throw new UserError("Raqam baqi udhaar se zyada hai.");
+    const now = nowIso();
+    const paymentId = Number(db.prepare(
+      `INSERT INTO payments(created_at, local_date, kind, direction, method, amount, customer_id, user_id, notes)
+       VALUES (?,?, 'khata', 'in', ?, ?, ?, ?, ?)`,
+    ).run(now, localDate(), input.method, input.amount, input.customerId, actor.id, input.notes?.trim() || null).lastInsertRowid);
+    let left = input.amount;
+    const allocations: { saleId: number; amount: number }[] = [];
+    for (const b of bills) {
+      if (left === 0) break;
+      const take = Math.min(left, b.outstanding);
+      db.prepare("UPDATE sales SET credit_paid = credit_paid + ? WHERE id = ?").run(take, b.id);
+      db.prepare("INSERT INTO payment_allocations(payment_id, sale_id, amount) VALUES (?,?,?)").run(paymentId, b.id, take);
+      allocations.push({ saleId: b.id, amount: take });
+      left -= take;
+    }
+    audit(db, { userId: actor.id, action: "khata.payment", target: `customer:${input.customerId}`, after: { amount: input.amount, method: input.method, allocations } });
+    return { paymentId, allocations, remaining: totalDue - input.amount };
+  })();
+}
+
+/** "Aaj kis se lena hai": customers with udhaar whose due date is today or earlier. Stays until paid. */
+export function dueReminders(db: DB, actor: Actor, today = localDate()) {
+  assertCan(actor.role, "customer.view");
+  return db.prepare(
+    `SELECT c.id, c.name, c.phone, MIN(s.due_date) AS oldest_due, SUM(s.credit_amount - s.credit_paid) AS due_amount, COUNT(*) AS bills
+     FROM sales s JOIN customers c ON c.id = s.customer_id
+     WHERE s.status = 'completed' AND s.credit_amount > s.credit_paid AND s.due_date <= ?
+     GROUP BY c.id ORDER BY oldest_due`,
+  ).all(today) as { id: number; name: string; phone: string | null; oldest_due: string; due_amount: number; bills: number }[];
+}

@@ -1,0 +1,57 @@
+// Role-based permissions. Every server action checks these; hiding a button is never enough.
+// Today the shop has a single Owner account. A Cashier account can be added from Settings
+// at any time and will automatically get the restricted permission set below.
+
+export type Role = "owner" | "cashier";
+
+export const PERMISSIONS = [
+  "sale.create",
+  "sale.cancel",
+  "sale.view",
+  "sale.allow_negative_stock",
+  "product.view",
+  "product.manage",        // add / edit / deactivate / change prices
+  "product.view_cost",     // purchase price, profit
+  "stock.adjust",
+  "product.import",
+  "customer.view",
+  "customer.create",
+  "khata.receive_payment",
+  "report.basic",
+  "report.profit",
+  "total_mall.view",
+  "day_close.create",
+  "settings.manage",
+  "user.manage",
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+  owner: PERMISSIONS,
+  cashier: [
+    "sale.create",
+    "sale.view",
+    "product.view",
+    "customer.view",
+    "customer.create",
+    "khata.receive_payment",
+    "report.basic",
+    "day_close.create",
+  ],
+};
+
+export function can(role: Role, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role]?.includes(permission) ?? false;
+}
+
+export class PermissionError extends Error {
+  constructor(permission: Permission) {
+    super(`Aap ko is kaam ki ijazat nahi hai (${permission}).`);
+    this.name = "PermissionError";
+  }
+}
+
+export function assertCan(role: Role, permission: Permission): void {
+  if (!can(role, permission)) throw new PermissionError(permission);
+}
