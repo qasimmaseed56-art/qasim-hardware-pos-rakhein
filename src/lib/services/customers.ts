@@ -17,7 +17,7 @@ export type CustomerRow = {
 export function listCustomers(db: DB, actor: Actor, opts: { q?: string; withBalanceOnly?: boolean } = {}): CustomerRow[] {
   assertCan(actor.role, "customer.view");
   const where = ["c.is_walkin = 0"];
-  const params: unknown[] = [];
+  const params: (string | number)[] = [];
   if (opts.q?.trim()) {
     where.push("(c.name LIKE ? OR c.phone LIKE ?)");
     params.push(`%${opts.q.trim()}%`, `%${opts.q.trim()}%`);

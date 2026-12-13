@@ -26,7 +26,7 @@ export function listProducts(
 ): VisibleProduct[] {
   assertCan(actor.role, "product.view");
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: (string | number)[] = [];
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }

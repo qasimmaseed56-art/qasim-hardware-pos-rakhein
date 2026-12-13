@@ -123,13 +123,13 @@ export function removeDummyData(db: DB, actor: Actor) {
     let customers = 0;
     if (usedProducts === 0) {
       db.prepare("DELETE FROM stock_movements WHERE product_id IN (SELECT id FROM products WHERE is_dummy = 1)").run();
-      products = db.prepare("DELETE FROM products WHERE is_dummy = 1").run().changes;
+      products = Number(db.prepare("DELETE FROM products WHERE is_dummy = 1").run().changes);
     } else {
-      products = db.prepare("UPDATE products SET active = 0 WHERE is_dummy = 1").run().changes;
+      products = Number(db.prepare("UPDATE products SET active = 0 WHERE is_dummy = 1").run().changes);
     }
-    customers = db.prepare(
+    customers = Number(db.prepare(
       "DELETE FROM customers WHERE is_dummy = 1 AND id NOT IN (SELECT customer_id FROM sales) AND id NOT IN (SELECT customer_id FROM payments WHERE customer_id IS NOT NULL)",
-    ).run().changes;
+    ).run().changes);
     audit(db, { userId: actor.id, action: "dummy.remove", after: { products, customers, deactivatedOnly: usedProducts > 0 } });
     return { products, customers, deactivatedOnly: usedProducts > 0 };
   })();

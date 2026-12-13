@@ -207,7 +207,7 @@ export type SaleListRow = {
 export function listSales(db: DB, actor: Actor, opts: { q?: string; from?: string; to?: string } = {}): SaleListRow[] {
   assertCan(actor.role, "sale.view");
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: (string | number)[] = [];
   if (opts.from) { where.push("s.local_date >= ?"); params.push(opts.from); }
   if (opts.to) { where.push("s.local_date <= ?"); params.push(opts.to); }
   if (opts.q?.trim()) {

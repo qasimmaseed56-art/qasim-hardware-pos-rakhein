@@ -4,14 +4,16 @@ Browser-based shop software for one hardware & sanitary store: billing (POS), pr
 customer khata (udhaar), receipts, basic reports, day closing and Total Mall.
 Built from the project specification (Phase 1 — core shop system).
 
-Stack: **Next.js 16 (App Router) + React 19 + Tailwind CSS 4 + SQLite (better-sqlite3)**.
+Stack: **Next.js 16 (App Router) + React 19 + Tailwind CSS 4 + SQLite (Node's built-in `node:sqlite`, nothing to compile)**.
 Everything runs on one shop PC; other devices on the same Wi-Fi can open it in a browser.
 
 ---
 
 ## 1. Run it on the shop PC (pehli dafa)
 
-Requirements: [Node.js 20 or newer](https://nodejs.org) (LTS) and Git.
+Requirements: [Node.js 22.13 or newer](https://nodejs.org) (LTS recommended) and Git. Works on Windows, Linux and macOS.
+
+> **Windows tip:** keep the project in a normal folder such as `C:\shop`, not inside OneDrive/Desktop. OneDrive syncing can lock files during install and build.
 
 ```bash
 git clone https://github.com/qasimmaseed56-art/qasim-hardware-pos-rakhein.git
