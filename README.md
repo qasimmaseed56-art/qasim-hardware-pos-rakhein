@@ -36,7 +36,12 @@ To open from a phone/tablet on the same Wi-Fi: `http://<shop-PC-IP>:3000`.
 
 For development with live reload use `npm run dev` instead of build + start.
 
-### Updating to a new version
+### Windows: double-click files
+
+* **START.bat** — starts the app and opens the browser (installs and builds the first time by itself).
+* **UPDATE.bat** — downloads the newest version, installs, builds and starts. Close the running app window first.
+
+### Updating to a new version (by hand)
 
 Stop the app (Ctrl + C), then run these one at a time:
 
