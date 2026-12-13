@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { makeT, methodLabel } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { salesSummary } from "@/lib/services/reports";
+import { purchaseSummary, totalPayables } from "@/lib/services/purchases";
 import { addDays, localDate } from "@/lib/time";
 import { Rs } from "@/components/ui";
 import { PrintButton } from "../customers/[id]/KhataActions";
@@ -15,14 +17,18 @@ function range(period: string, today: string): [string, string] {
 
 export default async function ReportsPage({ searchParams }: PageProps<"/reports">) {
   const user = await requireUser("report.basic");
+  const tr = makeT(user.language);
   const sp = await searchParams;
   const today = localDate();
   const period = typeof sp.period === "string" ? sp.period : "day";
   let [from, to] = range(period, today);
   if (typeof sp.from === "string" && sp.from) from = sp.from;
   if (typeof sp.to === "string" && sp.to) to = sp.to;
-  const r = salesSummary(getDb(), user, from, to);
+  const db = getDb();
+  const r = salesSummary(db, user, from, to);
   const showProfit = can(user.role, "report.profit");
+  const showPurchases = can(user.role, "purchase.manage");
+  const ps = showPurchases ? purchaseSummary(db, user, from, to) : null;
   const tab = (p: string, label: string) => (
     <Link href={`?period=${p}`} className={`btn ${period === p && !sp.from ? "bg-brand-600 text-white" : "bg-white border"}`}>{label}</Link>
   );
@@ -30,53 +36,64 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   return (
     <div className="max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-bold mr-auto">Reports {showProfit && "& Profit"}</h1>
-        <div className="no-print flex gap-2">{tab("day", "Aaj")}{tab("week", "7 din")}{tab("month", "Is mahine")}<PrintButton /></div>
+        <h1 className="text-2xl font-bold me-auto">{tr(showProfit ? "reports" : "reportsBasic")}</h1>
+        <div className="no-print flex gap-2">{tab("day", tr("today"))}{tab("week", tr("last7"))}{tab("month", tr("thisMonth"))}<PrintButton /></div>
       </div>
       <form className="no-print flex flex-wrap gap-2 items-center">
-        <input type="date" name="from" defaultValue={from} className="input !w-44" />
-        <span>se</span>
-        <input type="date" name="to" defaultValue={to} className="input !w-44" />
-        <button className="btn-light">Dikhayein</button>
+        <input type="date" name="from" defaultValue={from} className="input !w-44" aria-label={tr("from")} />
+        <span>–</span>
+        <input type="date" name="to" defaultValue={to} className="input !w-44" aria-label={tr("to")} />
+        <button className="btn-light">{tr("show")}</button>
       </form>
-      <p className="text-gray-600">{from} se {to} tak</p>
+      <p className="text-gray-600">{tr("rangeText", { from, to })}</p>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Bills" value={String(r.bills)} sub={r.cancelledBills ? `${r.cancelledBills} cancelled` : undefined} />
-        <Stat label="Sales (discount se pehle)" value={<Rs v={r.subtotal} />} />
-        <Stat label="Discount" value={<Rs v={r.discount} />} />
-        <Stat label="Net sales" value={<Rs v={r.netSales} />} big />
-        <Stat label="Udhaar diya" value={<Rs v={r.udhaarGiven} />} />
-        <Stat label="Udhaar wasool hua" value={<Rs v={r.udhaarReceived} />} />
-        {showProfit && <Stat label="Maal ki laagat (cost)" value={<Rs v={r.cost ?? 0} />} />}
-        {showProfit && <Stat label="Final profit" value={<Rs v={r.profit ?? 0} />} big green />}
+        <Stat label={tr("bills")} value={String(r.bills)} sub={r.cancelledBills ? tr("nCancelled", { n: r.cancelledBills }) : undefined} />
+        <Stat label={tr("grossSales")} value={<Rs v={r.subtotal} />} />
+        <Stat label={tr("discount")} value={<Rs v={r.discount} />} />
+        <Stat label={tr("netSales")} value={<Rs v={r.netSales} />} big />
+        <Stat label={tr("udhaarGiven")} value={<Rs v={r.udhaarGiven} />} />
+        <Stat label={tr("udhaarCollected")} value={<Rs v={r.udhaarReceived} />} />
+        {showProfit && <Stat label={tr("goodsCost")} value={<Rs v={r.cost ?? 0} />} />}
+        {showProfit && <Stat label={tr("finalProfit")} value={<Rs v={r.profit ?? 0} />} big green />}
       </div>
+
+      {ps && (
+        <div>
+          <h2 className="font-bold text-lg mb-2">{tr("purchasesSection")}</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <Stat label={tr("purchasesReceived")} value={<Rs v={ps.purchaseTotal} />} sub={tr("billsCount", { n: ps.purchases })} />
+            <Stat label={tr("paidToSuppliers")} value={<Rs v={ps.paidToSuppliers} />} />
+            <Stat label={tr("returnedToSuppliers")} value={<Rs v={ps.returnedToSuppliers} />} />
+            <Stat label={tr("payablesNow")} value={<Rs v={totalPayables(db, user)} />} />
+          </div>
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="card">
-          <h2 className="font-bold mb-2">Raqam kis tarah aayi</h2>
+          <h2 className="font-bold mb-2">{tr("moneyByMethod")}</h2>
           <table className="table">
             <tbody>
-              {Object.entries(r.receivedByMethod).map(([m, v]) => <tr key={m}><td className="capitalize">{m}</td><td className="text-right"><Rs v={v} /></td></tr>)}
-              {!Object.keys(r.receivedByMethod).length && <tr><td className="text-gray-500">Koi payment nahi.</td></tr>}
+              {Object.entries(r.receivedByMethod).map(([m, v]) => <tr key={m}><td>{methodLabel(tr, m)}</td><td className="text-end"><Rs v={v} /></td></tr>)}
+              {!Object.keys(r.receivedByMethod).length && <tr><td className="text-gray-500">{tr("noPayments")}</td></tr>}
             </tbody>
           </table>
-          <p className="text-xs text-gray-500 mt-2">Bill ki payments + udhaar wasooli, cancel bills ka refund minus.</p>
+          <p className="text-xs text-gray-500 mt-2">{tr("moneyNote")}</p>
         </div>
         <div className="card">
-          <h2 className="font-bold mb-2">Din ba din</h2>
+          <h2 className="font-bold mb-2">{tr("dayByDay")}</h2>
           <table className="table">
-            <thead><tr><th>Date</th><th className="text-right">Bills</th><th className="text-right">Net sales</th>{showProfit && <th className="text-right">Profit</th>}</tr></thead>
+            <thead><tr><th>{tr("date")}</th><th className="text-end">{tr("bills")}</th><th className="text-end">{tr("netSales")}</th>{showProfit && <th className="text-end">{tr("profit")}</th>}</tr></thead>
             <tbody>
               {r.daily.map((d) => (
-                <tr key={d.date}><td>{d.date}</td><td className="text-right">{d.bills}</td><td className="text-right"><Rs v={d.netSales} /></td>{showProfit && <td className="text-right"><Rs v={d.profit ?? 0} /></td>}</tr>
+                <tr key={d.date}><td>{d.date}</td><td className="text-end">{d.bills}</td><td className="text-end"><Rs v={d.netSales} /></td>{showProfit && <td className="text-end"><Rs v={d.profit ?? 0} /></td>}</tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
-      <p className="no-print"><Link className="underline text-brand-700" href={`/bills?from=${from}&to=${to}`}>Is muddat ke saare bills dekhein →</Link></p>
-      <p className="text-sm text-gray-500">Purchases aur supplier reports Phase 2 mein aayengi.</p>
+      <p className="no-print"><Link className="underline text-brand-700" href={`/bills?from=${from}&to=${to}`}>{tr("allBillsInRange")}</Link></p>
     </div>
   );
 }

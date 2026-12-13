@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { t } from "@/lib/i18n";
+import { makeT } from "@/lib/i18n";
+import { formatRs } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { todaySalesTotal } from "@/lib/services/reports";
 import { dueReminders } from "@/lib/services/customers";
@@ -11,7 +12,7 @@ import { Rs } from "@/components/ui";
 export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const user = await requireUser();
   const sp = await searchParams;
-  const L = user.language;
+  const tr = makeT(user.language);
   const db = getDb();
   const today = todaySalesTotal(db);
   const due = dueReminders(db, user);
@@ -25,22 +26,22 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="max-w-5xl">
-      {sp.denied && <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">Aap ko us page ki ijazat nahi hai.</div>}
+      {sp.denied && <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{tr("noPermission")}</div>}
       <div className="grid gap-4 sm:grid-cols-3">
-        {tile("/sale", "🧾", t(L, "newSale"), true)}
-        {tile("/products", "🔍", t(L, "searchProduct"))}
-        {can(user.role, "product.manage") ? tile("/products/new", "➕", t(L, "addProduct")) : tile("/customers", "👥", t(L, "customers"))}
+        {tile("/sale", "🧾", tr("newSale"), true)}
+        {tile("/products", "🔍", tr("searchProduct"))}
+        {can(user.role, "product.manage") ? tile("/products/new", "➕", tr("addProduct")) : tile("/customers", "👥", tr("customers"))}
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div className="card">
-          <div className="text-gray-500">{t(L, "todaySales")}</div>
+          <div className="text-gray-500">{tr("todaySales")}</div>
           <div className="text-2xl font-bold"><Rs v={today.total} /></div>
-          <div className="text-sm text-gray-500">{today.bills} bills</div>
+          <div className="text-sm text-gray-500">{tr("billsCount", { n: today.bills })}</div>
         </div>
-        <Link href="/customers?due=1" className="card hover:shadow-md">
-          <div className="text-gray-500">{t(L, "dueToday")}</div>
-          <div className="text-2xl font-bold">{due.length} customers</div>
-          <div className="text-sm text-gray-500"><Rs v={due.reduce((s, d) => s + d.due_amount, 0)} /> baqi</div>
+        <Link href="/customers" className="card hover:shadow-md">
+          <div className="text-gray-500">{tr("dueToday")}</div>
+          <div className="text-2xl font-bold">{tr("nCustomers", { n: due.length })}</div>
+          <div className="text-sm text-gray-500">{tr("remainingAmt", { amt: formatRs(due.reduce((s, d) => s + d.due_amount, 0)) })}</div>
         </Link>
       </div>
     </div>

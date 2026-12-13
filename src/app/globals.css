@@ -20,7 +20,7 @@ body { background: #f6f7f9; color: #111827; }
 @utility label { @apply block text-sm font-semibold text-gray-700 mb-1; }
 @utility card { @apply rounded-xl bg-white border border-gray-200 p-5; }
 @layer components {
-  .table { @apply w-full text-left; }
+  .table { @apply w-full text-start; }
   .table th { @apply px-3 py-2 text-sm font-semibold text-gray-600 border-b border-gray-200 bg-gray-50; }
   .table td { @apply px-3 py-2.5 border-b border-gray-100; }
 }

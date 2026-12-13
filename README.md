@@ -1,8 +1,8 @@
 # Qasim Hardware & Sanitary Store — POS, Stock & Khata
 
 Browser-based shop software for one hardware & sanitary store: billing (POS), products & stock,
-customer khata (udhaar), receipts, basic reports, day closing and Total Mall.
-Built from the project specification (Phase 1 — core shop system).
+customer khata (udhaar), purchases & suppliers, receipts, barcode labels, reports, day closing and Total Mall.
+Built from the project specification (Phase 1 core system + Phase 2 purchases, offline billing, full translation).
 
 Stack: **Next.js 16 (App Router) + React 19 + Tailwind CSS 4 + SQLite (Node's built-in `node:sqlite`, nothing to compile)**.
 Everything runs on one shop PC; other devices on the same Wi-Fi can open it in a browser.
@@ -36,6 +36,19 @@ To open from a phone/tablet on the same Wi-Fi: `http://<shop-PC-IP>:3000`.
 
 For development with live reload use `npm run dev` instead of build + start.
 
+### Updating to a new version
+
+Stop the app (Ctrl + C), then run these one at a time:
+
+```
+git pull
+npm install
+npm run build
+npm start
+```
+
+Your data in `data/shop.db` is kept; new tables are added automatically on start.
+
 ## 2. Users and roles
 
 * Right now there is **one Owner** account, who does everything.
@@ -47,6 +60,7 @@ For development with live reload use `npm run dev` instead of build + start.
 | Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
 | See purchase price / profit / Total Mall | ✅ | ❌ |
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
+| Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |
 | Cancel a saved bill (with reason) | ✅ | ❌ |
 | Sell below zero stock | ✅ (after a warning) | ❌ |
 | Settings and users | ✅ | ❌ |
@@ -82,10 +96,12 @@ npm run lint
 
 The tests cover the acceptance checks from the spec (section 13.1): the Rs 5,000 / 6,000 / 300 discount example
 (customer pays 5,700, Owner sees profit 700, Cashier sees no cost), stock decrease, idempotent bills,
-due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only cancellation with stock restore, CSV import validation.
+due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only cancellation with stock restore, CSV import validation,
+purchase receiving / supplier payables / returns, and offline bills syncing once without duplicates.
 
-## 6. What is in Phase 1 (this version)
+## 6. What is in this version
 
+**Phase 1**
 * **Fixed side menu** in the order from the spec; minimal dashboard (New Sale, Search, Add Product, today's sales, collect-today).
 * **New Sale**: search by name/code/barcode (a barcode scanner that “types + Enter” works), photo/list cards, +/- quantity,
   walk-in or saved customer, add customer inline, manual discount, cash/card/bank/Easypaisa/JazzCash, split payment,
@@ -94,17 +110,27 @@ due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only c
 * **Customers / Khata**: balances, *Aaj kis se lena hai* list (stays until paid), partial payments applied to the oldest bill first,
   ageing 0–30/31–60/61–90/90+, printable statement, ready reminder message to copy into WhatsApp.
 * **Saved bills**: search, view, reprint, Owner cancel with reason (stock restored once, refund recorded, audit log).
-* **Reports**: today / 7 days / this month / custom; sales, discount, udhaar given/received, money by payment method; profit for Owner only. Print / Save as PDF from the browser.
-* **Total Mall** (Owner only): Σ quantity × purchase price, by category.
-* **Day closing**: expected cash vs counted cash, difference saved.
-* **Languages**: English / Roman Urdu / Urdu for the menu and main buttons (switch at the bottom of the menu, no restart).
-* **Audit log** for price changes, stock adjustments, cancellations, payments and user changes.
+* **Reports**: today / 7 days / this month / custom; sales, discount, udhaar given/received, money by payment method; profit for Owner only.
+* **Total Mall** (Owner only) and **Day closing** (expected vs counted cash).
+
+**Phase 2**
+* **Purchases & Suppliers** (Owner only): supplier records; purchase order → *Receive goods (GRN)* with quantity/cost corrections,
+  or record goods that already arrived in one step; stock goes up and the product's purchase price becomes the new cost (audited);
+  supplier payments (cannot exceed what is owed), supplier returns (stock and balance go down), supplier statement,
+  total payables. Purchases and supplier payments appear in Reports; cash paid to suppliers is taken out of Day Closing.
+* **Offline billing**: if the device loses its connection to the shop computer, *Complete Sale* still works — the bill is saved
+  on that device with a temporary number (`OFF-…`) and a red banner shows it is waiting. When the connection returns it is sent
+  automatically (or with *Send now*) and gets a real bill number. Each bill has a unique id, so retries never make duplicates.
+  The bill keeps the time and price the customer saw; if stock ran short meanwhile it is still recorded and written to the audit log.
+  Unsynced bills are not in reports until they arrive. On the shop PC itself (`localhost`) the New Sale page can also be reopened while offline.
+* **Full translation**: every screen and message in **English, Roman Urdu and Urdu** (Urdu shows right-to-left). Switch at the bottom of the menu.
+  Product names stay as you type them. The printed receipt stays in English/Roman Urdu, which thermal printers handle reliably.
+* **Barcode labels**: pick products and how many labels; prints 50 × 25 mm labels with a Code 128 barcode (the product barcode, or its code),
+  name and price. Any USB scanner reads them straight into the New Sale search box.
 
 ### Not yet (next phases)
 
-* Purchases, suppliers, GRN and supplier khata — **Phase 2** (for now, add new stock via *Stock theek karein*).
-* Offline billing with later sync — the bill-saving API is already idempotent (`client_txn_id`), so an offline queue can be added without duplicate bills.
-* Full Urdu translation of every screen, product photo upload (now a photo link), barcode label printing.
+* Automatic WhatsApp sending (needs an approved WhatsApp Business setup), product photo upload (now a photo link).
 * AI Assistant and MCP server — **Phase 3**.
 
 ## 7. Project layout
@@ -112,9 +138,13 @@ due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only c
 ```
 src/lib/schema.ts            database tables (money is stored in paisa, never floating point)
 src/lib/permissions.ts       Owner / Cashier permissions
-src/lib/services/            business rules: sales, products, customers (khata), reports, users, import
+src/lib/services/            business rules: sales, products, customers (khata), purchases & suppliers, reports, users, import
+src/lib/i18n.ts              all screen text in English / Roman Urdu / Urdu
+src/lib/messages.ts          translations of server messages
+src/lib/offline.ts           offline bill queue (browser)
+src/lib/barcode.ts           Code 128 barcode generator
 src/app/actions/             server actions used by the screens (each checks the logged-in user)
-src/app/(app)/               screens: sale, products, customers, bills, reports, total-mall, day-close, settings
+src/app/(app)/               screens: sale, products, customers, purchases, bills, reports, total-mall, day-close, labels, settings
 src/app/receipt/[id]/        80 mm printable receipt (never shows cost/profit)
 tests/                       automated tests
 ```

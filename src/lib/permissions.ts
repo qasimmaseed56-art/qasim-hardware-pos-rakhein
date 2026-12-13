@@ -21,6 +21,7 @@ export const PERMISSIONS = [
   "report.profit",
   "total_mall.view",
   "day_close.create",
+  "purchase.manage",       // suppliers, purchase orders, receiving, supplier payments/returns
   "settings.manage",
   "user.manage",
 ] as const;

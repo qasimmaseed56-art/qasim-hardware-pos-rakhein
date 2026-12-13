@@ -31,3 +31,13 @@ describe("CSV product import", () => {
     expect(validateImport(db, owner, IMPORT_TEMPLATE).rows.every((r) => r.errors.length === 0)).toBe(true);
   });
 });
+
+import { translateMessage } from "@/lib/messages";
+describe("message translation", () => {
+  it("translates fixed and dynamic messages", () => {
+    expect(translateMessage("Product nahi mila.", "en")).toBe("Product not found.");
+    expect(translateMessage('Code "X1" pehle se maujood hai.', "ur")).toBe('کوڈ "X1" پہلے سے موجود ہے۔');
+    expect(translateMessage("Product nahi mila.", "roman")).toBe("Product nahi mila.");
+    expect(translateMessage("something else", "en")).toBe("something else");
+  });
+});

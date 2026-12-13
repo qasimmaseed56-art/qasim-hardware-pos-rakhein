@@ -4,12 +4,14 @@ import { useState, useTransition } from "react";
 import { importProductsAction, previewImportAction } from "@/app/actions";
 import { formatRs } from "@/lib/money";
 import type { ImportRow } from "@/lib/services/importer";
+import { useT } from "@/components/I18n";
 
 export default function ImportClient() {
   const [csv, setCsv] = useState("");
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const tr = useT();
 
   async function onFile(f: File | undefined) {
     if (!f) return;
@@ -36,17 +38,17 @@ export default function ImportClient() {
       {rows && (
         <div className="card !p-0 overflow-x-auto">
           <div className="p-4 flex items-center gap-4">
-            <span className="text-green-700 font-semibold">{good} theek</span>
-            <span className="text-red-700 font-semibold">{bad} ghalat (save nahi honge)</span>
-            <button className="btn-primary ml-auto" disabled={pending || !good} onClick={() => start(async () => {
+            <span className="text-green-700 font-semibold">{tr("okRows", { n: good })}</span>
+            <span className="text-red-700 font-semibold">{tr("badRows", { n: bad })}</span>
+            <button className="btn-primary ms-auto" disabled={pending || !good} onClick={() => start(async () => {
               const r = await importProductsAction(csv);
               if (!r.ok) return setMsg(r.error);
-              setMsg(`${r.data.imported} products save ho gaye, ${r.data.skipped} chhor diye gaye.`);
+              setMsg(tr("importDone", { a: r.data.imported, b: r.data.skipped }));
               setRows(null);
-            })}>{good} products save karein</button>
+            })}>{tr("saveNProducts", { n: good })}</button>
           </div>
           <table className="table text-sm">
-            <thead><tr><th>Line</th><th>Code</th><th>Naam</th><th>Category</th><th>Unit</th><th>Purchase</th><th>Sale</th><th>Qty</th><th>Masla</th></tr></thead>
+            <thead><tr><th>{tr("line")}</th><th>{tr("code")}</th><th>{tr("name")}</th><th>{tr("category")}</th><th>{tr("unit")}</th><th>{tr("purchasePrice")}</th><th>{tr("salePrice")}</th><th>{tr("qty")}</th><th>{tr("problem")}</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.line} className={r.errors.length ? "bg-red-50" : ""}>

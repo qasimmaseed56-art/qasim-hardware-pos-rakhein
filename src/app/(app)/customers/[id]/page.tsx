@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { makeT, methodLabel } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { customerKhata } from "@/lib/services/customers";
 import { formatRs } from "@/lib/money";
@@ -11,31 +12,30 @@ import { PaymentForm, PrintButton, CopyReminder } from "./KhataActions";
 
 export default async function CustomerPage({ params }: PageProps<"/customers/[id]">) {
   const user = await requireUser("customer.view");
+  const tr = makeT(user.language);
   const k = customerKhata(getDb(), user, Number((await params).id));
   if (!k || k.customer.is_walkin) notFound();
   const { customer, openBills, statement, ageing } = k;
-  const reminder =
-    `Assalam o Alaikum ${customer.name}, Qasim Hardware & Sanitary Store ki taraf se yaad-dehani: ` +
-    `aap ka baqi udhaar ${formatRs(customer.balance)} hai. Meherbani farma kar jald ada kar dein. Shukriya.`;
+  const reminder = tr("reminderText", { name: customer.name, amt: formatRs(customer.balance) });
 
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="mr-auto">
+        <div className="me-auto">
           <h1 className="text-2xl font-bold">{customer.name}</h1>
           <div className="text-gray-500">{customer.phone} {customer.notes && `· ${customer.notes}`}</div>
         </div>
-        <div className="text-right">
-          <div className="text-sm text-gray-500">Baqi udhaar</div>
+        <div className="text-end">
+          <div className="text-sm text-gray-500">{tr("balanceDue")}</div>
           <div className={`text-3xl font-bold ${customer.balance > 0 ? "text-amber-700" : "text-green-700"}`}><Rs v={customer.balance} /></div>
         </div>
       </div>
 
       <div className="grid sm:grid-cols-4 gap-3 no-print">
-        <Age label="0–30 din" v={ageing.d0_30} />
-        <Age label="31–60 din" v={ageing.d31_60} />
-        <Age label="61–90 din" v={ageing.d61_90} />
-        <Age label="90+ din" v={ageing.d90plus} red />
+        <Age label={tr("age0")} v={ageing.d0_30} />
+        <Age label={tr("age1")} v={ageing.d31_60} />
+        <Age label={tr("age2")} v={ageing.d61_90} />
+        <Age label={tr("age3")} v={ageing.d90plus} red />
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4 no-print">
@@ -44,37 +44,37 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       </div>
 
       <div className="card !p-0 overflow-x-auto">
-        <h2 className="font-bold p-4 pb-2">Baqi bills (purana pehle)</h2>
+        <h2 className="font-bold p-4 pb-2">{tr("openBills")}</h2>
         <table className="table">
-          <thead><tr><th>Bill</th><th>Date</th><th>Due</th><th className="text-right">Udhaar</th><th className="text-right">Wapis aya</th><th className="text-right">Baqi</th></tr></thead>
+          <thead><tr><th>{tr("bill")}</th><th>{tr("date")}</th><th>{tr("due")}</th><th className="text-end">{tr("udhaar")}</th><th className="text-end">{tr("returnedAmt")}</th><th className="text-end">{tr("remainingShort")}</th></tr></thead>
           <tbody>
             {openBills.map((b) => (
               <tr key={b.id}>
                 <td><Link className="underline text-brand-700" href={`/bills/${b.id}`}>{b.bill_no}</Link></td>
-                <td>{b.local_date} <span className="text-xs text-gray-500">({b.age_days} din)</span></td>
-                <td>{b.due_date} {b.overdue && <Badge color="red">Due</Badge>}</td>
-                <td className="text-right"><Rs v={b.credit_amount} /></td>
-                <td className="text-right"><Rs v={b.credit_paid} /></td>
-                <td className="text-right font-semibold"><Rs v={b.outstanding} /></td>
+                <td>{b.local_date} <span className="text-xs text-gray-500">({tr("days", { n: b.age_days })})</span></td>
+                <td>{b.due_date} {b.overdue && <Badge color="red">{tr("due")}</Badge>}</td>
+                <td className="text-end"><Rs v={b.credit_amount} /></td>
+                <td className="text-end"><Rs v={b.credit_paid} /></td>
+                <td className="text-end font-semibold"><Rs v={b.outstanding} /></td>
               </tr>
             ))}
-            {!openBills.length && <tr><td colSpan={6} className="text-gray-500">Koi baqi bill nahi.</td></tr>}
+            {!openBills.length && <tr><td colSpan={6} className="text-gray-500">{tr("noOpenBills")}</td></tr>}
           </tbody>
         </table>
       </div>
 
       <div className="card !p-0 overflow-x-auto">
-        <div className="flex items-center p-4 pb-2"><h2 className="font-bold mr-auto">Khata statement</h2><PrintButton /></div>
+        <div className="flex items-center p-4 pb-2"><h2 className="font-bold me-auto">{tr("statement")}</h2><PrintButton /></div>
         <table className="table">
-          <thead><tr><th>Date</th><th>Tafseel</th><th className="text-right">Udhaar (+)</th><th className="text-right">Wasooli (−)</th><th className="text-right">Balance</th></tr></thead>
+          <thead><tr><th>{tr("date")}</th><th>{tr("description")}</th><th className="text-end">{tr("udhaarPlus")}</th><th className="text-end">{tr("collectedMinus")}</th><th className="text-end">{tr("balance")}</th></tr></thead>
           <tbody>
             {statement.map((s, i) => (
               <tr key={i}>
                 <td className="text-sm">{formatDateTime(s.created_at)}</td>
-                <td>{s.description}</td>
-                <td className="text-right">{s.debit ? <Rs v={s.debit} /> : ""}</td>
-                <td className="text-right text-green-700">{s.credit ? <Rs v={s.credit} /> : ""}</td>
-                <td className="text-right font-semibold"><Rs v={s.balance} /></td>
+                <td>{s.kind === "bill" ? tr("stUdhaarBill", { ref: s.ref }) : tr("stPayment", { ref: methodLabel(tr, s.ref) }) + (s.notes ? ` - ${s.notes}` : "")}</td>
+                <td className="text-end">{s.debit ? <Rs v={s.debit} /> : ""}</td>
+                <td className="text-end text-green-700">{s.credit ? <Rs v={s.credit} /> : ""}</td>
+                <td className="text-end font-semibold"><Rs v={s.balance} /></td>
               </tr>
             ))}
           </tbody>

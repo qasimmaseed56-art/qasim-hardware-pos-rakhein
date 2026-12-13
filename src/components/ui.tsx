@@ -1,7 +1,7 @@
 import { formatRs } from "@/lib/money";
 
 export function Rs({ v, className }: { v: number; className?: string }) {
-  return <span className={`tabular-nums ${className ?? ""}`}>{formatRs(v)}</span>;
+  return <span className={`tabular-nums ${className ?? ""}`} dir="ltr">{formatRs(v)}</span>;
 }
 
 export function Badge({ children, color = "gray" }: { children: React.ReactNode; color?: "gray" | "red" | "green" | "amber" | "blue" }) {
@@ -17,14 +17,14 @@ export function ErrorBox({ error }: { error?: string | null }) {
   return <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">{error}</div>;
 }
 
-export function ComingSoon({ title, phase, points }: { title: string; phase: string; points: string[] }) {
+export function ComingSoon({ title, phase, intro, points }: { title: string; phase: string; intro: string; points: string[] }) {
   return (
     <div className="max-w-2xl">
       <h1 className="page-title">{title}</h1>
       <div className="card">
         <p className="mb-3"><Badge color="blue">{phase}</Badge></p>
-        <p className="text-gray-700 mb-3">Yeh hissa agle phase mein banega. Is mein yeh cheezein hongi:</p>
-        <ul className="list-disc pl-6 space-y-1 text-gray-700">{points.map((p) => <li key={p}>{p}</li>)}</ul>
+        <p className="text-gray-700 mb-3">{intro}</p>
+        <ul className="list-disc ps-6 space-y-1 text-gray-700">{points.map((p) => <li key={p}>{p}</li>)}</ul>
       </div>
     </div>
   );

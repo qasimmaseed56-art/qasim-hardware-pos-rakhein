@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { completeSaleAction, createCustomerAction } from "@/app/actions";
+import { useT } from "@/components/I18n";
+import { methodLabel } from "@/lib/i18n";
 import { formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import type { PaymentMethod } from "@/lib/services/sales";
 
 export type PosProduct = {
@@ -14,16 +17,14 @@ type Customer = { id: number; name: string; phone: string | null; balance: numbe
 type Line = { productId: number; qty: number };
 type PayRow = { method: PaymentMethod; amount: string };
 
-const METHODS: { id: PaymentMethod; label: string }[] = [
-  { id: "cash", label: "Cash" }, { id: "card", label: "Card" }, { id: "bank", label: "Bank Transfer" },
-  { id: "easypaisa", label: "Easypaisa" }, { id: "jazzcash", label: "JazzCash" },
-];
+const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash"];
 
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer, completeLabel,
-}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean; completeLabel: string }) {
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer,
+}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean }) {
+  const tr = useT();
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [customers, setCustomers] = useState(initialCustomers);
@@ -35,7 +36,7 @@ export default function PosClient({
   const [dueDays, setDueDays] = useState(15);
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
-  const [done, setDone] = useState<{ saleId: number; billNo: string; change: number; credit: number; total: number } | null>(null);
+  const [done, setDone] = useState<{ saleId: number | null; billNo: string; change: number; credit: number; total: number; offline?: boolean } | null>(null);
   const [txnId, setTxnId] = useState(newTxnId);
   const [pending, startTransition] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -97,37 +98,53 @@ export default function PosClient({
 
   function submit(allowNegativeStock = false) {
     setError(null);
-    if (!lines.length) return setError("Pehle bill mein product add karein.");
-    if (discountPaisa > subtotal) return setError("Discount bill se zyada nahi ho sakta.");
-    if (credit > 0 && !customer) return setError(`${formatRs(credit)} baqi hai. Udhaar ke liye customer chunein, ya poori raqam likhein.`);
+    if (!lines.length) return setError(tr("addProductsFirst"));
+    if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
+    if (credit > 0 && !customer) return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) }));
+    const input = {
+      clientTxnId: txnId,
+      items: lines.map((l) => ({ productId: l.productId, quantity: l.qty })),
+      discount: discountPaisa,
+      customerId,
+      payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
+      dueDays: credit > 0 ? dueDays : null,
+      allowNegativeStock,
+    };
+    // No connection: keep the bill on this device; it is sent automatically later.
+    const saveOffline = () => {
+      const prices: Record<string, number> = {};
+      for (const l of lines) prices[String(l.productId)] = byId.get(l.productId)!.price;
+      const tempNo = tempBillNo();
+      enqueue({ input: { ...input, allowNegativeStock: false, offline: { createdAt: new Date().toISOString(), prices } }, tempNo, total });
+      setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true });
+    };
+    if (typeof navigator !== "undefined" && !navigator.onLine) return saveOffline();
     startTransition(async () => {
-      const r = await completeSaleAction({
-        clientTxnId: txnId,
-        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty })),
-        discount: discountPaisa,
-        customerId,
-        payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
-        dueDays: credit > 0 ? dueDays : null,
-        allowNegativeStock,
-      });
-      if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total });
-      else if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
-      else setError(r.error);
+      try {
+        const r = await completeSaleAction(input);
+        if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total });
+        else if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
+        else setError(r.error);
+      } catch (e) {
+        if (isNetworkError(e)) saveOffline();
+        else setError(e instanceof Error ? e.message : String(e));
+      }
     });
   }
 
   if (done) {
     return (
       <div className="max-w-lg mx-auto card text-center space-y-4 mt-8">
-        <div className="text-5xl">✅</div>
-        <h1 className="text-2xl font-bold">Bill save ho gaya</h1>
-        <div className="text-lg">Bill No: <b>{done.billNo}</b></div>
-        <div className="text-lg">Total: <b>{formatRs(done.total)}</b></div>
-        {done.change > 0 && <div className="text-2xl font-bold text-green-700">Wapis dein (change): {formatRs(done.change)}</div>}
-        {done.credit > 0 && <div className="text-lg text-amber-700">Udhaar: {formatRs(done.credit)}</div>}
+        <div className="text-5xl">{done.offline ? "📴" : "✅"}</div>
+        <h1 className="text-2xl font-bold">{tr("billSaved")}</h1>
+        {done.offline && <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900">{tr("offlineSaved")}</div>}
+        <div className="text-lg">{done.offline ? tr("tempBillNo") : tr("billNo")}: <b>{done.billNo}</b></div>
+        <div className="text-lg">{tr("total")}: <b>{formatRs(done.total)}</b></div>
+        {done.change > 0 && <div className="text-2xl font-bold text-green-700">{tr("giveChange", { amt: formatRs(done.change) })}</div>}
+        {done.credit > 0 && <div className="text-lg text-amber-700">{tr("udhaarAmt", { amt: formatRs(done.credit) })}</div>}
         <div className="flex gap-3 justify-center pt-2">
-          <a className="btn-light" href={`/receipt/${done.saleId}`} target="_blank">🖨️ Receipt Print</a>
-          <button className="btn-primary" onClick={reset} autoFocus>🧾 Naya Bill</button>
+          {done.saleId && <a className="btn-light" href={`/receipt/${done.saleId}`} target="_blank">{tr("printReceipt")}</a>}
+          <button className="btn-primary" onClick={reset} autoFocus>{tr("nextBill")}</button>
         </div>
       </div>
     );
@@ -142,48 +159,48 @@ export default function PosClient({
       {/* Product finder */}
       <section className="min-w-0">
         <div className="flex items-center gap-3 mb-3">
-          <h1 className="text-2xl font-bold">Naya Bill</h1>
-          <Link href="/bills" className="ml-auto text-brand-600 underline">Purane bills</Link>
+          <h1 className="text-2xl font-bold">{tr("saleTitle")}</h1>
+          <Link href="/bills" className="ms-auto text-brand-600 underline">{tr("oldBills")}</Link>
         </div>
         <input
           ref={searchRef}
           autoFocus
           className="input text-xl py-4"
-          placeholder="🔍 Product ka naam, code ya barcode likhein / scan karein"
+          placeholder={tr("searchPlaceholder")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onSearchKey}
         />
         <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {results.map((p) => (
-            <button key={p.id} onClick={() => add(p)} className="card !p-3 text-left hover:border-brand-600 hover:shadow flex gap-3 items-start">
+            <button key={p.id} onClick={() => add(p)} className="card !p-3 text-start hover:border-brand-600 hover:shadow flex gap-3 items-start">
               {p.photo ? <img src={p.photo} alt="" className="w-14 h-14 object-cover rounded" /> : <div className="w-14 h-14 rounded bg-gray-100 flex items-center justify-center text-2xl">📦</div>}
               <div className="min-w-0 flex-1">
                 <div className="font-semibold leading-tight">{p.name}</div>
                 <div className="text-xs text-gray-500">{p.code} · {p.unit}</div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 mt-1">
                   <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(p.price)}</span>
-                  <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>Stock: {p.qty}</span>
+                  <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
                 </div>
               </div>
             </button>
           ))}
-          {!results.length && <div className="text-gray-500 p-4">Koi product nahi mila.</div>}
+          {!results.length && <div className="text-gray-500 p-4">{tr("noProduct")}</div>}
         </div>
       </section>
 
       {/* On phones the bill is below the product list: a bottom bar jumps to it. */}
       {lines.length > 0 && (
         <a href="#bill" className="lg:hidden fixed bottom-3 left-3 right-3 z-20 btn-success text-lg shadow-lg">
-          🧾 Bill dekhein ({lines.length}) — {formatRs(total)}
+          {tr("viewBill", { n: lines.length, amt: formatRs(total) })}
         </a>
       )}
 
       {/* Current bill */}
       <section id="bill" className="card !p-4 lg:sticky lg:top-4 self-start space-y-4 scroll-mt-4">
         <div>
-          <h2 className="font-bold text-lg mb-2">Bill ({lines.length} items)</h2>
-          {!lines.length && <p className="text-gray-500">Product par click karein, woh yahan aa jayega.</p>}
+          <h2 className="font-bold text-lg mb-2">{tr("billItems", { n: lines.length })}</h2>
+          {!lines.length && <p className="text-gray-500">{tr("billEmptyHint")}</p>}
           <ul className="divide-y">
             {lines.map((l) => {
               const p = byId.get(l.productId)!;
@@ -192,7 +209,7 @@ export default function PosClient({
                 <li key={l.productId} className="py-2">
                   <div className="flex justify-between gap-2">
                     <div className="font-semibold leading-tight">{p.name}</div>
-                    <button className="text-red-600 text-sm" onClick={() => setQty(p.id, 0)} aria-label="Remove">✕</button>
+                    <button className="text-red-600 text-sm" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}>✕</button>
                   </div>
                   <div className="flex items-center gap-2 mt-1">
                     <button className="btn-light !px-3 !py-1 text-lg" onClick={() => setQty(p.id, Math.round((l.qty - 1) * 1000) / 1000)}>−</button>
@@ -204,9 +221,9 @@ export default function PosClient({
                     />
                     <button className="btn-light !px-3 !py-1 text-lg" onClick={() => setQty(p.id, l.qty + 1)}>+</button>
                     <span className="text-sm text-gray-500">{p.unit} × {formatRs(p.price)}</span>
-                    <span className="ml-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
+                    <span className="ms-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
                   </div>
-                  {over && <div className="text-xs text-red-600 mt-1">Stock mein sirf {p.qty} hai</div>}
+                  {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: p.qty })}</div>}
                 </li>
               );
             })}
@@ -215,23 +232,23 @@ export default function PosClient({
 
         {/* Customer */}
         <div>
-          <label className="label">Customer</label>
+          <label className="label">{tr("customer")}</label>
           {customer ? (
             <div className="flex items-center justify-between rounded-lg bg-brand-50 px-3 py-2">
               <div>
                 <div className="font-semibold">{customer.name}</div>
-                <div className="text-xs text-gray-600">{customer.phone} {customer.balance > 0 && `· Pehle ka udhaar ${formatRs(customer.balance)}`}</div>
+                <div className="text-xs text-gray-600">{customer.phone} {customer.balance > 0 && `· ${tr("previousDue", { amt: formatRs(customer.balance) })}`}</div>
               </div>
-              <button className="text-sm text-brand-700 underline" onClick={() => setCustomerId(null)}>Badlein</button>
+              <button className="text-sm text-brand-700 underline" onClick={() => setCustomerId(null)}>{tr("change")}</button>
             </div>
           ) : (
             <div className="relative">
-              <input className="input" placeholder="Walk-in Customer (naam/phone se talaash)" value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+              <input className="input" placeholder={tr("walkinSearch")} value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
               {filteredCustomers.length > 0 && (
                 <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow">
                   {filteredCustomers.map((c) => (
                     <li key={c.id}>
-                      <button className="w-full text-left px-3 py-2 hover:bg-gray-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
+                      <button className="w-full text-start px-3 py-2 hover:bg-gray-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
                         {c.name} <span className="text-gray-500 text-sm">{c.phone}</span>
                       </button>
                     </li>
@@ -239,7 +256,7 @@ export default function PosClient({
                 </ul>
               )}
               {canAddCustomer && !showNewCustomer && (
-                <button className="text-sm text-brand-700 underline mt-1" onClick={() => setShowNewCustomer(true)}>+ Naya customer</button>
+                <button className="text-sm text-brand-700 underline mt-1" onClick={() => setShowNewCustomer(true)}>{tr("newCustomer")}</button>
               )}
               {showNewCustomer && (
                 <NewCustomer
@@ -254,23 +271,23 @@ export default function PosClient({
 
         {/* Discount */}
         <div>
-          <label className="label" htmlFor="discount">Discount (Rs) — agar dena ho</label>
+          <label className="label" htmlFor="discount">{tr("discountLabel")}</label>
           <input id="discount" className="input" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
         </div>
 
         {/* Payment */}
         <div>
-          <label className="label">Payment</label>
+          <label className="label">{tr("payment")}</label>
           <div className="space-y-2">
             {pays.map((p, i) => (
               <div key={i} className="flex gap-2">
                 <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
-                  {METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
                 </select>
                 <input
                   className="input"
                   inputMode="decimal"
-                  placeholder={pays.length === 1 ? `Poori raqam: ${formatRs(total)}` : "Raqam"}
+                  placeholder={pays.length === 1 ? tr("fullAmount", { amt: formatRs(total) }) : tr("amount")}
                   value={p.amount}
                   onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
                 />
@@ -279,43 +296,43 @@ export default function PosClient({
             ))}
           </div>
           <div className="flex gap-3 mt-2 text-sm">
-            <button className="text-brand-700 underline" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>+ Aur payment method</button>
-            <button className="text-amber-700 underline" onClick={() => setPays([{ method: "cash", amount: "0" }])}>Poora udhaar</button>
+            <button className="text-brand-700 underline" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
+            <button className="text-amber-700 underline" onClick={() => setPays([{ method: "cash", amount: "0" }])}>{tr("fullCredit")}</button>
           </div>
           {credit > 0 && (
             <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
-              <div className="font-semibold text-amber-800">Udhaar: {formatRs(credit)}</div>
+              <div className="font-semibold text-amber-800">{tr("udhaarAmt", { amt: formatRs(credit) })}</div>
               <div className="flex gap-2 mt-2 items-center">
-                <span className="text-sm">Wapsi kab:</span>
+                <span className="text-sm">{tr("returnBy")}</span>
                 {[7, 15, 30].map((d) => (
-                  <button key={d} className={`btn !py-1 !px-3 ${dueDays === d ? "bg-amber-600 text-white" : "bg-white border"}`} onClick={() => setDueDays(d)}>{d} din</button>
+                  <button key={d} className={`btn !py-1 !px-3 ${dueDays === d ? "bg-amber-600 text-white" : "bg-white border"}`} onClick={() => setDueDays(d)}>{tr("days", { n: d })}</button>
                 ))}
               </div>
-              {!customer && <div className="text-sm text-red-700 mt-1">Udhaar ke liye customer chunna zaroori hai.</div>}
+              {!customer && <div className="text-sm text-red-700 mt-1">{tr("needCustomerForCredit")}</div>}
             </div>
           )}
         </div>
 
         {/* Summary */}
         <div className="rounded-lg bg-gray-50 p-3 space-y-1">
-          <Row label="Subtotal" value={formatRs(subtotal)} />
-          {discountPaisa > 0 && <Row label="Discount" value={"− " + formatRs(discountPaisa)} />}
-          <Row label="Total" value={formatRs(total)} big />
-          <Row label="Mila (received)" value={formatRs(received)} />
-          {change > 0 && <Row label="Wapis (change)" value={formatRs(change)} green />}
+          <Row label={tr("subtotal")} value={formatRs(subtotal)} />
+          {discountPaisa > 0 && <Row label={tr("discount")} value={"− " + formatRs(discountPaisa)} />}
+          <Row label={tr("total")} value={formatRs(total)} big />
+          <Row label={tr("received")} value={formatRs(received)} />
+          {change > 0 && <Row label={tr("changeDue")} value={formatRs(change)} green />}
         </div>
 
         {error && <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-red-800">{error}</div>}
         {stockWarning && (
           <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
             <div>{stockWarning}</div>
-            {canOverrideStock && <button className="btn-danger w-full" disabled={pending} onClick={() => submit(true)}>Phir bhi bill banayein (Owner)</button>}
+            {canOverrideStock && <button className="btn-danger w-full" disabled={pending} onClick={() => submit(true)}>{tr("overrideStock")}</button>}
           </div>
         )}
         <button className="btn-success w-full text-xl py-4" disabled={pending || !lines.length} onClick={() => submit(false)}>
-          {pending ? "Save ho raha hai..." : `✔ ${completeLabel} — ${formatRs(total)}`}
+          {pending ? tr("saving") : `✔ ${tr("completeSale")} — ${formatRs(total)}`}
         </button>
-        {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>Bill khali karein</button>}
+        {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>}
       </section>
     </div>
   );
@@ -324,7 +341,7 @@ export default function PosClient({
 function Row({ label, value, big, green }: { label: string; value: string; big?: boolean; green?: boolean }) {
   return (
     <div className={`flex justify-between ${big ? "text-xl font-bold border-t pt-1" : ""} ${green ? "text-green-700 font-bold" : ""}`}>
-      <span>{label}</span><span className="tabular-nums">{value}</span>
+      <span>{label}</span><span className="tabular-nums" dir="ltr">{value}</span>
     </div>
   );
 }
@@ -334,17 +351,18 @@ function NewCustomer({ initialName, onCreated, onCancel }: { initialName: string
   const [phone, setPhone] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const tr = useT();
   return (
     <div className="mt-2 rounded-lg border p-3 space-y-2">
-      <input className="input" placeholder="Naam" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="input" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      <input className="input" placeholder={tr("name")} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="input" placeholder={tr("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
       {err && <div className="text-sm text-red-700">{err}</div>}
       <div className="flex gap-2">
         <button className="btn-primary !py-1.5" disabled={pending} onClick={() => start(async () => {
           const r = await createCustomerAction({ name, phone });
           if (r.ok) onCreated({ id: r.data, name, phone, balance: 0 }); else setErr(r.error);
-        })}>Save</button>
-        <button className="btn-light !py-1.5" onClick={onCancel}>Cancel</button>
+        })}>{tr("save")}</button>
+        <button className="btn-light !py-1.5" onClick={onCancel}>{tr("cancel")}</button>
       </div>
     </div>
   );

@@ -5,14 +5,14 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { logoutAction, setLanguageAction } from "@/app/actions";
 import { LANGS } from "@/lib/i18n";
+import { useT } from "./I18n";
 
 export type NavItem = { href: string; label: string; icon: string; soon?: boolean };
 
-export default function Sidebar({
-  items, extra, userName, role, lang, logoutLabel,
-}: { items: NavItem[]; extra: NavItem[]; userName: string; role: string; lang: string; logoutLabel: string }) {
+export default function Sidebar({ items, extra, userName, role, lang }: { items: NavItem[]; extra: NavItem[]; userName: string; role: string; lang: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const tr = useT();
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   const link = (it: NavItem) => (
@@ -26,37 +26,37 @@ export default function Sidebar({
     >
       <span className="text-xl w-7 text-center" aria-hidden>{it.icon}</span>
       <span className="flex-1">{it.label}</span>
-      {it.soon && <span className="text-[0.65rem] rounded bg-white/15 px-1.5 py-0.5">Soon</span>}
+      {it.soon && <span className="text-[0.65rem] rounded bg-white/15 px-1.5 py-0.5">{tr("soon")}</span>}
     </Link>
   );
 
   return (
     <>
       <div className="no-print md:hidden flex items-center justify-between bg-slate-900 text-white px-4 py-3">
-        <span className="font-bold">Qasim Hardware</span>
-        <button className="btn bg-white/10" onClick={() => setOpen(!open)} aria-label="Menu">☰ Menu</button>
+        <span className="font-bold">{tr("shopName")}</span>
+        <button className="btn bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>☰ {tr("menu")}</button>
       </div>
       <aside
         className={`no-print ${open ? "block" : "hidden"} md:flex md:flex-col fixed md:sticky top-0 z-30 h-screen w-72 shrink-0 bg-slate-900 text-white p-3 overflow-y-auto`}
       >
         <div className="px-3 py-3 mb-2">
-          <div className="text-lg font-bold leading-tight">Qasim Hardware</div>
-          <div className="text-xs text-gray-400">& Sanitary Store</div>
+          <div className="text-lg font-bold leading-tight">{tr("shopName")}</div>
+          <div className="text-xs text-gray-400">{tr("shopSub")}</div>
         </div>
         <nav className="flex flex-col gap-1">{items.map(link)}</nav>
         <div className="mt-4 border-t border-white/10 pt-3 flex flex-col gap-1">{extra.map(link)}</div>
         <div className="mt-auto pt-4 border-t border-white/10 px-2 text-sm">
           <div className="font-semibold">{userName}</div>
-          <div className="text-gray-400 capitalize mb-2">{role}</div>
+          <div className="text-gray-400 mb-2">{role}</div>
           <select
             className="w-full rounded bg-white/10 px-2 py-1.5 mb-2"
             value={lang}
             onChange={(e) => setLanguageAction(e.target.value)}
-            aria-label="Language"
+            aria-label="Language / زبان"
           >
             {LANGS.map((l) => <option key={l.id} value={l.id} className="text-black">{l.label}</option>)}
           </select>
-          <form action={logoutAction}><button className="w-full rounded bg-white/10 px-2 py-1.5 hover:bg-white/20">{logoutLabel}</button></form>
+          <form action={logoutAction} onSubmit={() => { if ("caches" in window) void caches.delete("qh-pos-v1"); }}><button className="w-full rounded bg-white/10 px-2 py-1.5 hover:bg-white/20">{tr("logout")}</button></form>
         </div>
       </aside>
     </>

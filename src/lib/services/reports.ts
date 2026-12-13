@@ -57,12 +57,16 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string): Sa
   return summary;
 }
 
-/** Cash that should be in the drawer for a day: cash in minus cash refunds. */
+/** Cash that should be in the drawer for a day: cash in − cash refunds − cash paid to suppliers. */
 export function expectedCash(db: DB, date: string): number {
-  return (db.prepare(
+  const fromCustomers = (db.prepare(
     `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) AS c
      FROM payments WHERE method='cash' AND local_date = ?`,
   ).get(date) as { c: number }).c;
+  const toSuppliers = (db.prepare(
+    "SELECT COALESCE(SUM(amount),0) AS c FROM supplier_payments WHERE method='cash' AND local_date = ?",
+  ).get(date) as { c: number }).c;
+  return fromCustomers - toSuppliers;
 }
 
 export function closeDay(db: DB, actor: Actor, input: { countedCash: number; notes?: string; date?: string }) {

@@ -162,4 +162,76 @@ CREATE TABLE IF NOT EXISTS counters (
   name  TEXT PRIMARY KEY,
   value INTEGER NOT NULL
 );
+
+-- ---------- Phase 2: suppliers & purchases ----------
+CREATE TABLE IF NOT EXISTS suppliers (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  phone      TEXT,
+  notes      TEXT,
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+-- A purchase starts as an order ('ordered') and becomes 'received' when the goods arrive (GRN).
+CREATE TABLE IF NOT EXISTS purchases (
+  id            INTEGER PRIMARY KEY,
+  purchase_no   TEXT NOT NULL UNIQUE,
+  supplier_id   INTEGER NOT NULL REFERENCES suppliers(id),
+  status        TEXT NOT NULL CHECK (status IN ('ordered','received','cancelled')),
+  invoice_no    TEXT,
+  notes         TEXT,
+  total         INTEGER NOT NULL,
+  created_at    TEXT NOT NULL,
+  order_date    TEXT NOT NULL,
+  received_at   TEXT,
+  received_date TEXT,              -- YYYY-MM-DD shop time; used by reports
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  received_by   INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_purchases_supplier ON purchases(supplier_id);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id           INTEGER PRIMARY KEY,
+  purchase_id  INTEGER NOT NULL REFERENCES purchases(id),
+  product_id   INTEGER NOT NULL REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  quantity     REAL NOT NULL CHECK (quantity > 0),
+  unit_cost    INTEGER NOT NULL CHECK (unit_cost >= 0),
+  line_total   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id          INTEGER PRIMARY KEY,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  purchase_id INTEGER REFERENCES purchases(id),
+  created_at  TEXT NOT NULL,
+  local_date  TEXT NOT NULL,
+  method      TEXT NOT NULL CHECK (method IN ('cash','card','bank','easypaisa','jazzcash')),
+  amount      INTEGER NOT NULL CHECK (amount > 0),
+  notes       TEXT,
+  user_id     INTEGER NOT NULL REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_returns (
+  id          INTEGER PRIMARY KEY,
+  return_no   TEXT NOT NULL UNIQUE,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  created_at  TEXT NOT NULL,
+  local_date  TEXT NOT NULL,
+  total       INTEGER NOT NULL,
+  reason      TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_return_items (
+  id           INTEGER PRIMARY KEY,
+  return_id    INTEGER NOT NULL REFERENCES supplier_returns(id),
+  product_id   INTEGER NOT NULL REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  quantity     REAL NOT NULL CHECK (quantity > 0),
+  unit_cost    INTEGER NOT NULL,
+  line_total   INTEGER NOT NULL
+);
 `;

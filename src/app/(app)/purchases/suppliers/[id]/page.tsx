@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { makeT, methodLabel } from "@/lib/i18n";
+import { getSupplier, listPurchases, supplierLedger } from "@/lib/services/purchases";
+import { formatDateTime } from "@/lib/time";
+import { Badge, Rs } from "@/components/ui";
+import { PrintButton } from "../../../customers/[id]/KhataActions";
+import { pickProducts } from "../../data";
+import { PaySupplierForm, ReturnForm } from "./SupplierActions";
+
+export default async function SupplierPage({ params }: PageProps<"/purchases/suppliers/[id]">) {
+  const user = await requireUser("purchase.manage");
+  const tr = makeT(user.language);
+  const db = getDb();
+  const id = Number((await params).id);
+  const s = getSupplier(db, user, id);
+  if (!s) notFound();
+  const ledger = supplierLedger(db, user, id);
+  const purchases = listPurchases(db, user, { supplierId: id });
+  const describe = (l: (typeof ledger)[number]) =>
+    l.kind === "purchase" ? tr("lg_purchase", { ref: l.ref }) : l.kind === "payment" ? tr("lg_payment", { ref: methodLabel(tr, l.ref.split(" - ")[0]) + (l.ref.includes(" - ") ? " - " + l.ref.split(" - ").slice(1).join(" - ") : "") }) : tr("lg_return", { ref: l.ref });
+
+  return (
+    <div className="max-w-5xl space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="me-auto">
+          <h1 className="text-2xl font-bold">{s.name}</h1>
+          <div className="text-gray-500">{s.phone} {s.notes && `· ${s.notes}`}</div>
+        </div>
+        <Link href={`/purchases/new?supplier=${s.id}`} className="btn-primary no-print">{tr("newPurchase")}</Link>
+        <div className="text-end">
+          <div className="text-sm text-gray-500">{tr("payable")}</div>
+          <div className={`text-3xl font-bold ${s.payable > 0 ? "text-amber-700" : "text-green-700"}`}><Rs v={s.payable} /></div>
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-3 gap-3">
+        <div className="card !p-3"><div className="text-sm text-gray-500">{tr("totalPurchases")}</div><div className="font-bold"><Rs v={s.total_purchases} /></div></div>
+        <div className="card !p-3"><div className="text-sm text-gray-500">{tr("totalPaid")}</div><div className="font-bold"><Rs v={s.total_paid} /></div></div>
+        <div className="card !p-3"><div className="text-sm text-gray-500">{tr("totalReturns")}</div><div className="font-bold"><Rs v={s.total_returns} /></div></div>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-4 no-print">
+        {s.payable > 0 && <PaySupplierForm supplierId={s.id} payable={s.payable} />}
+        <ReturnForm supplierId={s.id} products={pickProducts(db)} />
+      </div>
+
+      <div className="card !p-0 overflow-x-auto">
+        <div className="flex items-center p-4 pb-2"><h2 className="font-bold me-auto">{tr("supplierStatement")}</h2><PrintButton /></div>
+        <table className="table">
+          <thead><tr><th>{tr("date")}</th><th>{tr("description")}</th><th className="text-end">{tr("purchasePlus")}</th><th className="text-end">{tr("paidMinus")}</th><th className="text-end">{tr("balance")}</th></tr></thead>
+          <tbody>
+            {ledger.map((l, i) => (
+              <tr key={i}>
+                <td className="text-sm">{formatDateTime(l.at)}</td>
+                <td>{l.link_id ? <Link className="underline text-brand-700" href={`/purchases/${l.link_id}`}>{describe(l)}</Link> : describe(l)}</td>
+                <td className="text-end">{l.debit ? <Rs v={l.debit} /> : ""}</td>
+                <td className="text-end text-green-700">{l.credit ? <Rs v={l.credit} /> : ""}</td>
+                <td className="text-end font-semibold"><Rs v={l.balance} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card !p-0 overflow-x-auto no-print">
+        <h2 className="font-bold p-4 pb-2">{tr("recentPurchases")}</h2>
+        <table className="table">
+          <tbody>
+            {purchases.map((p) => (
+              <tr key={p.id}>
+                <td><Link className="underline text-brand-700" href={`/purchases/${p.id}`}>{p.purchase_no}</Link></td>
+                <td>{p.order_date}</td>
+                <td className="text-end"><Rs v={p.total} /></td>
+                <td>{p.status === "received" ? <Badge color="green">{tr("receivedStatus")}</Badge> : p.status === "ordered" ? <Badge color="amber">{tr("ordered")}</Badge> : <Badge color="red">{tr("cancelled")}</Badge>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

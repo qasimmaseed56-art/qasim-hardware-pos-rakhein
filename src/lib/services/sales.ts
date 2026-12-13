@@ -17,6 +17,12 @@ export type SaleInput = {
   payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
   dueDays?: number | null;                   // for udhaar
   allowNegativeStock?: boolean;              // Owner only
+  /**
+   * Present when the bill was made while the device had no connection and is being synced now.
+   * The sale already happened, so it is recorded with the time and prices shown to the customer,
+   * even if stock is now short (that is written to the audit log).
+   */
+  offline?: { createdAt: string; prices: Record<string, number> } | null;
 };
 
 export type SaleResult = {
@@ -51,19 +57,36 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     if (!PAYMENT_METHODS.includes(p.method)) throw new UserError("Payment method sahi nahi hai.");
     if (!Number.isInteger(p.amount) || p.amount < 0) throw new UserError("Payment amount sahi nahi hai.");
   }
-  const allowNegative = !!input.allowNegativeStock;
-  if (allowNegative) assertCan(actor.role, "sale.allow_negative_stock");
+  const offline = input.offline ?? null;
+  let createdAt = nowIso();
+  if (offline) {
+    const t = Date.parse(offline.createdAt);
+    if (!Number.isFinite(t) || t > Date.now() + 10 * 60000 || t < Date.now() - 30 * 86400000) {
+      throw new UserError("Offline bill ka waqt sahi nahi hai.");
+    }
+    createdAt = new Date(t).toISOString();
+  }
+  const allowNegative = !!input.allowNegativeStock || !!offline;
+  if (input.allowNegativeStock) assertCan(actor.role, "sale.allow_negative_stock");
 
   return db.transaction((): SaleResult => {
-    const now = nowIso();
-    const today = localDate();
+    const now = createdAt;
+    const today = localDate(new Date(createdAt));
     const getProduct = db.prepare("SELECT * FROM products WHERE id = ?");
 
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
     const shortages: { name: string; available: number; requested: number }[] = [];
     for (const [productId, qty] of merged) {
       const p = getProduct.get(productId) as ProductRow | undefined;
-      if (!p || !p.active) throw new UserError("Bill mein aik product ab available nahi hai.");
+      if (!p || (!p.active && !offline)) throw new UserError("Bill mein aik product ab available nahi hai.");
+      if (offline) {
+        // Use the price the customer was charged on the offline device.
+        const price = offline.prices[String(productId)];
+        if (price !== undefined) {
+          if (!Number.isInteger(price) || price < 0) throw new UserError("Offline bill ki qeemat sahi nahi hai.");
+          p.sale_price = price;
+        }
+      }
       if (p.quantity < qty) shortages.push({ name: p.name, available: p.quantity, requested: qty });
       lines.push({ p, qty, total: lineTotal(p.sale_price, qty) });
     }
@@ -104,10 +127,10 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     const saleId = Number(
       db.prepare(
         `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,
-                           paid_amount, change_given, credit_amount, due_date)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                           paid_amount, change_given, credit_amount, due_date, sync_status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(billNo, input.clientTxnId, now, today, actor.id, customerId, subtotal, discount, total,
-        total - credit, changeDue, credit, dueDate).lastInsertRowid,
+        total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced").lastInsertRowid,
     );
 
     const insItem = db.prepare(
@@ -123,7 +146,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       insItem.run(saleId, l.p.id, l.p.name, l.p.unit, l.qty, l.p.sale_price, l.p.purchase_price, l.total);
       const balance = round3(l.p.quantity - l.qty);
       updQty.run(balance, now, l.p.id);
-      insMove.run(l.p.id, now, -l.qty, balance, billNo, balance < 0 ? "Owner approved negative stock" : null, actor.id);
+      insMove.run(l.p.id, now, -l.qty, balance, billNo,
+        balance < 0 ? (offline ? "Offline bill synced with short stock" : "Owner approved negative stock") : offline ? "Offline bill" : null, actor.id);
     }
 
     // Record what was actually kept: change is taken out of the cash amount.
@@ -143,7 +167,10 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     }
 
     if (shortages.length) {
-      audit(db, { userId: actor.id, action: "sale.negative_stock", target: `sale:${saleId}`, after: shortages });
+      audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`, after: shortages });
+    }
+    if (offline) {
+      audit(db, { userId: actor.id, action: "sale.offline_sync", target: `sale:${saleId}`, after: { createdAt, prices: offline.prices } });
     }
     return { saleId, billNo, total, paid: total - credit, change: changeDue, credit, duplicate: false };
   })();

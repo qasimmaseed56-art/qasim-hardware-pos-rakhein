@@ -3,7 +3,6 @@ import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { listProducts } from "@/lib/services/products";
 import { listCustomers } from "@/lib/services/customers";
-import { t } from "@/lib/i18n";
 import PosClient, { type PosProduct } from "./PosClient";
 
 export default async function SalePage() {
@@ -21,7 +20,6 @@ export default async function SalePage() {
       customers={customers}
       canOverrideStock={can(user.role, "sale.allow_negative_stock")}
       canAddCustomer={can(user.role, "customer.create")}
-      completeLabel={t(user.language, "completeSale")}
     />
   );
 }

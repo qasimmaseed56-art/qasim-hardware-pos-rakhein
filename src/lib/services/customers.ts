@@ -65,13 +65,13 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
   }));
   const ledger = db.prepare(
     `SELECT * FROM (
-       SELECT s.created_at, 'Udhaar bill ' || s.bill_no AS description, s.credit_amount AS debit, 0 AS credit, s.id AS sale_id
+       SELECT s.created_at, 'bill' AS kind, s.bill_no AS ref, NULL AS notes, s.credit_amount AS debit, 0 AS credit, s.id AS sale_id
        FROM sales s WHERE s.customer_id = ? AND s.status = 'completed' AND s.credit_amount > 0
        UNION ALL
-       SELECT p.created_at, 'Payment (' || p.method || ')' || COALESCE(' - ' || p.notes, ''), 0, p.amount, NULL
+       SELECT p.created_at, 'payment', p.method, p.notes, 0, p.amount, NULL
        FROM payments p WHERE p.customer_id = ? AND p.kind = 'khata'
      ) ORDER BY created_at`,
-  ).all(customerId, customerId) as { created_at: string; description: string; debit: number; credit: number; sale_id: number | null }[];
+  ).all(customerId, customerId) as { created_at: string; kind: "bill" | "payment"; ref: string; notes: string | null; debit: number; credit: number; sale_id: number | null }[];
   let running = 0;
   const statement = ledger.map((l) => ({ ...l, balance: (running += l.debit - l.credit) }));
   return { customer, openBills, statement, ageing: ageingBuckets(openBills) };

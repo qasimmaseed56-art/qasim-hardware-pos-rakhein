@@ -1,34 +1,43 @@
 import Sidebar, { type NavItem } from "@/components/Sidebar";
+import { I18nProvider } from "@/components/I18n";
+import OfflineStatus from "@/components/OfflineStatus";
 import { requireUser } from "@/lib/auth";
-import { t } from "@/lib/i18n";
+import { makeT, normLang } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const L = user.language;
-  const owner = (p: Parameters<typeof can>[1]) => can(user.role, p);
+  const lang = normLang(user.language);
+  const tr = makeT(lang);
+  const may = (p: Parameters<typeof can>[1]) => can(user.role, p);
 
   // Fixed side menu (spec 3.2). Owner-only items are hidden from Cashier and also blocked on the server.
   const items: NavItem[] = [
-    { href: "/", label: t(L, "dashboard"), icon: "🏠" },
-    { href: "/sale", label: t(L, "newSale"), icon: "🧾" },
-    { href: "/products", label: t(L, "products"), icon: "📦" },
-    { href: "/customers", label: t(L, "customers"), icon: "👥" },
-    ...(owner("product.manage") ? [{ href: "/purchases", label: t(L, "purchases"), icon: "🚚", soon: true }] : []),
-    { href: "/reports", label: t(L, owner("report.profit") ? "reports" : "reportsBasic"), icon: "📊" },
-    ...(owner("total_mall.view") ? [{ href: "/total-mall", label: t(L, "totalMall"), icon: "💰" }] : []),
-    { href: "/ai", label: t(L, "ai"), icon: "🤖", soon: true },
-    ...(owner("settings.manage") ? [{ href: "/settings", label: t(L, "settings"), icon: "⚙️" }] : []),
+    { href: "/", label: tr("dashboard"), icon: "🏠" },
+    { href: "/sale", label: tr("newSale"), icon: "🧾" },
+    { href: "/products", label: tr("products"), icon: "📦" },
+    { href: "/customers", label: tr("customers"), icon: "👥" },
+    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚" }] : []),
+    { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊" },
+    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰" }] : []),
+    { href: "/ai", label: tr("ai"), icon: "🤖", soon: true },
+    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "⚙️" }] : []),
   ];
   const extra: NavItem[] = [
-    { href: "/bills", label: t(L, "bills"), icon: "📄" },
-    { href: "/day-close", label: t(L, "dayClose"), icon: "🔒" },
+    { href: "/bills", label: tr("bills"), icon: "📄" },
+    { href: "/day-close", label: tr("dayClose"), icon: "🔒" },
+    ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "🏷️" }] : []),
   ];
 
   return (
-    <div className="md:flex min-h-screen" dir={L === "ur" ? "rtl" : "ltr"}>
-      <Sidebar items={items} extra={extra} userName={user.name} role={user.role} lang={L} logoutLabel={t(L, "logout")} />
-      <main className="flex-1 p-4 md:p-6 min-w-0" dir="ltr">{children}</main>
-    </div>
+    <I18nProvider lang={lang}>
+      <div className="md:flex min-h-screen" dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
+        <Sidebar items={items} extra={extra} userName={user.name} role={tr(user.role)} lang={lang} />
+        <main className="flex-1 p-4 md:p-6 min-w-0">
+          <OfflineStatus />
+          {children}
+        </main>
+      </div>
+    </I18nProvider>
   );
 }

@@ -1,8 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { createSession, destroySession, requireUser } from "@/lib/auth";
+import { createSession, destroySession, getCurrentUser, requireUser } from "@/lib/auth";
+import { translateMessage } from "@/lib/messages";
 import { getDb } from "@/lib/db";
 import { toPaisa } from "@/lib/money";
 import { PermissionError } from "@/lib/permissions";
@@ -15,6 +17,10 @@ import { closeDay } from "@/lib/services/reports";
 import { changePassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
+import {
+  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierReturn,
+  type PurchaseInput, type PurchaseItemInput,
+} from "@/lib/services/purchases";
 
 export type ActionResult<T = null> =
   | { ok: true; data: T }
@@ -24,8 +30,9 @@ async function run<T>(fn: () => T | Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
-    if (e instanceof UserError) return { ok: false, error: e.message, code: e.code, details: e.details };
-    if (e instanceof PermissionError) return { ok: false, error: e.message, code: "FORBIDDEN" };
+    const lang = (await getCurrentUser())?.language ?? (await cookies()).get("qh_lang")?.value ?? "en";
+    if (e instanceof UserError) return { ok: false, error: translateMessage(e.message, lang), code: e.code, details: e.details };
+    if (e instanceof PermissionError) return { ok: false, error: translateMessage(e.message, lang), code: "FORBIDDEN" };
     throw e;
   }
 }
@@ -41,7 +48,7 @@ const money = (f: FormData, k: string) => {
 // ---------- auth ----------
 export async function loginAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   const user = verifyLogin(getDb(), str(form, "username"), String(form.get("password") ?? ""));
-  if (!user) return { ok: false, error: "Username ya password ghalat hai." };
+  if (!user) return { ok: false, error: translateMessage("Username ya password ghalat hai.", (await cookies()).get("qh_lang")?.value ?? "en") };
   await createSession(user.id);
   redirect("/");
 }
@@ -55,6 +62,7 @@ export async function setLanguageAction(lang: string) {
   const user = await requireUser();
   if (!["en", "roman", "ur"].includes(lang)) return;
   getDb().prepare("UPDATE users SET language = ? WHERE id = ?").run(lang, user.id);
+  (await cookies()).set("qh_lang", lang, { path: "/", maxAge: 365 * 86400, sameSite: "lax" });
   revalidatePath("/", "layout");
 }
 
@@ -136,14 +144,22 @@ export async function adjustStockAction(_prev: ActionResult | null, form: FormDa
   return r;
 }
 
+function translateImport<T extends { rows: { errors: string[] }[]; headerError?: string }>(r: T, lang: string): T {
+  return {
+    ...r,
+    headerError: r.headerError && translateMessage(r.headerError, lang),
+    rows: r.rows.map((row) => ({ ...row, errors: row.errors.map((e) => translateMessage(e, lang)) })),
+  };
+}
+
 export async function previewImportAction(csv: string) {
   const user = await requireUser();
-  return run(() => validateImport(getDb(), user, csv));
+  return run(() => translateImport(validateImport(getDb(), user, csv), user.language));
 }
 
 export async function importProductsAction(csv: string) {
   const user = await requireUser();
-  const r = await run(() => importProducts(getDb(), user, csv));
+  const r = await run(() => translateImport(importProducts(getDb(), user, csv), user.language));
   if (r.ok) revalidatePath("/products", "layout");
   return r;
 }
@@ -187,5 +203,54 @@ export async function removeDummyDataAction() {
   const user = await requireUser();
   const r = await run(() => removeDummyData(getDb(), user));
   revalidatePath("/", "layout");
+  return r;
+}
+
+// ---------- purchases & suppliers (Owner) ----------
+
+export async function createSupplierAction(input: { name: string; phone?: string; notes?: string }) {
+  const user = await requireUser();
+  const r = await run(() => createSupplier(getDb(), user, input));
+  if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function createPurchaseAction(input: PurchaseInput) {
+  const user = await requireUser();
+  const r = await run(() => createPurchase(getDb(), user, input));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+export async function receivePurchaseAction(purchaseId: number, opts: { items: PurchaseItemInput[]; invoiceNo?: string; payment?: { method: PaymentMethod; amount: number } | null }) {
+  const user = await requireUser();
+  const r = await run(() => receivePurchase(getDb(), user, purchaseId, opts));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+export async function cancelPurchaseOrderAction(purchaseId: number, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => cancelPurchaseOrder(getDb(), user, purchaseId, reason));
+  if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function paySupplierAction(_prev: ActionResult<{ remaining: number }> | null, form: FormData): Promise<ActionResult<{ remaining: number }>> {
+  const user = await requireUser();
+  const r = await run(() => {
+    const res = paySupplier(getDb(), user, {
+      supplierId: num(form, "supplierId"), amount: money(form, "amount"), method: str(form, "method") as PaymentMethod, notes: str(form, "notes"),
+    });
+    return { remaining: res.remaining };
+  });
+  if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function supplierReturnAction(input: { supplierId: number; items: PurchaseItemInput[]; reason: string }) {
+  const user = await requireUser();
+  const r = await run(() => supplierReturn(getDb(), user, input));
+  if (r.ok) revalidatePath("/", "layout");
   return r;
 }
