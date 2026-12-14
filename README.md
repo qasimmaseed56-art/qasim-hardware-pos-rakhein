@@ -145,6 +145,17 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Below-cost warning** on the product form and on the bill.
 * **Receipt** shows the customer's total remaining udhaar and "Aap ko Rs X discount mila!".
 
+**New SRS — step 2**
+* **Customer return** against the original bill (*Saved Bills → bill → Return / Exchange*): pick how many come back and a reason.
+  Stock goes back; the value (bill discount shared over items, in whole rupees) first clears that bill's udhaar, the rest is paid back.
+  Never more than was sold; a bill with a return can no longer be cancelled.
+* **Exchange**: the returned items and the new items on one screen; the screen shows what to take from or give to the customer.
+  If the new bill fails (e.g. no stock), nothing is saved.
+* **Expenses** menu: rent, electricity, transport, tea, repairs, salary, other. Cancelled with a reason, never deleted.
+* **Reports**: customer returns, expenses, profit after returns and **net profit after expenses**.
+* **Day closing**: full day summary; cash expenses and cash refunds are taken out of the expected cash.
+  After closing, nothing new can be saved for that day until the Owner reopens it with a reason (bills synced from offline devices still arrive).
+
 ### Not yet (next phases)
 
 * Automatic WhatsApp sending (needs an approved WhatsApp Business setup), product photo upload (now a photo link).

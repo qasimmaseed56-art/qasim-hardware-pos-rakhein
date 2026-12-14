@@ -13,7 +13,9 @@ import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
 import { createCustomer, receiveCustomerPayment, updateCustomer } from "@/lib/services/customers";
 import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
 import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
-import { closeDay } from "@/lib/services/reports";
+import { closeDay, reopenDay } from "@/lib/services/reports";
+import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
+import { addExpense, cancelExpense } from "@/lib/services/expenses";
 import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -207,6 +209,48 @@ export async function closeDayAction(_prev: ActionResult<{ expected: number; dif
   const user = await requireUser();
   const r = await run(() => closeDay(getDb(), user, { countedCash: money(form, "counted"), notes: str(form, "notes") }));
   if (r.ok) revalidatePath("/day-close");
+  return r;
+}
+
+export async function reopenDayAction(date: string, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => reopenDay(getDb(), user, date, reason));
+  if (r.ok) revalidatePath("/day-close");
+  return r;
+}
+
+// ---------- customer return / exchange (SRS FR-28, FR-29) ----------
+export async function returnAction(input: ReturnInput) {
+  const user = await requireUser();
+  const r = await run(() => createReturn(getDb(), user, input));
+  if (r.ok) { revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
+  return r;
+}
+
+export async function exchangeAction(input: { ret: ReturnInput; sale: SaleInput }) {
+  const user = await requireUser();
+  const r = await run(() => {
+    const res = exchange(getDb(), user, input);
+    return { returnNo: res.ret.returnNo, refund: res.ret.refund, udhaarAdjusted: res.ret.udhaarAdjusted, saleId: res.sale.saleId, billNo: res.sale.billNo };
+  });
+  if (r.ok) { revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
+  return r;
+}
+
+// ---------- expenses (SRS FR-30) ----------
+export async function addExpenseAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const r = await run(() => addExpense(getDb(), user, {
+    category: str(form, "category"), amount: money(form, "amount"), method: str(form, "method"), note: str(form, "note"),
+  }));
+  if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+export async function cancelExpenseAction(id: number, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => cancelExpense(getDb(), user, id, reason));
+  if (r.ok) revalidatePath("/expenses");
   return r;
 }
 

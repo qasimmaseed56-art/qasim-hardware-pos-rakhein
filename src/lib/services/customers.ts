@@ -4,6 +4,7 @@ import { assertCan } from "../permissions";
 import { daysBetween, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { PAYMENT_METHODS, type PaymentMethod } from "./sales";
+import { assertDayOpen } from "./daylock";
 
 // Customer balance (khata) = unpaid udhaar on completed bills.
 const BALANCE_SQL = `COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s
@@ -79,8 +80,11 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
        UNION ALL
        SELECT p.created_at, 'payment', p.method, p.notes, 0, p.amount, NULL
        FROM payments p WHERE p.customer_id = ? AND p.kind = 'khata'
+       UNION ALL
+       SELECT r.created_at, 'return', r.return_no, r.reason, 0, r.udhaar_adjusted, r.sale_id
+       FROM customer_returns r WHERE r.customer_id = ? AND r.udhaar_adjusted > 0
      ) ORDER BY created_at`,
-  ).all(customerId, customerId) as { created_at: string; kind: "bill" | "payment"; ref: string; notes: string | null; debit: number; credit: number; sale_id: number | null }[];
+  ).all(customerId, customerId, customerId) as { created_at: string; kind: "bill" | "payment" | "return"; ref: string; notes: string | null; debit: number; credit: number; sale_id: number | null }[];
   let running = 0;
   const statement = ledger.map((l) => ({ ...l, balance: (running += l.debit - l.credit) }));
   return { customer, openBills, statement, ageing: ageingBuckets(openBills) };
@@ -106,6 +110,7 @@ export function receiveCustomerPayment(
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw new UserError("Raqam sahi nahi hai.");
   if (!PAYMENT_METHODS.includes(input.method)) throw new UserError("Payment method sahi nahi hai.");
   return db.transaction(() => {
+    assertDayOpen(db);
     const bills = db.prepare(
       `SELECT id, credit_amount - credit_paid AS outstanding FROM sales
        WHERE customer_id = ? AND status = 'completed' AND credit_amount > credit_paid ORDER BY local_date, id`,

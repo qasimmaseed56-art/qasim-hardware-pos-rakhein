@@ -183,6 +183,56 @@ CREATE TABLE IF NOT EXISTS held_bills (
   data        TEXT NOT NULL      -- JSON: { lines:[{productId,qty}], discount, customerId }
 );
 
+-- ---------- Customer returns and exchange (SRS FR-28, FR-29) ----------
+-- A return is always made against the original bill. Its value first reduces that bill's
+-- remaining udhaar; anything left is refunded. Stock goes back automatically.
+CREATE TABLE IF NOT EXISTS customer_returns (
+  id               INTEGER PRIMARY KEY,
+  return_no        TEXT NOT NULL UNIQUE,
+  sale_id          INTEGER NOT NULL REFERENCES sales(id),
+  customer_id      INTEGER NOT NULL REFERENCES customers(id),
+  created_at       TEXT NOT NULL,
+  local_date       TEXT NOT NULL,
+  total            INTEGER NOT NULL,              -- value of returned goods (after the bill's discount share)
+  cost_total       INTEGER NOT NULL,              -- purchase cost of returned goods (for profit)
+  udhaar_adjusted  INTEGER NOT NULL DEFAULT 0,    -- part of total taken off the bill's udhaar
+  refund_amount    INTEGER NOT NULL DEFAULT 0,    -- part of total paid back
+  refund_method    TEXT,
+  exchange_sale_id INTEGER REFERENCES sales(id),  -- new bill made in the same exchange
+  reason           TEXT NOT NULL,
+  user_id          INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_returns_sale ON customer_returns(sale_id);
+
+CREATE TABLE IF NOT EXISTS customer_return_items (
+  id           INTEGER PRIMARY KEY,
+  return_id    INTEGER NOT NULL REFERENCES customer_returns(id),
+  sale_item_id INTEGER NOT NULL REFERENCES sale_items(id),
+  product_id   INTEGER NOT NULL REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  quantity     REAL NOT NULL CHECK (quantity > 0),
+  line_total   INTEGER NOT NULL,
+  cost_total   INTEGER NOT NULL
+);
+
+-- ---------- Daily expenses (SRS FR-30). Never deleted; a wrong entry is cancelled with a reason ----------
+CREATE TABLE IF NOT EXISTS expenses (
+  id            INTEGER PRIMARY KEY,
+  created_at    TEXT NOT NULL,
+  local_date    TEXT NOT NULL,
+  category      TEXT NOT NULL,
+  amount        INTEGER NOT NULL CHECK (amount > 0),
+  method        TEXT NOT NULL CHECK (method IN ('cash','card','bank','easypaisa','jazzcash')),
+  note          TEXT,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  cancel_reason TEXT,
+  cancelled_by  INTEGER REFERENCES users(id),
+  cancelled_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(local_date);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

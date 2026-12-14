@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import { makeT, methodLabel } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { getSale } from "@/lib/services/sales";
+import { listReturnsForSale } from "@/lib/services/returns";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import CancelBill from "./CancelBill";
@@ -15,12 +16,16 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
   const sale = getSale(getDb(), user, Number((await params).id));
   if (!sale) notFound();
   const showCost = can(user.role, "product.view_cost");
+  const returns = listReturnsForSale(getDb(), user, sale.id);
   return (
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{tr("bill")} {sale.bill_no}</h1>
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
         <a className="btn-light ms-auto" href={`/receipt/${sale.id}`} target="_blank">{tr("receiptReprint")}</a>
+        {sale.status === "completed" && can(user.role, "sale.return") && (
+          <Link className="btn-primary" href={`/bills/${sale.id}/return`}>↩️ {tr("returnExchange")}</Link>
+        )}
       </div>
       <div className="card grid sm:grid-cols-3 gap-3 text-sm">
         <div><div className="text-gray-500">{tr("date")}</div>{formatDateTime(sale.created_at)}</div>
@@ -60,6 +65,29 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
           )}
         </div>
       </div>
+      {returns.length > 0 && (
+        <div className="card !p-0 overflow-x-auto">
+          <h2 className="font-bold p-4 pb-2">{tr("returnsOnBill")}</h2>
+          <table className="table">
+            <thead><tr><th>{tr("date")}</th><th>{tr("product")}</th><th className="text-end">{tr("returnValue")}</th><th className="text-end">{tr("udhaarCut")}</th><th className="text-end">{tr("refundToCustomer")}</th><th>{tr("reason")}</th></tr></thead>
+            <tbody>
+              {returns.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.return_no}</b><div className="text-xs text-gray-500">{formatDateTime(r.created_at)} · {r.user_name}</div></td>
+                  <td className="text-sm">
+                    {r.items.map((i, k) => <div key={k}>{i.product_name} × {i.quantity} {i.unit}</div>)}
+                    {r.exchange_sale_id && <div className="text-xs">🔄 {tr("newBill")}: <Link className="underline text-brand-700" href={`/bills/${r.exchange_sale_id}`}>{r.exchange_bill_no}</Link></div>}
+                  </td>
+                  <td className="text-end"><Rs v={r.total} /></td>
+                  <td className="text-end"><Rs v={r.udhaar_adjusted} /></td>
+                  <td className="text-end"><Rs v={r.refund_amount} />{r.refund_method && <div className="text-xs text-gray-500">{methodLabel(tr, r.refund_method)}</div>}</td>
+                  <td className="text-sm">{r.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {sale.status === "cancelled" && (
         <div className="card bg-red-50 border-red-200">
           <b>{tr("cancelReason")}</b> {sale.cancel_reason}<br />

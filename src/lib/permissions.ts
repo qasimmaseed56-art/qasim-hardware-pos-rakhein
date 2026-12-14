@@ -22,6 +22,9 @@ export const PERMISSIONS = [
   "report.profit",
   "total_mall.view",
   "day_close.create",
+  "day_close.reopen",      // reopen a closed day (with a reason)
+  "sale.return",           // customer return / exchange against a bill
+  "expense.manage",        // daily expenses
   "purchase.manage",       // suppliers, purchase orders, receiving, supplier payments/returns
   "settings.manage",
   "user.manage",
@@ -43,6 +46,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "khata.receive_payment",
     "report.basic",
     "day_close.create",
+    "sale.return",
+    "expense.manage",
   ],
 };
 

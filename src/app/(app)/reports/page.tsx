@@ -54,8 +54,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <Stat label={tr("netSales")} value={<Rs v={r.netSales} />} big />
         <Stat label={tr("udhaarGiven")} value={<Rs v={r.udhaarGiven} />} />
         <Stat label={tr("udhaarCollected")} value={<Rs v={r.udhaarReceived} />} />
+        <Stat label={tr("returnsLabel")} value={<Rs v={r.returns} />} sub={r.returnsCount ? tr("nReturns", { n: r.returnsCount }) : undefined} />
+        <Stat label={tr("expensesTotal")} value={<Rs v={r.expenses} />} />
         {showProfit && <Stat label={tr("goodsCost")} value={<Rs v={r.cost ?? 0} />} />}
-        {showProfit && <Stat label={tr("finalProfit")} value={<Rs v={r.profit ?? 0} />} big green />}
+        {showProfit && <Stat label={tr("profitAfterReturns")} value={<Rs v={r.profit ?? 0} />} />}
+        {showProfit && <Stat label={tr("netProfitLabel")} value={<Rs v={r.netProfit ?? 0} />} big green={(r.netProfit ?? 0) >= 0} />}
       </div>
 
       {ps && (

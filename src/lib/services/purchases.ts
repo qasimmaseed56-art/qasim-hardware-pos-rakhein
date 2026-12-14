@@ -4,6 +4,7 @@ import { assertCan } from "../permissions";
 import { lineTotal } from "../money";
 import { localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
+import { assertDayOpen } from "./daylock";
 import { round3, type ProductRow } from "./products";
 import { PAYMENT_METHODS, type PaymentMethod } from "./sales";
 
@@ -164,6 +165,7 @@ export function paySupplier(
   if (!Number.isInteger(input.amount) || input.amount <= 0) throw new UserError("Raqam sahi nahi hai.");
   if (!PAYMENT_METHODS.includes(input.method)) throw new UserError("Payment method sahi nahi hai.");
   return db.transaction(() => {
+    assertDayOpen(db);
     const s = db.prepare(`SELECT ${PAYABLE_SQL} AS payable FROM suppliers s WHERE s.id = ?`).get(input.supplierId) as { payable: number } | undefined;
     if (!s) throw new UserError("Supplier nahi mila.");
     if (input.amount > s.payable) throw new UserError("Raqam supplier ke baqi se zyada hai.");

@@ -5,6 +5,7 @@ import { lineTotal } from "../money";
 import { addDays, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
+import { assertDayOpen } from "./daylock";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -72,6 +73,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
   return db.transaction((): SaleResult => {
     const now = createdAt;
     const today = localDate(new Date(createdAt));
+    // A bill made offline already happened, so it is still recorded (and audited below).
+    if (!offline) assertDayOpen(db, today);
     const getProduct = db.prepare("SELECT * FROM products WHERE id = ?");
 
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
@@ -264,12 +267,16 @@ export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string)
     if (s.credit_paid > 0) {
       throw new UserError("Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.");
     }
+    if (db.prepare("SELECT 1 FROM customer_returns WHERE sale_id = ?").get(saleId)) {
+      throw new UserError("Is bill par wapsi ho chuki hai, is liye ye cancel nahi ho sakta.");
+    }
     const now = nowIso();
     const today = localDate();
     const r = db.prepare(
       "UPDATE sales SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=? WHERE id=? AND status='completed'",
     ).run(reason.trim(), actor.id, now, saleId);
     if (r.changes !== 1) throw new UserError("Bill cancel nahi ho saka.");
+    assertDayOpen(db, today);
 
     const items = db.prepare("SELECT product_id, quantity FROM sale_items WHERE sale_id = ?").all(saleId) as { product_id: number; quantity: number }[];
     for (const it of items) {

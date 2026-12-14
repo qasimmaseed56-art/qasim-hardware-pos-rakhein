@@ -3,6 +3,8 @@ import { audit } from "../db";
 import { assertCan, can } from "../permissions";
 import { localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
+import { expenseTotals } from "./expenses";
+import { isDayClosed } from "./daylock";
 
 export type SalesSummary = {
   from: string; to: string;
@@ -10,7 +12,11 @@ export type SalesSummary = {
   subtotal: number; discount: number; netSales: number;
   receivedByMethod: Record<string, number>;   // money in at sale time + khata payments, minus refunds
   udhaarGiven: number; udhaarReceived: number;
-  cost?: number; profit?: number;             // Owner only
+  returns: number; returnsCount: number;      // value of goods customers brought back (SRS FR-28)
+  expenses: number;                           // active expenses (SRS FR-30)
+  expensesByCategory: Record<string, number>;
+  cost?: number; profit?: number;             // Owner only. profit = sales − returns − (cost − returned cost)
+  netProfit?: number;                         // Owner only. profit − expenses (SRS: "after purchase cost and expenses")
   daily: { date: string; bills: number; netSales: number; profit?: number }[];
 };
 
@@ -40,9 +46,20 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string): Sa
      FROM sales s WHERE s.status='completed' AND s.local_date BETWEEN ? AND ? GROUP BY s.local_date ORDER BY s.local_date`,
   ).all(from, to) as { date: string; bills: number; netSales: number; profit: number }[];
 
+  // Returns per day, so each day's profit matches the total below.
+  const retByDay = new Map((db.prepare(
+    "SELECT local_date AS d, SUM(total - cost_total) AS p FROM customer_returns WHERE local_date BETWEEN ? AND ? GROUP BY local_date",
+  ).all(from, to) as { d: string; p: number }[]).map((r) => [r.d, r.p]));
+  for (const d of dailyRows) d.profit -= retByDay.get(d.date) ?? 0;
+  const ret = db.prepare(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total, COALESCE(SUM(cost_total),0) AS cost FROM customer_returns WHERE local_date BETWEEN ? AND ?",
+  ).get(from, to) as { n: number; total: number; cost: number };
+  const exp = expenseTotals(db, from, to);
+
   const summary: SalesSummary = {
     from, to, bills: agg.bills, cancelledBills: cancelled, subtotal: agg.subtotal, discount: agg.discount,
     netSales: agg.net, receivedByMethod, udhaarGiven: agg.credit, udhaarReceived,
+    returns: ret.total, returnsCount: ret.n, expenses: exp.total, expensesByCategory: exp.byCategory,
     daily: dailyRows.map((d) => (showProfit ? d : { date: d.date, bills: d.bills, netSales: d.netSales })),
   };
   if (showProfit) {
@@ -52,12 +69,14 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string): Sa
     ).get(from, to) as { c: number }).c;
     summary.cost = cost;
     // Final profit = selling price - purchase cost - discount (netSales already has discount removed).
-    summary.profit = agg.net - cost;
+    // Goods brought back are taken out of both the sale and the cost.
+    summary.profit = agg.net - ret.total - (cost - ret.cost);
+    summary.netProfit = summary.profit - exp.total;
   }
   return summary;
 }
 
-/** Cash that should be in the drawer for a day: cash in − cash refunds − cash paid to suppliers. */
+/** Cash that should be in the drawer for a day: cash in − cash refunds − cash paid to suppliers − cash expenses. */
 export function expectedCash(db: DB, date: string): number {
   const fromCustomers = (db.prepare(
     `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) AS c
@@ -66,13 +85,36 @@ export function expectedCash(db: DB, date: string): number {
   const toSuppliers = (db.prepare(
     "SELECT COALESCE(SUM(amount),0) AS c FROM supplier_payments WHERE method='cash' AND local_date = ?",
   ).get(date) as { c: number }).c;
-  return fromCustomers - toSuppliers;
+  const expenses = expenseTotals(db, date, date, "cash").total;
+  return fromCustomers - toSuppliers - expenses;
+}
+
+/** SRS WF-02: the day summary shown on the Day Closing page. */
+export function daySummary(db: DB, date: string) {
+  const sales = db.prepare(
+    "SELECT COUNT(*) AS bills, COALESCE(SUM(total),0) AS total, COALESCE(SUM(credit_amount),0) AS udhaar FROM sales WHERE status='completed' AND local_date = ?",
+  ).get(date) as { bills: number; total: number; udhaar: number };
+  const sum = (sql: string) => (db.prepare(sql).get(date) as { a: number }).a;
+  const cashIn = sum("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE method='cash' AND direction='in' AND local_date = ?");
+  const cashRefunds = sum("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE method='cash' AND direction='out' AND local_date = ?");
+  const oldUdhaarReceived = sum("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE kind='khata' AND local_date = ?");
+  const returns = sum("SELECT COALESCE(SUM(total),0) AS a FROM customer_returns WHERE local_date = ?");
+  const supplierCash = sum("SELECT COALESCE(SUM(amount),0) AS a FROM supplier_payments WHERE method='cash' AND local_date = ?");
+  const exp = expenseTotals(db, date, date);
+  const expCash = expenseTotals(db, date, date, "cash").total;
+  return {
+    date, bills: sales.bills, totalSale: sales.total, udhaarGiven: sales.udhaar, cashIn, cashRefunds,
+    oldUdhaarReceived, returns, supplierCash, expenses: exp.total, expensesCash: expCash,
+    expected: cashIn - cashRefunds - supplierCash - expCash,
+    closed: isDayClosed(db, date),
+  };
 }
 
 export function closeDay(db: DB, actor: Actor, input: { countedCash: number; notes?: string; date?: string }) {
   assertCan(actor.role, "day_close.create");
   if (!Number.isInteger(input.countedCash) || input.countedCash < 0) throw new UserError("Gini hui raqam sahi nahi hai.");
   const date = input.date ?? localDate();
+  if (isDayClosed(db, date)) throw new UserError("Is din ki closing pehle hi ho chuki hai.");
   const expected = expectedCash(db, date);
   const difference = input.countedCash - expected;
   const id = Number(db.prepare(
@@ -83,11 +125,25 @@ export function closeDay(db: DB, actor: Actor, input: { countedCash: number; not
   return { id, expected, difference };
 }
 
+/** SRS WF-03: the Owner reopens a closed day (for a correction), with a reason in the activity log. */
+export function reopenDay(db: DB, actor: Actor, date: string, reason: string) {
+  assertCan(actor.role, "day_close.reopen");
+  if (!reason?.trim()) throw new UserError("Din kholne ki wajah likhna zaroori hai.");
+  const r = db.prepare(
+    "UPDATE day_closings SET reopened_at = ?, reopened_by = ?, reopen_reason = ? WHERE local_date = ? AND reopened_at IS NULL",
+  ).run(nowIso(), actor.id, reason.trim(), date);
+  if (!r.changes) throw new UserError("Ye din band nahi hai.");
+  audit(db, { userId: actor.id, action: "day.reopen", target: `day:${date}`, reason: reason.trim() });
+}
+
 export function listDayClosings(db: DB, actor: Actor) {
   assertCan(actor.role, "day_close.create");
   return db.prepare(
     `SELECT d.*, u.name AS user_name FROM day_closings d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC LIMIT 60`,
-  ).all() as { id: number; local_date: string; expected_cash: number; counted_cash: number; difference: number; notes: string | null; user_name: string; created_at: string }[];
+  ).all() as {
+    id: number; local_date: string; expected_cash: number; counted_cash: number; difference: number; notes: string | null;
+    user_name: string; created_at: string; reopened_at: string | null; reopen_reason: string | null;
+  }[];
 }
 
 export function todaySalesTotal(db: DB): { bills: number; total: number } {

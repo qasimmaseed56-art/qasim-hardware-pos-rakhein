@@ -5,6 +5,20 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Is din ki closing ho chuki hai. Owner din dobara khol sakta hai (Din Band page).": ["This day is already closed. The Owner can reopen it (Day Closing page).", "اس دن کی کلوزنگ ہو چکی ہے۔ مالک دن دوبارہ کھول سکتا ہے (دن بند صفحہ)۔"],
+  "Is din ki closing pehle hi ho chuki hai.": ["This day is already closed.", "اس دن کی کلوزنگ پہلے ہی ہو چکی ہے۔"],
+  "Din kholne ki wajah likhna zaroori hai.": ["A reason is required to reopen the day.", "دن کھولنے کی وجہ لکھنا ضروری ہے۔"],
+  "Ye din band nahi hai.": ["This day is not closed.", "یہ دن بند نہیں ہے۔"],
+  "Wapsi ke liye koi cheez nahi chuni.": ["No item chosen for return.", "واپسی کے لیے کوئی چیز نہیں چنی۔"],
+  "Ye cheez is bill mein nahi hai.": ["This item is not on this bill.", "یہ چیز اس بل میں نہیں ہے۔"],
+  "Cancel shuda bill par wapsi nahi ho sakti.": ["A cancelled bill cannot have a return.", "منسوخ بل پر واپسی نہیں ہو سکتی۔"],
+  "Is bill par wapsi ho chuki hai, is liye ye cancel nahi ho sakta.": ["This bill has a return, so it cannot be cancelled.", "اس بل پر واپسی ہو چکی ہے، اس لیے یہ منسوخ نہیں ہو سکتا۔"],
+  "Ye exchange pehle hi save ho chuka hai.": ["This exchange is already saved.", "یہ تبادلہ پہلے ہی محفوظ ہو چکا ہے۔"],
+  "Kharche ki qisam sahi nahi hai.": ["Expense type is not valid.", "خرچے کی قسم درست نہیں۔"],
+  "\"Doosra\" kharche ke saath note likhein.": ["Write a note for an \"Other\" expense.", "\"دوسرا\" خرچے کے ساتھ نوٹ لکھیں۔"],
+  "Cancel karne ki wajah likhna zaroori hai.": ["A reason is required to cancel.", "منسوخ کرنے کی وجہ لکھنا ضروری ہے۔"],
+  "Kharcha nahi mila.": ["Expense not found.", "خرچہ نہیں ملا۔"],
+  "Ye kharcha pehle hi cancel hai.": ["This expense is already cancelled.", "یہ خرچہ پہلے ہی منسوخ ہے۔"],
   "Password ghalat hai.": ["Wrong password.", "پاس ورڈ غلط ہے۔"],
   "Hold bill nahi mila.": ["Held bill not found.", "روکا ہوا بل نہیں ملا۔"],
   "Bohat se bill hold par hain. Pehle purane hold bill poore ya khatam karein.": ["Too many bills are on hold. Finish or remove old held bills first.", "بہت سے بل روکے ہوئے ہیں۔ پہلے پرانے بل مکمل یا ختم کریں۔"],
@@ -80,6 +94,7 @@ const PATTERNS: [RegExp, Tr][] = [
   [/^Code "(.+)" kisi aur product ka hai\.$/, ['Code "$1" belongs to another product.', 'کوڈ "$1" کسی اور پروڈکٹ کا ہے۔']],
   [/^Code "(.+)" pehle se maujood hai\.$/, ['Code "$1" already exists.', 'کوڈ "$1" پہلے سے موجود ہے۔']],
   [/^Unit "(.*)" list mein nahi hai\.?$/, ['Unit "$1" is not in the list.', 'یونٹ "$1" فہرست میں نہیں ہے۔']],
+  [/^(.+): zyada se zyada (.+) wapis ho sakte hain\.$/, ["$1: at most $2 can be returned.", "$1: زیادہ سے زیادہ $2 واپس ہو سکتے ہیں۔"]],
   [/^Yeh phone number pehle se "(.+)" ka hai\.$/, ['This phone number already belongs to "$1".', 'یہ فون نمبر پہلے سے "$1" کا ہے۔']],
   [/^Aap ko is kaam ki ijazat nahi hai \((.+)\)\.$/, ["You do not have permission for this ($1).", "آپ کو اس کام کی اجازت نہیں ($1)۔"]],
   [/^Stock kam hai: (.+)$/, ["Not enough stock: $1", "اسٹاک کم ہے: $1"]],

@@ -61,6 +61,10 @@ export function migrate(db: DB) {
   // SRS FR-24: customer address and type.
   addColumn("customers", "address", "TEXT");
   addColumn("customers", "customer_type", "TEXT NOT NULL DEFAULT 'regular'");
+  // SRS WF-03: a closed day can be reopened by the Owner with a reason.
+  addColumn("day_closings", "reopened_at", "TEXT");
+  addColumn("day_closings", "reopened_by", "INTEGER REFERENCES users(id)");
+  addColumn("day_closings", "reopen_reason", "TEXT");
   // SRS FR-05: units used in this trade (existing shops get the new ones too).
   const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
   DEFAULT_UNITS.forEach((u) => insUnit.run(u));

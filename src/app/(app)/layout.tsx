@@ -19,6 +19,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     { href: "/products", label: tr("products"), icon: "📦" },
     { href: "/customers", label: tr("customers"), icon: "👥" },
     ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚" }] : []),
+    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "💸" }] : []),
     { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊" },
     ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰" }] : []),
     { href: "/ai", label: tr("ai"), icon: "🤖", soon: true },

@@ -87,7 +87,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
             {statement.map((s, i) => (
               <tr key={i}>
                 <td className="text-sm">{formatDateTime(s.created_at)}</td>
-                <td>{s.kind === "bill" ? tr("stUdhaarBill", { ref: s.ref }) : tr("stPayment", { ref: methodLabel(tr, s.ref) }) + (s.notes ? ` - ${s.notes}` : "")}</td>
+                <td>{s.kind === "bill" ? tr("stUdhaarBill", { ref: s.ref }) : s.kind === "return" ? tr("stReturn", { ref: s.ref }) + (s.notes ? ` - ${s.notes}` : "") : tr("stPayment", { ref: methodLabel(tr, s.ref) }) + (s.notes ? ` - ${s.notes}` : "")}</td>
                 <td className="text-end">{s.debit ? <Rs v={s.debit} /> : ""}</td>
                 <td className="text-end text-green-700">{s.credit ? <Rs v={s.credit} /> : ""}</td>
                 <td className="text-end font-semibold"><Rs v={s.balance} /></td>
