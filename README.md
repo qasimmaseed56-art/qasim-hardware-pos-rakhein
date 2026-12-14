@@ -156,10 +156,15 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Day closing**: full day summary; cash expenses and cash refunds are taken out of the expected cash.
   After closing, nothing new can be saved for that day until the Owner reopens it with a reason (bills synced from offline devices still arrive).
 
+### Specifications and plan
+
+All specifications live in [`docs/`](docs/README.md): the original blueprint, the new SRS (PDF), the decisions where they differ,
+the build order, and the owner's **AI Basic Actions** list for Phase 3 ([docs/AI-ACTIONS-SPEC.md](docs/AI-ACTIONS-SPEC.md)).
+
 ### Not yet (next phases)
 
 * Automatic WhatsApp sending (needs an approved WhatsApp Business setup), product photo upload (now a photo link).
-* AI Assistant and MCP server — **Phase 3**.
+* AI Assistant and MCP server — **Phase 3**, exactly as listed in [docs/AI-ACTIONS-SPEC.md](docs/AI-ACTIONS-SPEC.md).
 
 ## 7. Project layout
 

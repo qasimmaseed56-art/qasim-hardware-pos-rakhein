@@ -1,0 +1,26 @@
+# Specifications
+
+The software is built from **both** of these documents together (owner's decision, 14 Dec 2026):
+
+| File | What it is |
+| --- | --- |
+| [Blueprint-2026-12-13-qasim-hardware.docx](Blueprint-2026-12-13-qasim-hardware.docx) | Original project specification and development blueprint (Phase 1 + 2 were built from it; AI/MCP = Phase 3). |
+| [SRS-v1-2026-12-12-hardware-store-pos.pdf](SRS-v1-2026-12-12-hardware-store-pos.pdf) | New SRS: Section A (Sanitary / Hardware / Electric) and a separate Paints section, returns, expenses, backup, reports. |
+| [AI-ACTIONS-SPEC.md](AI-ACTIONS-SPEC.md) | Owner's AI Basic Actions list — **Phase 3, not built yet**. |
+
+## Decisions where the two documents differ
+
+* One person runs the software for now: no separate Manager / Storekeeper / Accountant logins yet.
+* The bill profit panel (cost, sale, profit, discount) is shown to whoever makes the bill; the receipt never shows cost or profit.
+* Dashboard keeps the big buttons from the blueprint, with small cards and alerts under them.
+* Backup will be both: the database file (for full restore) and Excel sheets (for viewing) on Google Drive.
+
+## Build order
+
+1. ✅ Profit panel, hold bill, screen lock, login record, brand/size, units, customer type/address, below-cost warning, udhaar on receipt
+2. ✅ Customer return and exchange, expenses, day summary and day lock
+3. Paints section (in progress)
+4. Google Drive backup and restore
+5. Contractor rates, quotation, dashboard cards and alerts, purchase transport cost
+6. More reports (best selling, slow stock, expense, shade, Excel download)
+7. AI assistant — see [AI-ACTIONS-SPEC.md](AI-ACTIONS-SPEC.md)
