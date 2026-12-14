@@ -9,7 +9,10 @@ export const DEFAULT_CATEGORIES = [
   "Tools", "Paint", "Electrical", "Construction Hardware",
 ];
 
-export const DEFAULT_UNITS = ["piece", "box", "dozen", "feet", "meter", "kg", "litre", "bundle", "roll", "set"];
+export const DEFAULT_UNITS = [
+  "piece", "pair", "set", "dozen", "box", "packet", "bundle", "roll",
+  "meter", "feet", "kg", "gram", "litre", "gallon",
+];
 
 // [code, name, category, unit, purchase Rs, sale Rs, qty, reorder]
 const DUMMY_PRODUCTS: [string, string, string, string, number, number, number, number][] = [

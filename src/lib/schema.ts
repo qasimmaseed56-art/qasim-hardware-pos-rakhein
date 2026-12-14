@@ -163,6 +163,26 @@ CREATE TABLE IF NOT EXISTS counters (
   value INTEGER NOT NULL
 );
 
+-- ---------- Login attempts (SRS US-01): every try is recorded, failed ones are shown in Settings ----------
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id         INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  username   TEXT NOT NULL,
+  user_id    INTEGER REFERENCES users(id),
+  success    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON login_attempts(created_at);
+
+-- ---------- Held bills (SRS FR-21): a bill parked while the customer brings more items ----------
+CREATE TABLE IF NOT EXISTS held_bills (
+  id          INTEGER PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  label       TEXT NOT NULL,
+  customer_id INTEGER REFERENCES customers(id),
+  data        TEXT NOT NULL      -- JSON: { lines:[{productId,qty}], discount, customerId }
+);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
-import { seedIfEmpty } from "./seed";
+import { DEFAULT_UNITS, seedIfEmpty } from "./seed";
 
 /**
  * SQLite database using Node's built-in `node:sqlite` module.
@@ -41,8 +41,29 @@ export function openDb(file: string): DB {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec(SCHEMA_SQL);
+  migrate(db);
   seedIfEmpty(db);
   return db;
+}
+
+/**
+ * Small, safe upgrades for databases made by an older version. Each step only ADDS
+ * (a column or a list entry), so running it again or on a new database changes nothing.
+ */
+export function migrate(db: DB) {
+  const addColumn = (table: string, column: string, type: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  // SRS FR-04: brand and size on every product.
+  addColumn("products", "brand", "TEXT");
+  addColumn("products", "size", "TEXT");
+  // SRS FR-24: customer address and type.
+  addColumn("customers", "address", "TEXT");
+  addColumn("customers", "customer_type", "TEXT NOT NULL DEFAULT 'regular'");
+  // SRS FR-05: units used in this trade (existing shops get the new ones too).
+  const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
+  DEFAULT_UNITS.forEach((u) => insUnit.run(u));
 }
 
 const globalForDb = globalThis as unknown as { __shopDb?: DB };

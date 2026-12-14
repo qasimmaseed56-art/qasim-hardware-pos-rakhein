@@ -1,6 +1,7 @@
 import Sidebar, { type NavItem } from "@/components/Sidebar";
 import { I18nProvider } from "@/components/I18n";
 import OfflineStatus from "@/components/OfflineStatus";
+import IdleLock from "@/components/IdleLock";
 import { requireUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
@@ -38,6 +39,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           {children}
         </main>
       </div>
+      {/* SRS US-06: lock after LOCK_MINUTES without use (default 5; 0 turns it off). */}
+      <IdleLock minutes={lockMinutes()} userName={user.name} />
     </I18nProvider>
   );
+}
+
+function lockMinutes(): number {
+  const v = Number(process.env.LOCK_MINUTES ?? 5);
+  return Number.isFinite(v) && v >= 0 ? v : 5;
 }

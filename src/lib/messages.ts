@@ -5,6 +5,10 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Password ghalat hai.": ["Wrong password.", "پاس ورڈ غلط ہے۔"],
+  "Hold bill nahi mila.": ["Held bill not found.", "روکا ہوا بل نہیں ملا۔"],
+  "Bohat se bill hold par hain. Pehle purane hold bill poore ya khatam karein.": ["Too many bills are on hold. Finish or remove old held bills first.", "بہت سے بل روکے ہوئے ہیں۔ پہلے پرانے بل مکمل یا ختم کریں۔"],
+  "Customer type sahi nahi hai.": ["Customer type is not valid.", "گاہک کی قسم درست نہیں۔"],
   "Aap apna account band nahi kar sakte.": ["You cannot turn off your own account.", "آپ اپنا اکاؤنٹ بند نہیں کر سکتے۔"],
   "Bill cancel karne ki wajah likhna zaroori hai.": ["A reason is required to cancel a bill.", "بل منسوخ کرنے کی وجہ لکھنا ضروری ہے۔"],
   "Bill cancel nahi ho saka.": ["The bill could not be cancelled.", "بل منسوخ نہیں ہو سکا۔"],

@@ -6,7 +6,7 @@ import { type Actor, UserError } from "./actor";
 import { rankProducts } from "../search";
 
 export type ProductRow = {
-  id: number; name: string; code: string; barcode: string | null; category: string; unit: string;
+  id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; category: string; unit: string;
   purchase_price: number; sale_price: number; quantity: number; reorder_level: number;
   photo_url: string | null; active: number; is_dummy: number; created_at: string; updated_at: string;
 };
@@ -45,7 +45,7 @@ export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | n
 }
 
 export type ProductInput = {
-  name: string; code: string; barcode?: string | null; category: string; unit: string;
+  name: string; code: string; barcode?: string | null; brand?: string | null; size?: string | null; category: string; unit: string;
   purchasePrice: number; salePrice: number; reorderLevel: number; photoUrl?: string | null;
 };
 
@@ -72,10 +72,11 @@ export function createProduct(db: DB, actor: Actor, input: ProductInput & { open
   return db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
     const r = db.prepare(
-      `INSERT INTO products(name, code, barcode, category, unit, purchase_price, sale_price, quantity, reorder_level, photo_url, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO products(name, code, barcode, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, photo_url, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
-      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.size?.trim() || null,
+      input.category.trim(), input.unit,
       input.purchasePrice, input.salePrice, input.openingQty, input.reorderLevel, input.photoUrl?.trim() || null, now, now,
     );
     const id = Number(r.lastInsertRowid);
@@ -100,10 +101,11 @@ export function updateProduct(db: DB, actor: Actor, id: number, input: ProductIn
   db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
     db.prepare(
-      `UPDATE products SET name=?, code=?, barcode=?, category=?, unit=?, purchase_price=?, sale_price=?, reorder_level=?, photo_url=?, updated_at=?
+      `UPDATE products SET name=?, code=?, barcode=?, brand=?, size=?, category=?, unit=?, purchase_price=?, sale_price=?, reorder_level=?, photo_url=?, updated_at=?
        WHERE id=?`,
     ).run(
-      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.size?.trim() || null,
+      input.category.trim(), input.unit,
       input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null, nowIso(), id,
     );
     const priceChanged = before.purchase_price !== input.purchasePrice || before.sale_price !== input.salePrice;

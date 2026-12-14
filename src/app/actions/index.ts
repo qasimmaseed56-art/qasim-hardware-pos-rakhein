@@ -10,11 +10,12 @@ import { toPaisa } from "@/lib/money";
 import { PermissionError } from "@/lib/permissions";
 import { UserError } from "@/lib/services/actor";
 import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
-import { createCustomer, receiveCustomerPayment } from "@/lib/services/customers";
+import { createCustomer, receiveCustomerPayment, updateCustomer } from "@/lib/services/customers";
 import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
 import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
 import { closeDay } from "@/lib/services/reports";
-import { changePassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
@@ -53,6 +54,13 @@ export async function loginAction(_prev: ActionResult | null, form: FormData): P
   redirect("/");
 }
 
+/** Opens the idle screen lock with the logged-in user's own password (SRS US-06). */
+export async function unlockScreenAction(password: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const ok = checkOwnPassword(getDb(), user, String(password ?? ""));
+  return ok ? { ok: true, data: null } : { ok: false, error: translateMessage("Password ghalat hai.", user.language) };
+}
+
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
@@ -82,10 +90,39 @@ export async function cancelSaleAction(saleId: number, reason: string) {
 }
 
 // ---------- customers ----------
-export async function createCustomerAction(input: { name: string; phone?: string; notes?: string }) {
+// ---------- held bills (SRS FR-21) ----------
+export async function holdBillAction(input: { label?: string; data: HeldBillData }) {
+  const user = await requireUser();
+  const r = await run(() => holdBill(getDb(), user, input));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function resumeHeldBillAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => resumeHeldBill(getDb(), user, id));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function discardHeldBillAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => discardHeldBill(getDb(), user, id));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function createCustomerAction(input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string }) {
   const user = await requireUser();
   const r = await run(() => createCustomer(getDb(), user, input));
   if (r.ok) revalidatePath("/customers");
+  return r;
+}
+
+export async function updateCustomerAction(id: number, input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string }) {
+  const user = await requireUser();
+  const r = await run(() => updateCustomer(getDb(), user, id, input));
+  if (r.ok) revalidatePath("/customers", "layout");
   return r;
 }
 
@@ -106,6 +143,7 @@ export async function receivePaymentAction(_prev: ActionResult<{ remaining: numb
 function productInput(form: FormData) {
   return {
     name: str(form, "name"), code: str(form, "code"), barcode: str(form, "barcode") || null,
+    brand: str(form, "brand") || null, size: str(form, "size") || null,
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
     reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,

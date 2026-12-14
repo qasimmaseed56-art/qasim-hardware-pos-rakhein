@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { completeSaleAction, createCustomerAction } from "@/app/actions";
+import { completeSaleAction, createCustomerAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
@@ -11,11 +12,13 @@ import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
 
 export type PosProduct = {
-  id: number; name: string; code: string; barcode: string | null; unit: string; price: number; qty: number;
+  id: number; name: string; code: string; barcode: string | null; brand?: string | null; size?: string | null;
+  unit: string; price: number; qty: number;
   category: string; photo: string | null;
   cost?: number;   // purchase price, only sent when the profit panel may be shown
 };
-type Customer = { id: number; name: string; phone: string | null; balance: number };
+type Customer = { id: number; name: string; phone: string | null; balance: number; type?: string };
+export type HeldSummary = { id: number; createdAt: string; label: string; customerName: string | null; items: number };
 type Line = { productId: number; qty: number };
 type PayRow = { method: PaymentMethod; amount: string };
 
@@ -24,9 +27,16 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false,
-}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean; showProfit?: boolean }) {
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [],
+}: {
+  products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
+  showProfit?: boolean; held?: HeldSummary[];
+}) {
   const tr = useT();
+  const router = useRouter();
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [holdLabel, setHoldLabel] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [customers, setCustomers] = useState(initialCustomers);
@@ -101,8 +111,45 @@ export default function PosClient({
 
   function reset() {
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
-    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery("");
+    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setTimeout(() => searchRef.current?.focus(), 0);
+  }
+
+  // SRS FR-21: park this bill and start a new one; nothing is sold yet.
+  function hold() {
+    setError(null);
+    startTransition(async () => {
+      const r = await holdBillAction({ label: holdLabel, data: { lines, discount, customerId } });
+      if (!r.ok) return setError(r.error);
+      reset();
+      setHoldOpen(false); setHoldLabel("");
+      setNotice(tr("heldSaved"));
+      router.refresh();
+    });
+  }
+
+  function resumeHeld(id: number) {
+    setError(null); setNotice(null);
+    if (lines.length) return setError(tr("finishCurrentFirst"));
+    startTransition(async () => {
+      const r = await resumeHeldBillAction(id);
+      if (!r.ok) return setError(r.error);
+      const kept = r.data.lines.filter((l) => byId.has(l.productId));
+      setLines(kept);
+      setDiscount(r.data.discount ?? "");
+      setCustomerId(r.data.customerId && customers.some((c) => c.id === r.data.customerId) ? r.data.customerId : null);
+      if (kept.length < r.data.lines.length) setNotice(tr("heldMissing"));
+      router.refresh();
+    });
+  }
+
+  function discardHeld(id: number) {
+    setError(null); setNotice(null);
+    startTransition(async () => {
+      const r = await discardHeldBillAction(id);
+      if (!r.ok) return setError(r.error);
+      router.refresh();
+    });
   }
 
   function submit(allowNegativeStock = false) {
@@ -197,7 +244,7 @@ export default function PosClient({
                   >
                     <span className="flex-1 min-w-0">
                       <span className="font-semibold block truncate">{p.name}</span>
-                      <span className="text-xs text-gray-500">{p.code}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
+                      <span className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
                     </span>
                     <span className="text-end whitespace-nowrap">
                       <span className="font-bold text-brand-700 block" dir="ltr">{formatRs(p.price)}</span>
@@ -216,7 +263,7 @@ export default function PosClient({
               {p.photo ? <img src={p.photo} alt="" className="w-14 h-14 object-cover rounded" /> : <div className="w-14 h-14 rounded bg-gray-100 flex items-center justify-center text-2xl">📦</div>}
               <div className="min-w-0 flex-1">
                 <div className="font-semibold leading-tight">{p.name}</div>
-                <div className="text-xs text-gray-500">{p.code} · {p.unit}</div>
+                <div className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""} · {p.unit}</div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 mt-1">
                   <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(p.price)}</span>
                   <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
@@ -237,6 +284,24 @@ export default function PosClient({
 
       {/* Current bill */}
       <section id="bill" className="card !p-4 lg:sticky lg:top-4 self-start space-y-4 scroll-mt-4">
+        {held.length > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2">
+            <div className="font-semibold text-amber-900 mb-1">⏸ {tr("heldBills", { n: held.length })}</div>
+            <ul className="space-y-1">
+              {held.map((h) => (
+                <li key={h.id} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 min-w-0 truncate">
+                    <b>{h.label || h.customerName || `#${h.id}`}</b>{" "}
+                    <span className="text-gray-600">· {tr("heldItems", { n: h.items })} · {new Date(h.createdAt).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })}</span>
+                  </span>
+                  <button className="btn-primary !py-1 !px-2 text-sm" disabled={pending} onClick={() => resumeHeld(h.id)}>{tr("resume")}</button>
+                  <button className="text-red-600 underline text-xs" disabled={pending} onClick={() => discardHeld(h.id)}>{tr("discardHeld")}</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-green-800">{notice}</div>}
         <div>
           <h2 className="font-bold text-lg mb-2">{tr("billItems", { n: lines.length })}</h2>
           {!lines.length && <p className="text-gray-500">{tr("billEmptyHint")}</p>}
@@ -263,6 +328,9 @@ export default function PosClient({
                     <span className="ms-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
                   </div>
                   {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: p.qty })}</div>}
+                  {showProfit && p.cost !== undefined && p.price < p.cost && (
+                    <div className="text-xs font-semibold text-red-700 mt-1">⚠ {tr("belowCost")} ({formatRs(p.cost)})</div>
+                  )}
                 </li>
               );
             })}
@@ -289,6 +357,7 @@ export default function PosClient({
                     <li key={c.id}>
                       <button className="w-full text-start px-3 py-2 hover:bg-gray-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
                         {c.name} <span className="text-gray-500 text-sm">{c.phone}</span>
+                        {c.type && c.type !== "regular" && <span className="ms-1 text-xs rounded bg-gray-100 px-1">{tr(`ct_${c.type}` as "ct_regular")}</span>}
                       </button>
                     </li>
                   ))}
@@ -379,7 +448,22 @@ export default function PosClient({
         <button className="btn-success w-full text-xl py-4" disabled={pending || !lines.length} onClick={() => submit(false)}>
           {pending ? tr("saving") : `✔ ${tr("completeSale")} — ${formatRs(total)}`}
         </button>
-        {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>}
+        {lines.length > 0 && !holdOpen && (
+          <div className="flex gap-2">
+            <button className="btn-light flex-1" disabled={pending} onClick={() => setHoldOpen(true)}>⏸ {tr("holdBill")}</button>
+            <button className="flex-1 text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>
+          </div>
+        )}
+        {lines.length > 0 && holdOpen && (
+          <div className="rounded-lg border p-2 space-y-2">
+            <input className="input" autoFocus placeholder={tr("holdLabel")} value={holdLabel}
+              onChange={(e) => setHoldLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") hold(); }} />
+            <div className="flex gap-2">
+              <button className="btn-primary flex-1" disabled={pending} onClick={hold}>⏸ {tr("holdBill")}</button>
+              <button className="btn-light" onClick={() => { setHoldOpen(false); setHoldLabel(""); }}>{tr("cancel")}</button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

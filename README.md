@@ -134,6 +134,17 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Barcode labels**: pick products and how many labels; prints 50 × 25 mm labels with a Code 128 barcode (the product barcode, or its code),
   name and price. Any USB scanner reads them straight into the New Sale search box.
 
+**New SRS — step 1** (Dec 2026, building on both specifications)
+* **Bill profit panel** on New Sale: purchase total, sale total, profit before/after discount, the most discount without loss; never printed.
+* **Hold bill**: park a bill (with a name/note) and continue it later; nothing is sold until it is completed.
+* **Screen lock** after 5 minutes without use (`LOCK_MINUTES` in `.env.local`, 0 = off); the half-made bill stays; the user's own password opens it.
+* **Wrong password attempts** are recorded and listed in Settings (the password itself is never saved).
+* **Brand and size** on products (form, list, search, CSV import columns `brand`, `size`; old files still work).
+* **Units** added: pair, packet, gram, gallon (existing shops get them automatically).
+* **Customer type** (regular, contractor, shopkeeper, walk-in) and **address**; customer details can be edited.
+* **Below-cost warning** on the product form and on the bill.
+* **Receipt** shows the customer's total remaining udhaar and "Aap ko Rs X discount mila!".
+
 ### Not yet (next phases)
 
 * Automatic WhatsApp sending (needs an approved WhatsApp Business setup), product photo upload (now a photo link).

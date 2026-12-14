@@ -9,6 +9,7 @@ import { formatRs } from "@/lib/money";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import { PaymentForm, PrintButton, CopyReminder } from "./KhataActions";
+import NewCustomerForm from "../NewCustomerForm";
 
 export default async function CustomerPage({ params }: PageProps<"/customers/[id]">) {
   const user = await requireUser("customer.view");
@@ -23,7 +24,10 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       <div className="flex flex-wrap items-center gap-3">
         <div className="me-auto">
           <h1 className="text-2xl font-bold">{customer.name}</h1>
-          <div className="text-gray-500">{customer.phone} {customer.notes && `· ${customer.notes}`}</div>
+          <div className="text-gray-500">
+            <Badge color={customer.customer_type === "contractor" ? "blue" : "gray"}>{tr(`ct_${customer.customer_type ?? "regular"}`)}</Badge>{" "}
+            {customer.phone} {customer.address && `· ${customer.address}`} {customer.notes && `· ${customer.notes}`}
+          </div>
         </div>
         <div className="text-end">
           <div className="text-sm text-gray-500">{tr("balanceDue")}</div>
@@ -42,6 +46,18 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         {customer.balance > 0 && can(user.role, "khata.receive_payment") && <PaymentForm customerId={customer.id} balance={customer.balance} />}
         {customer.balance > 0 && <CopyReminder text={reminder} />}
       </div>
+
+      {can(user.role, "customer.create") && (
+        <details className="no-print">
+          <summary className="cursor-pointer text-brand-700 underline">✏️ {tr("editDetails")}</summary>
+          <div className="mt-2 max-w-md">
+            <NewCustomerForm id={customer.id} title={tr("editDetails")} initial={{
+              name: customer.name, phone: customer.phone ?? "", notes: customer.notes ?? "",
+              address: customer.address ?? "", customerType: customer.customer_type ?? "regular",
+            }} />
+          </div>
+        </details>
+      )}
 
       <div className="card !p-0 overflow-x-auto">
         <h2 className="font-bold p-4 pb-2">{tr("openBills")}</h2>

@@ -48,6 +48,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
                 <td className="text-sm text-gray-600">{p.code}</td>
                 <td>
                   <Link href={`/products/${p.id}`} className="font-semibold text-brand-700 underline">{p.name}</Link>
+                  {(p.brand || p.size) && <div className="text-xs text-gray-500">{[p.brand, p.size].filter(Boolean).join(" · ")}</div>}
                   {p.is_dummy ? <span className="ms-2"><Badge>{tr("dummy")}</Badge></span> : null}
                   {!p.active && <span className="ms-2"><Badge color="red">{tr("off")}</Badge></span>}
                 </td>

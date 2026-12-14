@@ -47,11 +47,34 @@ export function changePassword(db: DB, actor: Actor, current: string, next: stri
 }
 
 export function verifyLogin(db: DB, username: string, password: string): { id: number } | null {
-  const u = db.prepare("SELECT id, password_hash, active FROM users WHERE username = ?").get(username.trim()) as
+  const name = username.trim();
+  const u = db.prepare("SELECT id, password_hash, active FROM users WHERE username = ?").get(name) as
     { id: number; password_hash: string; active: number } | undefined;
-  if (!u || !u.active) {
-    bcrypt.compareSync(password, "$2b$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv");
-    return null;
+  let ok = false;
+  if (!u || !u.active) bcrypt.compareSync(password, "$2b$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv");
+  else ok = bcrypt.compareSync(password, u.password_hash);
+  // SRS US-01: every login try is recorded (the password itself is never saved).
+  db.prepare("INSERT INTO login_attempts(created_at, username, user_id, success) VALUES (?,?,?,?)")
+    .run(nowIso(), name.slice(0, 60), u?.id ?? null, ok ? 1 : 0);
+  return ok && u ? { id: u.id } : null;
+}
+
+/** Checks the password of the user who is already logged in (used to unlock the screen). */
+export function checkOwnPassword(db: DB, actor: Actor, password: string): boolean {
+  const u = db.prepare("SELECT password_hash FROM users WHERE id = ? AND active = 1").get(actor.id) as { password_hash: string } | undefined;
+  const ok = !!u && bcrypt.compareSync(password, u.password_hash);
+  if (!ok) {
+    db.prepare("INSERT INTO login_attempts(created_at, username, user_id, success) VALUES (?,?,?,0)")
+      .run(nowIso(), `(unlock) ${actor.name}`.slice(0, 60), actor.id);
   }
-  return bcrypt.compareSync(password, u.password_hash) ? { id: u.id } : null;
+  return ok;
+}
+
+export type LoginAttempt = { id: number; created_at: string; username: string; success: number };
+
+/** Recent wrong-password attempts, newest first. Owner only. */
+export function listFailedLogins(db: DB, actor: Actor, limit = 30): LoginAttempt[] {
+  assertCan(actor.role, "user.manage");
+  return db.prepare("SELECT id, created_at, username, success FROM login_attempts WHERE success = 0 ORDER BY id DESC LIMIT ?")
+    .all(limit) as LoginAttempt[];
 }

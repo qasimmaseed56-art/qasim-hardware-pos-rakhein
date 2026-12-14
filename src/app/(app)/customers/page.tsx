@@ -56,7 +56,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
               <tbody>
                 {customers.map((c) => (
                   <tr key={c.id} className="hover:bg-gray-50">
-                    <td><Link href={`/customers/${c.id}`} className="font-semibold text-brand-700 underline">{c.name}</Link></td>
+                    <td><Link href={`/customers/${c.id}`} className="font-semibold text-brand-700 underline">{c.name}</Link>
+                      {c.customer_type && c.customer_type !== "regular" && <span className="ms-2 text-xs rounded bg-gray-100 px-1">{tr(`ct_${c.customer_type}`)}</span>}
+                    </td>
                     <td className="text-sm">{c.phone}</td>
                     <td className="text-sm">{c.next_due ?? "-"}</td>
                     <td className={`text-end font-semibold ${c.balance > 0 ? "text-amber-700" : ""}`}><Rs v={c.balance} /></td>

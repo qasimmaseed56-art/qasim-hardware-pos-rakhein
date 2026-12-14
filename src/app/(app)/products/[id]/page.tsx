@@ -36,7 +36,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         <ProductForm
           categories={listCategories(db)} units={listUnits(db)}
           initial={{
-            id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", category: p.category, unit: p.unit,
+            id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", brand: p.brand ?? "", size: p.size ?? "", category: p.category, unit: p.unit,
             purchasePrice: money(p.purchase_price ?? 0), salePrice: money(p.sale_price), reorderLevel: String(p.reorder_level), photoUrl: p.photo_url ?? "",
           }}
         />
@@ -46,6 +46,8 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <Field label={tr("code")} value={p.code} />
           <Field label={tr("pfBarcode")} value={p.barcode ?? "-"} />
           <Field label={tr("category")} value={p.category} />
+          {p.brand && <Field label={tr("brand")} value={p.brand} />}
+          {p.size && <Field label={tr("size")} value={p.size} />}
           <Field label={tr("stock")} value={<span className={p.quantity <= p.reorder_level ? "text-red-600" : ""}>{p.quantity} {p.unit}</span>} />
           <Field label={tr("reorderShort")} value={String(p.reorder_level)} />
           <Field label={tr("salePrice")} value={<Rs v={p.sale_price} />} />

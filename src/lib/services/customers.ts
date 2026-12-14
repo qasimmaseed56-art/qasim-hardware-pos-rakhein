@@ -9,8 +9,13 @@ import { PAYMENT_METHODS, type PaymentMethod } from "./sales";
 const BALANCE_SQL = `COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s
   WHERE s.customer_id = c.id AND s.status = 'completed'), 0)`;
 
+// SRS FR-24: customer types.
+export const CUSTOMER_TYPES = ["regular", "walkin", "contractor", "shopkeeper"] as const;
+export type CustomerType = (typeof CUSTOMER_TYPES)[number];
+
 export type CustomerRow = {
-  id: number; name: string; phone: string | null; notes: string | null; is_walkin: number; is_dummy: number;
+  id: number; name: string; phone: string | null; notes: string | null; address: string | null; customer_type: CustomerType;
+  is_walkin: number; is_dummy: number;
   balance: number; next_due: string | null;
 };
 
@@ -19,8 +24,8 @@ export function listCustomers(db: DB, actor: Actor, opts: { q?: string; withBala
   const where = ["c.is_walkin = 0"];
   const params: (string | number)[] = [];
   if (opts.q?.trim()) {
-    where.push("(c.name LIKE ? OR c.phone LIKE ?)");
-    params.push(`%${opts.q.trim()}%`, `%${opts.q.trim()}%`);
+    where.push("(c.name LIKE ? OR c.phone LIKE ? OR c.address LIKE ?)");
+    params.push(`%${opts.q.trim()}%`, `%${opts.q.trim()}%`, `%${opts.q.trim()}%`);
   }
   const rows = db.prepare(
     `SELECT c.*, ${BALANCE_SQL} AS balance,
@@ -30,16 +35,20 @@ export function listCustomers(db: DB, actor: Actor, opts: { q?: string; withBala
   return opts.withBalanceOnly ? rows.filter((r) => r.balance > 0) : rows;
 }
 
-export function createCustomer(db: DB, actor: Actor, input: { name: string; phone?: string; notes?: string }): number {
+export function createCustomer(
+  db: DB, actor: Actor, input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string },
+): number {
   assertCan(actor.role, "customer.create");
   if (!input.name?.trim()) throw new UserError("Customer ka naam zaroori hai.");
+  const type = (input.customerType?.trim() || "regular") as CustomerType;
+  if (!CUSTOMER_TYPES.includes(type)) throw new UserError("Customer type sahi nahi hai.");
   const phone = input.phone?.trim() || null;
   if (phone) {
     const dup = db.prepare("SELECT name FROM customers WHERE phone = ?").get(phone) as { name: string } | undefined;
     if (dup) throw new UserError(`Yeh phone number pehle se "${dup.name}" ka hai.`);
   }
-  const r = db.prepare("INSERT INTO customers(name, phone, notes, created_at) VALUES (?,?,?,?)")
-    .run(input.name.trim(), phone, input.notes?.trim() || null, nowIso());
+  const r = db.prepare("INSERT INTO customers(name, phone, notes, address, customer_type, created_at) VALUES (?,?,?,?,?,?)")
+    .run(input.name.trim(), phone, input.notes?.trim() || null, input.address?.trim() || null, type, nowIso());
   const id = Number(r.lastInsertRowid);
   audit(db, { userId: actor.id, action: "customer.create", target: `customer:${id}`, after: input });
   return id;
@@ -133,4 +142,25 @@ export function dueReminders(db: DB, actor: Actor, today = localDate()) {
      WHERE s.status = 'completed' AND s.credit_amount > s.credit_paid AND s.due_date <= ?
      GROUP BY c.id ORDER BY oldest_due`,
   ).all(today) as { id: number; name: string; phone: string | null; oldest_due: string; due_amount: number; bills: number }[];
+}
+
+/** Edit a customer's details (not the khata). */
+export function updateCustomer(
+  db: DB, actor: Actor, id: number, input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string },
+) {
+  assertCan(actor.role, "customer.create");
+  if (!input.name?.trim()) throw new UserError("Customer ka naam zaroori hai.");
+  const type = (input.customerType?.trim() || "regular") as CustomerType;
+  if (!CUSTOMER_TYPES.includes(type)) throw new UserError("Customer type sahi nahi hai.");
+  const before = db.prepare("SELECT name, phone, notes, address, customer_type, is_walkin FROM customers WHERE id = ?").get(id) as
+    { name: string; phone: string | null; notes: string | null; address: string | null; customer_type: string; is_walkin: number } | undefined;
+  if (!before || before.is_walkin) throw new UserError("Customer nahi mila.");
+  const phone = input.phone?.trim() || null;
+  if (phone) {
+    const dup = db.prepare("SELECT name FROM customers WHERE phone = ? AND id <> ?").get(phone, id) as { name: string } | undefined;
+    if (dup) throw new UserError(`Yeh phone number pehle se "${dup.name}" ka hai.`);
+  }
+  db.prepare("UPDATE customers SET name=?, phone=?, notes=?, address=?, customer_type=? WHERE id=?")
+    .run(input.name.trim(), phone, input.notes?.trim() || null, input.address?.trim() || null, type, id);
+  audit(db, { userId: actor.id, action: "customer.update", target: `customer:${id}`, before, after: { ...input, phone } });
 }

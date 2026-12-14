@@ -6,11 +6,13 @@ import { nowIso } from "../time";
 import type { Actor } from "./actor";
 
 // Product import from CSV (save the Excel template as "CSV UTF-8" before uploading).
-export const IMPORT_COLUMNS = ["code", "name", "category", "unit", "purchase_price", "sale_price", "quantity", "reorder_level", "barcode"] as const;
+export const IMPORT_COLUMNS = ["code", "name", "category", "unit", "purchase_price", "sale_price", "quantity", "reorder_level", "barcode", "brand", "size"] as const;
+// Columns that may be missing from an older file.
+const OPTIONAL_COLUMNS = new Set<string>(["barcode", "brand", "size"]);
 export const IMPORT_TEMPLATE =
   IMPORT_COLUMNS.join(",") + "\n" +
-  "PVC-125,PVC Pipe 1.25 inch (10 ft),Pipes & Fittings,piece,780,950,40,10,\n" +
-  "TAP-WAL,Wall Tap Chrome,Taps & Mixers,piece,700,950,20,5,8961234567890\n";
+  "PVC-125,PVC Pipe 1.25 inch (10 ft),Pipes & Fittings,piece,780,950,40,10,,Beta,1.25 inch\n" +
+  "TAP-WAL,Wall Tap Chrome,Taps & Mixers,piece,700,950,20,5,8961234567890,Master,\n";
 
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -41,6 +43,7 @@ export function parseCsv(text: string): string[][] {
 export type ImportRow = {
   line: number; code: string; name: string; category: string; unit: string;
   purchasePrice: number; salePrice: number; quantity: number; reorderLevel: number; barcode: string | null;
+  brand: string | null; size: string | null;
   errors: string[];
 };
 
@@ -49,7 +52,7 @@ export function validateImport(db: DB, actor: Actor, csv: string): { rows: Impor
   const table = parseCsv(csv);
   if (!table.length) return { rows: [], headerError: "File khali hai." };
   const header = table[0].map((h) => h.trim().toLowerCase());
-  const missing = IMPORT_COLUMNS.filter((c) => c !== "barcode" && !header.includes(c));
+  const missing = IMPORT_COLUMNS.filter((c) => !OPTIONAL_COLUMNS.has(c) && !header.includes(c));
   if (missing.length) return { rows: [], headerError: "Yeh columns nahi mile: " + missing.join(", ") };
   const idx = (c: string) => header.indexOf(c);
   const units = new Set((db.prepare("SELECT name FROM units").all() as { name: string }[]).map((u) => u.name));
@@ -72,7 +75,7 @@ export function validateImport(db: DB, actor: Actor, csv: string): { rows: Impor
       line: i + 2, code, name: get("name"), category: get("category"), unit: get("unit").toLowerCase(),
       purchasePrice: num("purchase_price", "Purchase price", true), salePrice: num("sale_price", "Sale price", true),
       quantity: num("quantity", "Quantity", false), reorderLevel: get("reorder_level") === "" ? 0 : num("reorder_level", "Reorder level", false),
-      barcode: get("barcode") || null, errors,
+      barcode: get("barcode") || null, brand: get("brand") || null, size: get("size") || null, errors,
     };
     if (!code) errors.push("Code khali hai");
     if (!r.name) errors.push("Naam khali hai");
@@ -97,9 +100,9 @@ export function importProducts(db: DB, actor: Actor, csv: string) {
     for (const r of ok) {
       db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(r.category);
       const id = db.prepare(
-        `INSERT INTO products(name, code, barcode, category, unit, purchase_price, sale_price, quantity, reorder_level, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      ).run(r.name, r.code, r.barcode, r.category, r.unit, r.purchasePrice, r.salePrice, r.quantity, r.reorderLevel, now, now).lastInsertRowid;
+        `INSERT INTO products(name, code, barcode, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(r.name, r.code, r.barcode, r.brand, r.size, r.category, r.unit, r.purchasePrice, r.salePrice, r.quantity, r.reorderLevel, now, now).lastInsertRowid;
       if (r.quantity > 0) {
         db.prepare(
           `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
