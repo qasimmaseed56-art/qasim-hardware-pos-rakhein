@@ -65,6 +65,24 @@ export function migrate(db: DB) {
   addColumn("day_closings", "reopened_at", "TEXT");
   addColumn("day_closings", "reopened_by", "INTEGER REFERENCES users(id)");
   addColumn("day_closings", "reopen_reason", "TEXT");
+  // New SRS section 2 + 5: two sections (A = Sanitary/Hardware/Electric, paint = Paints) and paint details.
+  const hadSection = (db.prepare("PRAGMA table_info(products)").all() as { name: string }[]).some((c) => c.name === "section");
+  addColumn("products", "section", "TEXT NOT NULL DEFAULT 'A'");
+  if (!hadSection) {
+    // One time, when upgrading: products already in a paint category move to the Paints section.
+    db.exec("UPDATE products SET section = 'paint' WHERE lower(category) LIKE '%paint%'");
+  }
+  addColumn("products", "paint_type", "TEXT");    // wall paint, enamel, primer, distemper, wood polish, thinner, accessory
+  addColumn("products", "shade_name", "TEXT");
+  addColumn("products", "shade_code", "TEXT");
+  addColumn("products", "shade_color", "TEXT");   // #rrggbb for the colour box next to the shade
+  addColumn("products", "finish", "TEXT");        // matt, gloss, semi-gloss, satin
+  addColumn("products", "base", "TEXT");          // base / tinter used for mixing
+  addColumn("products", "batch_no", "TEXT");
+  addColumn("products", "expiry_date", "TEXT");   // YYYY-MM-DD
+  addColumn("sales", "section", "TEXT NOT NULL DEFAULT 'A'");
+  addColumn("sale_items", "mix_note", "TEXT");    // custom-mixed shade: formula and quantity (SRS PT-04)
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
   // SRS FR-05: units used in this trade (existing shops get the new ones too).
   const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
   DEFAULT_UNITS.forEach((u) => insUnit.run(u));

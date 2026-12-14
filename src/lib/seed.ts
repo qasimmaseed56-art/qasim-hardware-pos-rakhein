@@ -48,6 +48,17 @@ const DUMMY_PRODUCTS: [string, string, string, string, number, number, number, n
   ["CEM-WHT", "White Cement (1 kg)", "Construction Hardware", "kg", 120, 170, 60, 15],
 ];
 
+// Dummy paints (Paints section): [code, name, brand, paint type, shade name, shade code, colour, finish, pack size, unit, cost, price, qty, reorder]
+const DUMMY_PAINTS: [string, string, string, string, string, string, string, string, string, string, number, number, number, number][] = [
+  ["DP-WE-1001-1", "Weather Shield Ivory 1L", "Demo Paints", "wall paint", "Ivory", "1001", "#f3ead2", "matt", "1 litre", "piece", 900, 1150, 12, 3],
+  ["DP-WE-1001-4", "Weather Shield Ivory 4L", "Demo Paints", "wall paint", "Ivory", "1001", "#f3ead2", "matt", "4 litre", "piece", 3300, 4100, 6, 2],
+  ["DP-WE-1001-G", "Weather Shield Ivory 1 Gallon", "Demo Paints", "wall paint", "Ivory", "1001", "#f3ead2", "matt", "1 gallon", "piece", 3000, 3800, 5, 2],
+  ["DP-WE-2104-4", "Weather Shield Sky Blue 4L", "Demo Paints", "wall paint", "Sky Blue", "2104", "#9cc9e8", "matt", "4 litre", "piece", 3400, 4250, 4, 2],
+  ["DP-EN-3302-1", "Gloss Enamel Signal Red 1L", "Demo Paints", "enamel", "Signal Red", "3302", "#c62828", "gloss", "1 litre", "piece", 1050, 1350, 8, 2],
+  ["DP-BR-3IN", "Paint Brush 3 inch", "Demo Paints", "accessory", "", "", "", "", "3 inch", "piece", 120, 180, 40, 10],
+  ["DP-RL-9IN", "Paint Roller 9 inch", "Demo Paints", "accessory", "", "", "", "", "9 inch", "piece", 350, 500, 15, 4],
+];
+
 const DUMMY_CUSTOMERS: [string, string][] = [
   ["Ali Plumber (dummy)", "0300-0000001"],
   ["Ahmed Contractor (dummy)", "0300-0000002"],
@@ -87,6 +98,18 @@ export function seedIfEmpty(db: DB) {
     );
     for (const [code, name, cat, unit, cost, price, qty, reorder] of DUMMY_PRODUCTS) {
       const r = insProd.run(name, code, cat, unit, cost * 100, price * 100, qty, reorder, now, now);
+      insMove.run(r.lastInsertRowid, now, qty, qty);
+    }
+    // The older dummy "Paint" items belong to the Paints section too.
+    db.exec("UPDATE products SET section = 'paint' WHERE is_dummy = 1 AND lower(category) LIKE '%paint%'");
+    const insPaint = db.prepare(
+      `INSERT INTO products(name, code, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, is_dummy,
+                            section, paint_type, shade_name, shade_code, shade_color, finish, created_at, updated_at)
+       VALUES (?,?,?,?, 'Paint', ?,?,?,?,?,1, 'paint', ?,?,?,?,?,?,?)`,
+    );
+    for (const [code, name, brand, type, shade, shadeCode, color, finish, pack, unit, cost, price, qty, reorder] of DUMMY_PAINTS) {
+      const r = insPaint.run(name, code, brand, pack, unit, cost * 100, price * 100, qty, reorder,
+        type, shade || null, shadeCode || null, color || null, finish || null, now, now);
       insMove.run(r.lastInsertRowid, now, qty, qty);
     }
     const insCust = db.prepare("INSERT INTO customers(name, phone, is_dummy, created_at) VALUES (?,?,1,?)");

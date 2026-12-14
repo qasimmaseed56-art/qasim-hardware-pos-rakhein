@@ -103,7 +103,7 @@ describe("hold bill (SRS FR-21)", () => {
     const id = holdBill(db, cashier, { label: "Bilal", data: { lines: [{ productId: pid, qty: 2 }], discount: "20", customerId: null } });
     expect(getProduct(db, cashier, pid)!.quantity).toBe(10);
     expect(listHeldBills(db, cashier)).toMatchObject([{ id, label: "Bilal", items: 1 }]);
-    expect(resumeHeldBill(db, cashier, id)).toEqual({ lines: [{ productId: pid, qty: 2 }], discount: "20", customerId: null });
+    expect(resumeHeldBill(db, cashier, id)).toEqual({ lines: [{ productId: pid, qty: 2 }], discount: "20", customerId: null, section: "A" });
     expect(listHeldBills(db, cashier)).toEqual([]);
     expect(() => resumeHeldBill(db, cashier, id)).toThrow(/nahi mila/);
   });

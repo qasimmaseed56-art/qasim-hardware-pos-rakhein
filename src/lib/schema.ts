@@ -233,6 +233,21 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(local_date);
 
+-- ---------- Paints section (new SRS section 5): saved mixing formulas per shade and pack size ----------
+CREATE TABLE IF NOT EXISTS paint_formulas (
+  id          INTEGER PRIMARY KEY,
+  brand       TEXT NOT NULL DEFAULT '',
+  shade_code  TEXT NOT NULL DEFAULT '',
+  shade_name  TEXT NOT NULL DEFAULT '',
+  pack_size   TEXT NOT NULL DEFAULT '',
+  base        TEXT,
+  formula     TEXT NOT NULL,
+  notes       TEXT,
+  updated_at  TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (brand, shade_code, shade_name, pack_size)
+);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

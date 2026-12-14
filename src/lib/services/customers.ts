@@ -64,6 +64,19 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
   assertCan(actor.role, "customer.view");
   const customer = db.prepare(`SELECT c.*, ${BALANCE_SQL} AS balance FROM customers c WHERE c.id = ?`).get(customerId) as CustomerRow | undefined;
   if (!customer) return null;
+  // SRS 2.1: the customer's udhaar shows Section A and Paints amounts separately, plus the total.
+  const bySection = db.prepare(
+    `SELECT section, COALESCE(SUM(credit_amount - credit_paid),0) AS amount FROM sales
+     WHERE customer_id = ? AND status = 'completed' GROUP BY section`,
+  ).all(customerId) as { section: "A" | "paint"; amount: number }[];
+  const balanceA = bySection.find((r) => r.section === "A")?.amount ?? 0;
+  const balancePaint = bySection.find((r) => r.section === "paint")?.amount ?? 0;
+  // SRS PT-04: custom-mixed shades the customer took, for future matching.
+  const paintMixes = db.prepare(
+    `SELECT s.id AS sale_id, s.bill_no, s.local_date, i.product_name, i.quantity, i.unit, i.mix_note
+     FROM sale_items i JOIN sales s ON s.id = i.sale_id
+     WHERE s.customer_id = ? AND s.status = 'completed' AND i.mix_note IS NOT NULL ORDER BY s.id DESC LIMIT 50`,
+  ).all(customerId) as { sale_id: number; bill_no: string; local_date: string; product_name: string; quantity: number; unit: string; mix_note: string }[];
   const openBills = (db.prepare(
     `SELECT id, bill_no, local_date, due_date, credit_amount, credit_paid FROM sales
      WHERE customer_id = ? AND status = 'completed' AND credit_amount > credit_paid ORDER BY local_date, id`,
@@ -87,7 +100,7 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
   ).all(customerId, customerId, customerId) as { created_at: string; kind: "bill" | "payment" | "return"; ref: string; notes: string | null; debit: number; credit: number; sale_id: number | null }[];
   let running = 0;
   const statement = ledger.map((l) => ({ ...l, balance: (running += l.debit - l.credit) }));
-  return { customer, openBills, statement, ageing: ageingBuckets(openBills) };
+  return { customer, openBills, statement, ageing: ageingBuckets(openBills), balanceA, balancePaint, paintMixes };
 }
 
 export function ageingBuckets(bills: { outstanding: number; age_days: number }[]) {

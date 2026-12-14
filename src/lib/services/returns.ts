@@ -156,10 +156,11 @@ export function exchange(db: DB, actor: Actor, input: { ret: ReturnInput; sale: 
   assertCan(actor.role, "sale.return");
   assertCan(actor.role, "sale.create");
   return db.transaction(() => {
-    const original = db.prepare("SELECT customer_id FROM sales WHERE id = ?").get(input.ret.saleId) as { customer_id: number } | undefined;
+    const original = db.prepare("SELECT customer_id, section FROM sales WHERE id = ?").get(input.ret.saleId) as { customer_id: number; section: "A" | "paint" } | undefined;
     if (!original) throw new UserError("Bill nahi mila.");
     const ret = createReturn(db, actor, input.ret);
-    const sale = completeSale(db, actor, { ...input.sale, customerId: input.sale.customerId ?? original.customer_id, offline: null });
+    // The new bill belongs to the same section as the original one.
+    const sale = completeSale(db, actor, { ...input.sale, section: original.section, customerId: input.sale.customerId ?? original.customer_id, offline: null });
     if (sale.duplicate) throw new UserError("Ye exchange pehle hi save ho chuka hai.");
     db.prepare("UPDATE customer_returns SET exchange_sale_id = ? WHERE id = ?").run(sale.saleId, ret.returnId);
     audit(db, { userId: actor.id, action: "sale.exchange", target: `sale:${input.ret.saleId}`, after: { returnNo: ret.returnNo, newBill: sale.billNo } });

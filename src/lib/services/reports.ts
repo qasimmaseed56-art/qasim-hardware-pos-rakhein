@@ -20,40 +20,65 @@ export type SalesSummary = {
   daily: { date: string; bills: number; netSales: number; profit?: number }[];
 };
 
-export function salesSummary(db: DB, actor: Actor, from: string, to: string): SalesSummary {
+export type Section = "A" | "paint";
+
+/**
+ * Sales report for a date range. With `section` (SRS section 2 + PT-08) only that section's bills,
+ * returns and money are counted; expenses belong to the whole shop, so net profit is only for the full shop.
+ */
+export function salesSummary(db: DB, actor: Actor, from: string, to: string, section?: Section): SalesSummary {
   assertCan(actor.role, "report.basic");
   const showProfit = can(actor.role, "report.profit");
+  const sec = section ? " AND s.section = ?" : "";
+  const args = (...a: (string | number)[]) => (section ? [...a, section] : a);
   const agg = db.prepare(
     `SELECT COUNT(*) AS bills, COALESCE(SUM(subtotal),0) AS subtotal, COALESCE(SUM(discount),0) AS discount,
             COALESCE(SUM(total),0) AS net, COALESCE(SUM(credit_amount),0) AS credit
-     FROM sales WHERE status='completed' AND local_date BETWEEN ? AND ?`,
-  ).get(from, to) as { bills: number; subtotal: number; discount: number; net: number; credit: number };
-  const cancelled = (db.prepare("SELECT COUNT(*) AS c FROM sales WHERE status='cancelled' AND local_date BETWEEN ? AND ?").get(from, to) as { c: number }).c;
+     FROM sales s WHERE status='completed' AND local_date BETWEEN ? AND ?${sec}`,
+  ).get(...args(from, to)) as { bills: number; subtotal: number; discount: number; net: number; credit: number };
+  const cancelled = (db.prepare(`SELECT COUNT(*) AS c FROM sales s WHERE status='cancelled' AND local_date BETWEEN ? AND ?${sec}`).get(...args(from, to)) as { c: number }).c;
 
-  const pays = db.prepare(
-    `SELECT method, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS amt
-     FROM payments WHERE local_date BETWEEN ? AND ? GROUP BY method`,
-  ).all(from, to) as { method: string; amt: number }[];
   const receivedByMethod: Record<string, number> = {};
-  for (const p of pays) receivedByMethod[p.method] = p.amt;
-  const udhaarReceived = (db.prepare(
-    "SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE kind='khata' AND local_date BETWEEN ? AND ?",
-  ).get(from, to) as { a: number }).a;
+  let udhaarReceived: number;
+  if (!section) {
+    const pays = db.prepare(
+      `SELECT method, SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) AS amt
+       FROM payments WHERE local_date BETWEEN ? AND ? GROUP BY method`,
+    ).all(from, to) as { method: string; amt: number }[];
+    for (const p of pays) receivedByMethod[p.method] = p.amt;
+    udhaarReceived = (db.prepare(
+      "SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE kind='khata' AND local_date BETWEEN ? AND ?",
+    ).get(from, to) as { a: number }).a;
+  } else {
+    // Bill money of this section, plus the part of each udhaar payment that went to this section's bills.
+    const billPays = db.prepare(
+      `SELECT p.method, SUM(CASE WHEN p.direction='in' THEN p.amount ELSE -p.amount END) AS amt
+       FROM payments p JOIN sales s ON s.id = p.sale_id WHERE p.kind <> 'khata' AND p.local_date BETWEEN ? AND ?${sec} GROUP BY p.method`,
+    ).all(...args(from, to)) as { method: string; amt: number }[];
+    const khataPays = db.prepare(
+      `SELECT p.method, SUM(a.amount) AS amt FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN sales s ON s.id = a.sale_id
+       WHERE p.kind = 'khata' AND p.local_date BETWEEN ? AND ?${sec} GROUP BY p.method`,
+    ).all(...args(from, to)) as { method: string; amt: number }[];
+    for (const p of [...billPays, ...khataPays]) receivedByMethod[p.method] = (receivedByMethod[p.method] ?? 0) + p.amt;
+    udhaarReceived = khataPays.reduce((a, p) => a + p.amt, 0);
+  }
 
   const dailyRows = db.prepare(
     `SELECT s.local_date AS date, COUNT(*) AS bills, SUM(s.total) AS netSales,
             SUM(s.total) - COALESCE(SUM((SELECT ROUND(SUM(i.cost_price * i.quantity)) FROM sale_items i WHERE i.sale_id = s.id)),0) AS profit
-     FROM sales s WHERE s.status='completed' AND s.local_date BETWEEN ? AND ? GROUP BY s.local_date ORDER BY s.local_date`,
-  ).all(from, to) as { date: string; bills: number; netSales: number; profit: number }[];
+     FROM sales s WHERE s.status='completed' AND s.local_date BETWEEN ? AND ?${sec} GROUP BY s.local_date ORDER BY s.local_date`,
+  ).all(...args(from, to)) as { date: string; bills: number; netSales: number; profit: number }[];
 
   // Returns per day, so each day's profit matches the total below.
   const retByDay = new Map((db.prepare(
-    "SELECT local_date AS d, SUM(total - cost_total) AS p FROM customer_returns WHERE local_date BETWEEN ? AND ? GROUP BY local_date",
-  ).all(from, to) as { d: string; p: number }[]).map((r) => [r.d, r.p]));
+    `SELECT r.local_date AS d, SUM(r.total - r.cost_total) AS p FROM customer_returns r JOIN sales s ON s.id = r.sale_id
+     WHERE r.local_date BETWEEN ? AND ?${sec} GROUP BY r.local_date`,
+  ).all(...args(from, to)) as { d: string; p: number }[]).map((r) => [r.d, r.p]));
   for (const d of dailyRows) d.profit -= retByDay.get(d.date) ?? 0;
   const ret = db.prepare(
-    "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total, COALESCE(SUM(cost_total),0) AS cost FROM customer_returns WHERE local_date BETWEEN ? AND ?",
-  ).get(from, to) as { n: number; total: number; cost: number };
+    `SELECT COUNT(*) AS n, COALESCE(SUM(r.total),0) AS total, COALESCE(SUM(r.cost_total),0) AS cost
+     FROM customer_returns r JOIN sales s ON s.id = r.sale_id WHERE r.local_date BETWEEN ? AND ?${sec}`,
+  ).get(...args(from, to)) as { n: number; total: number; cost: number };
   const exp = expenseTotals(db, from, to);
 
   const summary: SalesSummary = {
@@ -65,13 +90,13 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string): Sa
   if (showProfit) {
     const cost = (db.prepare(
       `SELECT COALESCE(ROUND(SUM(i.cost_price * i.quantity)),0) AS c FROM sale_items i JOIN sales s ON s.id = i.sale_id
-       WHERE s.status='completed' AND s.local_date BETWEEN ? AND ?`,
-    ).get(from, to) as { c: number }).c;
+       WHERE s.status='completed' AND s.local_date BETWEEN ? AND ?${sec}`,
+    ).get(...args(from, to)) as { c: number }).c;
     summary.cost = cost;
     // Final profit = selling price - purchase cost - discount (netSales already has discount removed).
     // Goods brought back are taken out of both the sale and the cost.
     summary.profit = agg.net - ret.total - (cost - ret.cost);
-    summary.netProfit = summary.profit - exp.total;
+    if (!section) summary.netProfit = summary.profit - exp.total;
   }
   return summary;
 }
@@ -107,7 +132,32 @@ export function daySummary(db: DB, date: string) {
     oldUdhaarReceived, returns, supplierCash, expenses: exp.total, expensesCash: expCash,
     expected: cashIn - cashRefunds - supplierCash - expCash,
     closed: isDayClosed(db, date),
+    bySection: cashBySection(db, date),
   };
+}
+
+/**
+ * SRS 2.1 / WF-01: one cash drawer, but day closing shows Section A cash, Paints cash and the total.
+ * Udhaar payments are split by the bills they paid; supplier payments and expenses are for the whole shop.
+ */
+export function cashBySection(db: DB, date: string) {
+  const part = (section: Section) => {
+    const bill = (db.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN p.direction='in' THEN p.amount ELSE -p.amount END),0) AS a
+       FROM payments p JOIN sales s ON s.id = p.sale_id WHERE p.method='cash' AND p.kind <> 'khata' AND p.local_date = ? AND s.section = ?`,
+    ).get(date, section) as { a: number }).a;
+    const khata = (db.prepare(
+      `SELECT COALESCE(SUM(a.amount),0) AS a FROM payment_allocations a JOIN payments p ON p.id = a.payment_id JOIN sales s ON s.id = a.sale_id
+       WHERE p.method='cash' AND p.kind='khata' AND p.local_date = ? AND s.section = ?`,
+    ).get(date, section) as { a: number }).a;
+    const sale = (db.prepare("SELECT COALESCE(SUM(total),0) AS a FROM sales WHERE status='completed' AND local_date = ? AND section = ?").get(date, section) as { a: number }).a;
+    return { cash: bill + khata, sale };
+  };
+  const a = part("A");
+  const paint = part("paint");
+  const shared = -(db.prepare("SELECT COALESCE(SUM(amount),0) AS a FROM supplier_payments WHERE method='cash' AND local_date = ?").get(date) as { a: number }).a
+    - expenseTotals(db, date, date, "cash").total;
+  return { A: a, paint, sharedCash: shared, totalCash: a.cash + paint.cash + shared };
 }
 
 export function closeDay(db: DB, actor: Actor, input: { countedCash: number; notes?: string; date?: string }) {
