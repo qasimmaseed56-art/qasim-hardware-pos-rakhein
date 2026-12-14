@@ -16,6 +16,7 @@ import { importProducts, removeDummyData, validateImport } from "@/lib/services/
 import { closeDay, reopenDay } from "@/lib/services/reports";
 import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
 import { addExpense, cancelExpense } from "@/lib/services/expenses";
+import { deleteFormula, saveFormula } from "@/lib/services/paints";
 import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -149,6 +150,11 @@ function productInput(form: FormData) {
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
     reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
+    section: (str(form, "section") || "A") as "A" | "paint",
+    paint: {
+      paintType: str(form, "paintType"), shadeName: str(form, "shadeName"), shadeCode: str(form, "shadeCode"), shadeColor: str(form, "shadeColor"),
+      finish: str(form, "finish"), base: str(form, "base"), batchNo: str(form, "batchNo"), expiryDate: str(form, "expiryDate"),
+    },
   };
 }
 
@@ -251,6 +257,24 @@ export async function cancelExpenseAction(id: number, reason: string) {
   const user = await requireUser();
   const r = await run(() => cancelExpense(getDb(), user, id, reason));
   if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+// ---------- paints: tinting formulas (SRS PT-03) ----------
+export async function saveFormulaAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const r = await run(() => saveFormula(getDb(), user, {
+    brand: str(form, "brand"), shadeCode: str(form, "shadeCode"), shadeName: str(form, "shadeName"), packSize: str(form, "packSize"),
+    base: str(form, "base"), formula: str(form, "formula"), notes: str(form, "notes"),
+  }));
+  if (r.ok) { revalidatePath("/paints"); revalidatePath("/sale"); }
+  return r;
+}
+
+export async function deleteFormulaAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => deleteFormula(getDb(), user, id));
+  if (r.ok) { revalidatePath("/paints"); revalidatePath("/sale"); }
   return r;
 }
 

@@ -21,6 +21,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{tr("bill")} {sale.bill_no}</h1>
+        {sale.section === "paint" ? <Badge color="amber">🎨 {tr("sectionPaint")}</Badge> : <Badge color="blue">🔧 {tr("sectionA")}</Badge>}
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
         <a className="btn-light ms-auto" href={`/receipt/${sale.id}`} target="_blank">{tr("receiptReprint")}</a>
         {sale.status === "completed" && can(user.role, "sale.return") && (
@@ -38,7 +39,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
           <tbody>
             {sale.items.map((i) => (
               <tr key={i.id}>
-                <td>{i.product_name}</td>
+                <td>{i.product_name}{i.mix_note && <div className="text-xs text-fuchsia-800 whitespace-pre-wrap">🎨 {i.mix_note}</div>}</td>
                 <td className="text-end">{i.quantity} {i.unit}</td>
                 <td className="text-end"><Rs v={i.sale_price} /></td>
                 <td className="text-end"><Rs v={i.line_total} /></td>

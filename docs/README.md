@@ -19,7 +19,7 @@ The software is built from **both** of these documents together (owner's decisio
 
 1. ✅ Profit panel, hold bill, screen lock, login record, brand/size, units, customer type/address, below-cost warning, udhaar on receipt
 2. ✅ Customer return and exchange, expenses, day summary and day lock
-3. Paints section (in progress)
+3. ✅ Paints section (two sections, shades, colour boxes, mixing formulas, expiry, paint low stock, shade report, cash per section)
 4. Google Drive backup and restore
 5. Contractor rates, quotation, dashboard cards and alerts, purchase transport cost
 6. More reports (best selling, slow stock, expense, shade, Excel download)

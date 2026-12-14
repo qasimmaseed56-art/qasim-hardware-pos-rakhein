@@ -19,7 +19,9 @@ export default async function ReturnPage({ params }: PageProps<"/bills/[id]/retu
   const { sale, items } = data;
   if (sale.status !== "completed") notFound();
   const customer = db.prepare("SELECT name, is_walkin FROM customers WHERE id = ?").get(sale.customer_id) as { name: string; is_walkin: number };
-  const products = listProducts(db, user).map((p) => ({
+  // Exchange items come from the same section as the original bill (new SRS section 2).
+  const section = ((db.prepare("SELECT section FROM sales WHERE id = ?").get(id) as { section?: "A" | "paint" } | undefined)?.section) ?? "A";
+  const products = listProducts(db, user, { section }).map((p) => ({
     id: p.id, name: p.name, code: p.code, barcode: p.barcode, brand: p.brand, size: p.size, unit: p.unit, price: p.sale_price, qty: p.quantity,
   }));
   return (

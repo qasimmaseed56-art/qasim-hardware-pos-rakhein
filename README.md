@@ -108,7 +108,7 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 ## 6. What is in this version
 
 **Phase 1**
-* **Fixed side menu** in the order from the spec; minimal dashboard (New Sale, Search, Add Product, today's sales, collect-today).
+* **Fixed side menu** in the order from the spec; minimal dashboard (big billing buttons, Search, Add Product, today's sales, collect-today).
 * **New Sale**: search by name/code/barcode (a barcode scanner that “types + Enter” works), photo/list cards, +/- quantity,
   walk-in or saved customer, add customer inline, manual discount, cash/card/bank/Easypaisa/JazzCash, split payment,
   change calculation, udhaar with 7/15/30-day due date, stock warning, unique bill numbers (`QH-000001`), 80 mm receipt print/reprint.
@@ -155,6 +155,19 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Reports**: customer returns, expenses, profit after returns and **net profit after expenses**.
 * **Day closing**: full day summary; cash expenses and cash refunds are taken out of the expected cash.
   After closing, nothing new can be saved for that day until the Owner reopens it with a reason (bills synced from offline devices still arrive).
+
+**New SRS — step 3: Paints section**
+* **Two sections**: *Sanitary / Hardware / Electric* and *Paints*. Two big coloured buttons on the dashboard and in the menu.
+  Each product belongs to one section; a bill has items from one section only. Paints bills have their own colour.
+  When upgrading, products in a category with "paint" in its name move to Paints once (you can move any product later on its edit page).
+* **Paint details** on the product: paint type, shade name, shade code, colour (for a colour box), finish, base, batch no., expiry.
+  Make each pack size (1 L, 4 L, gallon) its own product with the same brand + shade; they show together as one shade.
+* **Paints bill**: colour boxes, search by shade name/code/brand/size (an exact shade code adds the tin straight away),
+  and a **mixing / formula note** on each tinted line, filled from the saved formula. The note prints on the receipt and is kept in the customer's khata.
+* **Paints page**: all shades with stock per pack size, a page per shade, **tinting formulas** (Owner adds/changes; same shade + pack is updated, not duplicated),
+  **expiry list** (expired or within 60 days) and **paint low stock**. The dashboard shows a small alert when there is any.
+* **Reports** for the whole shop, Section A or Paints, plus **most sold shades and pack sizes**. **Day closing** shows cash per section.
+  Customer khata shows the Section A / Paints share of the udhaar. Exchange stays in the original bill's section.
 
 ### Specifications and plan
 

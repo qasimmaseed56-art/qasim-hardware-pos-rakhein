@@ -16,7 +16,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   const tr = makeT(user.language);
   const k = customerKhata(getDb(), user, Number((await params).id));
   if (!k || k.customer.is_walkin) notFound();
-  const { customer, openBills, statement, ageing } = k;
+  const { customer, openBills, statement, ageing, balanceA, balancePaint, paintMixes } = k;
   const reminder = tr("reminderText", { name: customer.name, amt: formatRs(customer.balance) });
 
   return (
@@ -32,6 +32,10 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         <div className="text-end">
           <div className="text-sm text-gray-500">{tr("balanceDue")}</div>
           <div className={`text-3xl font-bold ${customer.balance > 0 ? "text-amber-700" : "text-green-700"}`}><Rs v={customer.balance} /></div>
+          {/* New SRS section 2: one khata, with each section's share shown. */}
+          {balancePaint > 0 && (
+            <div className="text-xs text-gray-600">🔧 {tr("sectionA")}: <Rs v={balanceA} /> · 🎨 {tr("sectionPaint")}: <Rs v={balancePaint} /></div>
+          )}
         </div>
       </div>
 
@@ -57,6 +61,25 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
             }} />
           </div>
         </details>
+      )}
+
+      {paintMixes.length > 0 && (
+        <div className="card !p-0 overflow-x-auto">
+          <h2 className="font-bold p-4 pb-2">🎨 {tr("paintMixes")}</h2>
+          <table className="table">
+            <thead><tr><th>{tr("bill")}</th><th>{tr("date")}</th><th>{tr("product")}</th><th>{tr("mixNote")}</th></tr></thead>
+            <tbody>
+              {paintMixes.map((m, i) => (
+                <tr key={i}>
+                  <td><Link className="underline text-brand-700" href={`/bills/${m.sale_id}`}>{m.bill_no}</Link></td>
+                  <td>{m.local_date}</td>
+                  <td>{m.product_name} <span className="text-xs text-gray-500">× {m.quantity} {m.unit}</span></td>
+                  <td className="whitespace-pre-wrap font-mono text-sm">{m.mix_note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <div className="card !p-0 overflow-x-auto">

@@ -8,20 +8,39 @@ import { ErrorBox } from "@/components/ui";
 export type ProductFormValues = {
   id?: number; name: string; code: string; barcode: string; brand: string; size: string; category: string; unit: string;
   purchasePrice: string; salePrice: string; reorderLevel: string; photoUrl: string;
+  section?: "A" | "paint";
+  paintType?: string; shadeName?: string; shadeCode?: string; shadeColor?: string; finish?: string; base?: string; batchNo?: string; expiryDate?: string;
 };
 
-export default function ProductForm({ initial, categories, units }: { initial?: ProductFormValues; categories: string[]; units: string[] }) {
+export default function ProductForm({ initial, categories, units, paintTypes = [], finishes = [], defaultSection = "A" }: {
+  initial?: ProductFormValues; categories: string[]; units: string[];
+  paintTypes?: readonly string[]; finishes?: readonly string[]; defaultSection?: "A" | "paint";
+}) {
   const [state, action, pending] = useActionState(saveProductAction, null);
   const tr = useT();
   const v = initial;
   const [buy, setBuy] = useState(v?.purchasePrice ?? "");
   const [sell, setSell] = useState(v?.salePrice ?? "");
+  const [section, setSection] = useState<"A" | "paint">(v?.section ?? defaultSection);
+  const [color, setColor] = useState(v?.shadeColor || "");
   const n = (x: string) => Number(String(x).replace(/,/g, ""));
   // SRS FR-23: warn when the sale price is below the purchase price.
   const belowCost = buy !== "" && sell !== "" && Number.isFinite(n(buy)) && Number.isFinite(n(sell)) && n(sell) < n(buy);
   return (
     <form action={action} className="card grid gap-4 sm:grid-cols-2">
       {v?.id && <input type="hidden" name="id" value={v.id} />}
+      {/* New SRS section 2: every product belongs to one billing section. */}
+      <div className="sm:col-span-2">
+        <label className="label">{tr("section")}</label>
+        <div className="flex flex-wrap gap-2">
+          {(["A", "paint"] as const).map((s) => (
+            <label key={s} className={`btn cursor-pointer ${section === s ? (s === "paint" ? "bg-fuchsia-700 text-white" : "bg-brand-600 text-white") : "bg-white border"}`}>
+              <input type="radio" name="section" value={s} checked={section === s} onChange={() => setSection(s)} className="sr-only" />
+              {s === "paint" ? `🎨 ${tr("sectionPaint")}` : `🔧 ${tr("sectionA")}`}
+            </label>
+          ))}
+        </div>
+      </div>
       <div className="sm:col-span-2"><label className="label">{tr("pfName")}</label><input name="name" className="input" required defaultValue={v?.name} placeholder="PVC Pipe 1/2 inch (10 ft)" /></div>
       <div><label className="label">{tr("pfCode")}</label><input name="code" className="input" required defaultValue={v?.code} dir="ltr" /></div>
       <div><label className="label">{tr("pfBarcode")}</label><input name="barcode" className="input" defaultValue={v?.barcode} dir="ltr" /></div>
@@ -42,6 +61,38 @@ export default function ProductForm({ initial, categories, units }: { initial?: 
       </div>
       {!v?.id && <div><label className="label">{tr("openingStock")}</label><input name="openingQty" className="input" inputMode="decimal" defaultValue="0" /></div>}
       <div><label className="label">{tr("reorderLevel")}</label><input name="reorderLevel" className="input" inputMode="decimal" defaultValue={v?.reorderLevel ?? "0"} /></div>
+      {section === "paint" && (
+        <fieldset className="sm:col-span-2 grid gap-4 sm:grid-cols-2 rounded-lg border border-fuchsia-200 bg-fuchsia-50/50 p-3">
+          <legend className="px-1 font-semibold text-fuchsia-800">🎨 {tr("paintDetails")}</legend>
+          <div>
+            <label className="label">{tr("paintType")}</label>
+            <select name="paintType" className="input" defaultValue={v?.paintType ?? ""}>
+              <option value="">—</option>
+              {paintTypes.map((t) => <option key={t} value={t}>{tr(`pt_${t.replace(/[^a-z]/g, "_")}` as "pt_enamel")}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label">{tr("finish")}</label>
+            <select name="finish" className="input" defaultValue={v?.finish ?? ""}>
+              <option value="">—</option>
+              {finishes.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </div>
+          <div><label className="label">{tr("shadeName")}</label><input name="shadeName" className="input" defaultValue={v?.shadeName} placeholder="Ivory" /></div>
+          <div><label className="label">{tr("shadeCode")}</label><input name="shadeCode" className="input" defaultValue={v?.shadeCode} placeholder="1001" dir="ltr" /></div>
+          <div>
+            <label className="label">{tr("shadeColor")}</label>
+            <div className="flex gap-2 items-center">
+              <input type="color" className="h-10 w-14 rounded border" value={color || "#ffffff"} onChange={(e) => setColor(e.target.value)} aria-label={tr("shadeColor")} />
+              <input name="shadeColor" className="input" value={color} onChange={(e) => setColor(e.target.value)} placeholder="#f4ecd8" dir="ltr" />
+            </div>
+          </div>
+          <div><label className="label">{tr("base")}</label><input name="base" className="input" defaultValue={v?.base} placeholder="White base" /></div>
+          <div><label className="label">{tr("batchNo")}</label><input name="batchNo" className="input" defaultValue={v?.batchNo} dir="ltr" /></div>
+          <div><label className="label">{tr("expiry")}</label><input type="date" name="expiryDate" className="input" defaultValue={v?.expiryDate} /></div>
+          <p className="sm:col-span-2 text-xs text-gray-600">{tr("paintDetailsHint")}</p>
+        </fieldset>
+      )}
       <div className="sm:col-span-2"><label className="label">{tr("photoLink")}</label><input name="photoUrl" className="input" defaultValue={v?.photoUrl} placeholder="https://..." dir="ltr" /></div>
       <div className="sm:col-span-2"><ErrorBox error={state && !state.ok ? state.error : null} /></div>
       <div className="sm:col-span-2"><button className="btn-primary" disabled={pending}>{pending ? tr("saving") : tr("save")}</button></div>

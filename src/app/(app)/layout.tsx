@@ -15,7 +15,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Fixed side menu (spec 3.2). Owner-only items are hidden from Cashier and also blocked on the server.
   const items: NavItem[] = [
     { href: "/", label: tr("dashboard"), icon: "🏠" },
-    { href: "/sale", label: tr("newSale"), icon: "🧾" },
+    { href: "/sale", label: tr("sectionAShort"), icon: "🧾" },
+    { href: "/sale?section=paint", label: tr("sectionPaintSale"), icon: "🖌️" },
+    { href: "/paints", label: tr("paintsHome"), icon: "🎨" },
     { href: "/products", label: tr("products"), icon: "📦" },
     { href: "/customers", label: tr("customers"), icon: "👥" },
     ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚" }] : []),

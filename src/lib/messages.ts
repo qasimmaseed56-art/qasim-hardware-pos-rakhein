@@ -14,6 +14,12 @@ const EXACT: Record<string, Tr> = {
   "Cancel shuda bill par wapsi nahi ho sakti.": ["A cancelled bill cannot have a return.", "منسوخ بل پر واپسی نہیں ہو سکتی۔"],
   "Is bill par wapsi ho chuki hai, is liye ye cancel nahi ho sakta.": ["This bill has a return, so it cannot be cancelled.", "اس بل پر واپسی ہو چکی ہے، اس لیے یہ منسوخ نہیں ہو سکتا۔"],
   "Ye exchange pehle hi save ho chuka hai.": ["This exchange is already saved.", "یہ تبادلہ پہلے ہی محفوظ ہو چکا ہے۔"],
+  "Section sahi nahi hai.": ["Section is not valid.", "سیکشن درست نہیں۔"],
+  "Rang ka code sahi nahi hai.": ["Colour code is not valid (use #RRGGBB).", "رنگ کا کوڈ درست نہیں (#RRGGBB لکھیں)۔"],
+  "Expiry date sahi nahi hai.": ["Expiry date is not valid.", "ایکسپائری تاریخ درست نہیں۔"],
+  "Shade ka code ya naam likhein.": ["Write the shade code or name.", "شیڈ کا کوڈ یا نام لکھیں۔"],
+  "Formula likhna zaroori hai.": ["The formula is required.", "فارمولا لکھنا ضروری ہے۔"],
+  "Formula nahi mila.": ["Formula not found.", "فارمولا نہیں ملا۔"],
   "Kharche ki qisam sahi nahi hai.": ["Expense type is not valid.", "خرچے کی قسم درست نہیں۔"],
   "\"Doosra\" kharche ke saath note likhein.": ["Write a note for an \"Other\" expense.", "\"دوسرا\" خرچے کے ساتھ نوٹ لکھیں۔"],
   "Cancel karne ki wajah likhna zaroori hai.": ["A reason is required to cancel.", "منسوخ کرنے کی وجہ لکھنا ضروری ہے۔"],
@@ -90,6 +96,8 @@ const EXACT: Record<string, Tr> = {
 // Messages with values inside. $1, $2 are filled from the match.
 const PATTERNS: [RegExp, Tr][] = [
   [/^(.+): stock mein sirf (.+) hai\.$/, ["$1: only $2 in stock.", "$1: اسٹاک میں صرف $2 ہے۔"]],
+  [/^"(.+)" Paints ka item nahi hai\. Ye Sanitary \/ Hardware \/ Electric bill mein banayein\.$/, ['"$1" is not a Paints item. Bill it in Sanitary / Hardware / Electric.', '"$1" پینٹس کا آئٹم نہیں۔ اسے سینیٹری / ہارڈویئر / الیکٹرک بل میں بنائیں۔']],
+  [/^"(.+)" Paints ka item hai\. Ye Paints bill mein banayein\.$/, ['"$1" is a Paints item. Bill it in Paints.', '"$1" پینٹس کا آئٹم ہے۔ اسے پینٹس بل میں بنائیں۔']],
   [/^(.+) sahi nahi hai\.$/, ["$1 is not valid.", "$1 درست نہیں۔"]],
   [/^Code "(.+)" kisi aur product ka hai\.$/, ['Code "$1" belongs to another product.', 'کوڈ "$1" کسی اور پروڈکٹ کا ہے۔']],
   [/^Code "(.+)" pehle se maujood hai\.$/, ['Code "$1" already exists.', 'کوڈ "$1" پہلے سے موجود ہے۔']],
@@ -99,6 +107,9 @@ const PATTERNS: [RegExp, Tr][] = [
   [/^Aap ko is kaam ki ijazat nahi hai \((.+)\)\.$/, ["You do not have permission for this ($1).", "آپ کو اس کام کی اجازت نہیں ($1)۔"]],
   [/^Stock kam hai: (.+)$/, ["Not enough stock: $1", "اسٹاک کم ہے: $1"]],
   [/^Yeh columns nahi mile: (.+)$/, ["These columns are missing: $1", "یہ کالم نہیں ملے: $1"]],
+  [/^Section "(.*)" sahi nahi hai$/, ['Section "$1" is not valid (use A or paint)', 'سیکشن "$1" درست نہیں (A یا paint لکھیں)']],
+  [/^Rang ka code sahi nahi hai$/, ["Colour code is not valid (use #RRGGBB)", "رنگ کا کوڈ درست نہیں (#RRGGBB لکھیں)"]],
+  [/^Expiry date sahi nahi hai$/, ["Expiry date is not valid (use YYYY-MM-DD)", "ایکسپائری تاریخ درست نہیں (YYYY-MM-DD لکھیں)"]],
   [/^(.+) khali hai$/, ["$1 is empty", "$1 خالی ہے"]],
   [/^(.+) number nahi hai$/, ["$1 is not a number", "$1 نمبر نہیں ہے"]],
 ];

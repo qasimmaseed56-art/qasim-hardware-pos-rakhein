@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { logoutAction, setLanguageAction } from "@/app/actions";
 import { LANGS } from "@/lib/i18n";
@@ -13,7 +13,20 @@ export default function Sidebar({ items, extra, userName, role, lang }: { items:
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const tr = useT();
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const search = useSearchParams();
+  const all = [...items, ...extra];
+  // A link with a query (e.g. /sale?section=paint) is active only when the query matches;
+  // the plain link with the same path (/sale) is then not active.
+  const queryMatches = (href: string) => {
+    const [path, q] = href.split("?");
+    if (!q || !pathname.startsWith(path)) return false;
+    return [...new URLSearchParams(q)].every(([k, v]) => search.get(k) === v);
+  };
+  const isActive = (href: string) => {
+    if (href.includes("?")) return queryMatches(href);
+    if (href === "/") return pathname === "/";
+    return pathname.startsWith(href) && !all.some((o) => o.href.startsWith(href + "?") && queryMatches(o.href));
+  };
 
   const link = (it: NavItem) => (
     <Link

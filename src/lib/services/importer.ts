@@ -6,13 +6,16 @@ import { nowIso } from "../time";
 import type { Actor } from "./actor";
 
 // Product import from CSV (save the Excel template as "CSV UTF-8" before uploading).
-export const IMPORT_COLUMNS = ["code", "name", "category", "unit", "purchase_price", "sale_price", "quantity", "reorder_level", "barcode", "brand", "size"] as const;
+export const IMPORT_COLUMNS = ["code", "name", "category", "unit", "purchase_price", "sale_price", "quantity", "reorder_level", "barcode", "brand", "size",
+  // Paints section (new SRS section 5). If "section" is missing, a category with "paint" in its name goes to Paints.
+  "section", "shade_name", "shade_code", "shade_color", "finish", "expiry_date"] as const;
 // Columns that may be missing from an older file.
-const OPTIONAL_COLUMNS = new Set<string>(["barcode", "brand", "size"]);
+const OPTIONAL_COLUMNS = new Set<string>(["barcode", "brand", "size", "section", "shade_name", "shade_code", "shade_color", "finish", "expiry_date"]);
 export const IMPORT_TEMPLATE =
   IMPORT_COLUMNS.join(",") + "\n" +
-  "PVC-125,PVC Pipe 1.25 inch (10 ft),Pipes & Fittings,piece,780,950,40,10,,Beta,1.25 inch\n" +
-  "TAP-WAL,Wall Tap Chrome,Taps & Mixers,piece,700,950,20,5,8961234567890,Master,\n";
+  "PVC-125,PVC Pipe 1.25 inch (10 ft),Pipes & Fittings,piece,780,950,40,10,,Beta,1.25 inch,A,,,,,\n" +
+  "TAP-WAL,Wall Tap Chrome,Taps & Mixers,piece,700,950,20,5,8961234567890,Master,,A,,,,,\n" +
+  "WS-1001-4,Weather Shield Ivory 4L,Paints,piece,3300,4100,6,2,,Demo Paints,4 litre,paint,Ivory,1001,#f3ead2,matt,2027-06-30\n";
 
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -44,6 +47,7 @@ export type ImportRow = {
   line: number; code: string; name: string; category: string; unit: string;
   purchasePrice: number; salePrice: number; quantity: number; reorderLevel: number; barcode: string | null;
   brand: string | null; size: string | null;
+  section: "A" | "paint"; shadeName: string | null; shadeCode: string | null; shadeColor: string | null; finish: string | null; expiryDate: string | null;
   errors: string[];
 };
 
@@ -75,8 +79,19 @@ export function validateImport(db: DB, actor: Actor, csv: string): { rows: Impor
       line: i + 2, code, name: get("name"), category: get("category"), unit: get("unit").toLowerCase(),
       purchasePrice: num("purchase_price", "Purchase price", true), salePrice: num("sale_price", "Sale price", true),
       quantity: num("quantity", "Quantity", false), reorderLevel: get("reorder_level") === "" ? 0 : num("reorder_level", "Reorder level", false),
-      barcode: get("barcode") || null, brand: get("brand") || null, size: get("size") || null, errors,
+      barcode: get("barcode") || null, brand: get("brand") || null, size: get("size") || null,
+      section: "A", shadeName: null, shadeCode: null, shadeColor: null, finish: null, expiryDate: null, errors,
     };
+    const sec = get("section").toLowerCase();
+    if (sec === "paint" || sec === "paints") r.section = "paint";
+    else if (sec && !["a", "hardware", "sanitary", "electric"].includes(sec)) errors.push(`Section "${get("section")}" sahi nahi hai`);
+    else if (!sec && r.category.toLowerCase().includes("paint")) r.section = "paint";
+    if (r.section === "paint") {
+      r.shadeName = get("shade_name") || null; r.shadeCode = get("shade_code") || null; r.finish = get("finish") || null;
+      r.shadeColor = get("shade_color").toLowerCase() || null; r.expiryDate = get("expiry_date") || null;
+      if (r.shadeColor && !/^#[0-9a-f]{6}$/.test(r.shadeColor)) errors.push("Rang ka code sahi nahi hai");
+      if (r.expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(r.expiryDate)) errors.push("Expiry date sahi nahi hai");
+    }
     if (!code) errors.push("Code khali hai");
     if (!r.name) errors.push("Naam khali hai");
     if (!r.category) errors.push("Category khali hai");
@@ -100,9 +115,11 @@ export function importProducts(db: DB, actor: Actor, csv: string) {
     for (const r of ok) {
       db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(r.category);
       const id = db.prepare(
-        `INSERT INTO products(name, code, barcode, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      ).run(r.name, r.code, r.barcode, r.brand, r.size, r.category, r.unit, r.purchasePrice, r.salePrice, r.quantity, r.reorderLevel, now, now).lastInsertRowid;
+        `INSERT INTO products(name, code, barcode, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level,
+                              section, shade_name, shade_code, shade_color, finish, expiry_date, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(r.name, r.code, r.barcode, r.brand, r.size, r.category, r.unit, r.purchasePrice, r.salePrice, r.quantity, r.reorderLevel,
+        r.section, r.shadeName, r.shadeCode, r.shadeColor, r.finish, r.expiryDate, now, now).lastInsertRowid;
       if (r.quantity > 0) {
         db.prepare(
           `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)

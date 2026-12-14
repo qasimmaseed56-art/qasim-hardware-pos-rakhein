@@ -38,6 +38,27 @@ export default async function DayClosePage() {
           <Line label={tr("dsExpensesCash")} v={-d.expensesCash} sub={d.expenses !== d.expensesCash ? `${tr("expensesTotal")}: Rs ${(d.expenses / 100).toLocaleString("en-PK")}` : undefined} />
         </div>
       </div>
+      {/* New SRS section 2: cash of each section separately, then the shop's shared cash out. */}
+      <div className="card">
+        <h2 className="font-bold mb-2">{tr("cashBySection")}</h2>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <div className="rounded-lg bg-brand-50 p-3">
+            <div className="font-semibold">🔧 {tr("sectionA")}</div>
+            <Line label={tr("dsTotalSale")} v={d.bySection.A.sale} />
+            <Line label={tr("cashLabel")} v={d.bySection.A.cash} />
+          </div>
+          <div className="rounded-lg bg-fuchsia-50 p-3">
+            <div className="font-semibold">🎨 {tr("sectionPaint")}</div>
+            <Line label={tr("dsTotalSale")} v={d.bySection.paint.sale} />
+            <Line label={tr("cashLabel")} v={d.bySection.paint.cash} />
+          </div>
+          <div className="rounded-lg bg-gray-50 p-3">
+            <div className="font-semibold">🏪 {tr("sharedCash")}</div>
+            <Line label={tr("sharedCashOut")} v={d.bySection.sharedCash} />
+            <Line label={tr("totalCash")} v={d.bySection.totalCash} />
+          </div>
+        </div>
+      </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="card">
           <div className="text-gray-500">{tr("dcExpected", { date: today })}</div>

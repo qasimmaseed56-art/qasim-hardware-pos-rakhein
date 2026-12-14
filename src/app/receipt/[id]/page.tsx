@@ -25,6 +25,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
         <div className="text-center">
           <div className="text-[15px] font-bold">QASIM HARDWARE</div>
           <div>& SANITARY STORE</div>
+          <div className="font-bold mt-1">{sale.section === "paint" ? "PAINTS" : "SANITARY / HARDWARE / ELECTRIC"}</div>
         </div>
         <div className="border-t border-dashed border-black my-2" />
         <div>Bill: {sale.bill_no}</div>
@@ -36,6 +37,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
           <div key={i.id} className="mb-1">
             <div>{i.product_name}</div>
             <div className="flex justify-between"><span>{i.quantity} {i.unit} x {formatRs(i.sale_price)}</span><span>{formatRs(i.line_total)}</span></div>
+            {i.mix_note && <div className="text-[11px] whitespace-pre-wrap">Mix: {i.mix_note}</div>}
           </div>
         ))}
         <div className="border-t border-dashed border-black my-2" />
