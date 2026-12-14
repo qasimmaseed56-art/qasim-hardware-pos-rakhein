@@ -25,6 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊" },
     ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰" }] : []),
     { href: "/ai", label: tr("ai"), icon: "🤖", soon: true },
+    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "💾" }] : []),
     ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "⚙️" }] : []),
   ];
   const extra: NavItem[] = [

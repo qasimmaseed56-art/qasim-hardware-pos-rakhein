@@ -248,6 +248,33 @@ CREATE TABLE IF NOT EXISTS paint_formulas (
   UNIQUE (brand, shade_code, shade_name, pack_size)
 );
 
+-- ---------- New SRS section 6: backup (database file + Excel), Google Drive ----------
+-- Small key/value settings (backup time, Google Drive connection). Owner-only screens change them.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS backups (
+  id             INTEGER PRIMARY KEY,
+  created_at     TEXT NOT NULL,
+  local_date     TEXT NOT NULL,
+  kind           TEXT NOT NULL CHECK (kind IN ('manual','auto','before_restore')),
+  db_file        TEXT NOT NULL,          -- file name inside the backup folder
+  xlsx_file      TEXT NOT NULL,
+  db_size        INTEGER NOT NULL DEFAULT 0,
+  xlsx_size      INTEGER NOT NULL DEFAULT 0,
+  drive_status   TEXT NOT NULL DEFAULT 'off' CHECK (drive_status IN ('off','pending','uploaded','failed')),
+  drive_db_id    TEXT,
+  drive_xlsx_id  TEXT,
+  drive_error    TEXT,
+  drive_attempts INTEGER NOT NULL DEFAULT 0,
+  uploaded_at    TEXT,
+  local_deleted  INTEGER NOT NULL DEFAULT 0,
+  user_id        INTEGER REFERENCES users(id)
+);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

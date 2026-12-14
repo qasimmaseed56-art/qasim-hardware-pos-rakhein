@@ -17,6 +17,9 @@ import { closeDay, reopenDay } from "@/lib/services/reports";
 import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
 import { addExpense, cancelExpense } from "@/lib/services/expenses";
 import { deleteFormula, saveFormula } from "@/lib/services/paints";
+import {
+  createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
+} from "@/lib/services/backup";
 import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -275,6 +278,58 @@ export async function deleteFormulaAction(id: number) {
   const user = await requireUser();
   const r = await run(() => deleteFormula(getDb(), user, id));
   if (r.ok) { revalidatePath("/paints"); revalidatePath("/sale"); }
+  return r;
+}
+
+// ---------- backup, Google Drive, restore (new SRS 6.2) ----------
+export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null }>> {
+  const user = await requireUser();
+  const r = await run(async () => {
+    const db = getDb();
+    const b = createBackup(db, user, "manual");
+    // Sent to Drive straight away when there is internet; otherwise the timer tries again later.
+    const drive = b.drive_status === "pending" ? await uploadPending(db) : null;
+    return { file: b.db_file, drive };
+  });
+  revalidatePath("/backup");
+  return r;
+}
+
+export async function sendBackupsNowAction(): Promise<ActionResult<UploadResult>> {
+  const user = await requireUser("backup.manage");
+  const r = await run(() => uploadPending(getDb()));
+  revalidatePath("/backup");
+  void user;
+  return r;
+}
+
+export async function saveBackupSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { saveBackupSettings(getDb(), user, { auto: form.get("auto") === "1", time: str(form, "time") }); return null; });
+  if (r.ok) revalidatePath("/backup");
+  return r;
+}
+
+export async function disconnectDriveAction() {
+  const user = await requireUser();
+  const r = await run(() => disconnectDrive(getDb(), user));
+  revalidatePath("/backup");
+  return r;
+}
+
+export async function listDriveBackupsAction() {
+  const user = await requireUser();
+  return run(() => listDriveBackups(getDb(), user));
+}
+
+/** After a restore everyone logs in again (the restored data has its own users and passwords). */
+export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; password: string }) {
+  const user = await requireUser();
+  const r = await run(() => restoreBackup(getDb(), user, input));
+  if (r.ok) {
+    (await cookies()).delete("qh_session");
+    revalidatePath("/", "layout");
+  }
   return r;
 }
 

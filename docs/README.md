@@ -20,7 +20,14 @@ The software is built from **both** of these documents together (owner's decisio
 1. ✅ Profit panel, hold bill, screen lock, login record, brand/size, units, customer type/address, below-cost warning, udhaar on receipt
 2. ✅ Customer return and exchange, expenses, day summary and day lock
 3. ✅ Paints section (two sections, shades, colour boxes, mixing formulas, expiry, paint low stock, shade report, cash per section)
-4. Google Drive backup and restore
+4. ✅ Google Drive backup and restore (database file + Excel sheets, daily at the owner's time, sent later without internet, restore with password and safety copy)
 5. Contractor rates, quotation, dashboard cards and alerts, purchase transport cost
 6. More reports (best selling, slow stock, expense, shade, Excel download)
 7. AI assistant — see [AI-ACTIONS-SPEC.md](AI-ACTIONS-SPEC.md)
+
+## Optional, later (owner's decision, 14 Dec 2026)
+
+* **Online server** for syncing the shop data and viewing it from outside the shop. Optional future work, not part of the
+  current steps. Until then the shop PC is the only place the data lives, and the Google Drive backup (step 4) is the
+  copy the owner can open from anywhere.
+* The **AI assistant and MCP server** (step 7) also come later, exactly as listed in [AI-ACTIONS-SPEC.md](AI-ACTIONS-SPEC.md).

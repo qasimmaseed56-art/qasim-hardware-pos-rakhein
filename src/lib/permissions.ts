@@ -27,6 +27,7 @@ export const PERMISSIONS = [
   "expense.manage",        // daily expenses
   "purchase.manage",       // suppliers, purchase orders, receiving, supplier payments/returns
   "settings.manage",
+  "backup.manage",         // backup, full Excel download, Google Drive, restore (new SRS DT-08: Owner only)
   "user.manage",
 ] as const;
 

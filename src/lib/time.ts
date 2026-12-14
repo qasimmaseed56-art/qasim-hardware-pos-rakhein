@@ -27,3 +27,8 @@ export function formatDateTime(iso: string): string {
     timeZone: SHOP_TZ, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date(iso));
 }
+
+/** HH:MM (24 hours) for the given instant in the shop's time zone. */
+export function localTime(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: SHOP_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}

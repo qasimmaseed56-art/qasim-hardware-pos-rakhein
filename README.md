@@ -84,13 +84,40 @@ For a completely fresh start (deletes everything!): stop the app, delete the `da
 
 ## 4. Backup and restore
 
-```bash
-npm run backup        # creates backups/shop-YYYY-MM-DD_HHMM.db (safe while the app is running)
-```
+Open **💾 Backup** in the menu (Owner only). Every backup is two files with the date in the name, kept in `backups/`:
+the **database file** (`shop-….db`, everything, used to restore) and an **Excel file** (`qasim-hardware-….xlsx`, to look at)
+with the sheets from the new SRS: Stock – Section A, Stock – Paints, Sales, Purchases, Customers & Udhaar, Suppliers & Payables,
+Expenses, Day Closing (money in rupees).
 
-Copy the `backups/` folder to a USB / Google Drive regularly.
-**Restore:** stop the app, copy a backup file to `data/shop.db` (and delete `data/shop.db-wal` / `data/shop.db-shm` if present), start the app.
-Test a restore once so you know it works.
+* **Backup now** and **Download Excel** buttons.
+* **Daily automatic backup** at the time you choose (default 21:30). If the PC was off at that time, it is made as soon as the app runs that day.
+* **Google Drive**: once connected, every backup goes to the folder *Qasim Hardware POS Backup* in your own Drive (shared with nobody;
+  the app can only see files it made). No internet? Billing goes on; waiting backups are sent by themselves when the internet is back.
+  Once a backup is on Drive, only the newest 30 are kept on the PC; Drive keeps all of them.
+* **Restore**: press *Restore* next to a backup (on this PC or in the Google Drive list) and type your password.
+  A copy of the current data is saved first ("Before restore"), so a restore can be undone. Everyone logs in again afterwards.
+* Without the app running (e.g. it does not start): stop it, then `npm run restore -- backups/shop-….db`.
+  `npm run backup` still makes a database copy from the command line.
+
+### Setting up Google Drive (one time, about 10 minutes, on the shop PC)
+
+1. Open <https://console.cloud.google.com/> with the shop owner's Google account and create a project (e.g. "Qasim Hardware POS").
+2. *APIs & Services → Library* → search **Google Drive API** → **Enable**.
+3. *Google Auth platform* (OAuth consent screen): app name "Qasim Hardware POS", user type **External**, your email. Under *Data access* add the scope
+   `.../auth/drive.file`. Under *Audience* press **Publish app** (status *In production*). This scope needs no Google review;
+   while the app is still "Testing", Google stops the access after 7 days.
+4. *Clients → Create client* → type **Desktop app** → Create. Copy the **Client ID** and **Client secret**.
+5. Put them in `.env.local` next to the app and restart it:
+   ```
+   GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=....
+   ```
+6. On the shop PC open **http://localhost:3000/backup** → **Connect Google Drive** → choose the account → Allow
+   (Google may say the app is not verified: *Advanced → Go to Qasim Hardware POS*). The page shows "Connected".
+
+**New or repaired computer:** install the app, use the same two lines in `.env.local`, log in with the first password,
+connect the same Google account on the Backup page, press *Show list* under "Backups on Google Drive" and restore the newest one.
+Then log in with your usual password.
 
 ## 5. Tests
 
@@ -168,6 +195,11 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
   **expiry list** (expired or within 60 days) and **paint low stock**. The dashboard shows a small alert when there is any.
 * **Reports** for the whole shop, Section A or Paints, plus **most sold shades and pack sizes**. **Day closing** shows cash per section.
   Customer khata shows the Section A / Paints share of the udhaar. Exchange stays in the original bill's section.
+
+**New SRS — step 4: Backup on Google Drive**
+* Database file + Excel sheets (SRS 6.1) on the PC and on the owner's Google Drive; daily automatic backup at the owner's time;
+  sent later when there is no internet; every backup kept with its date; restore from the PC or from Drive with the Owner's password
+  and a safety copy first; full Excel download. Owner only. See section 4.
 
 ### Specifications and plan
 

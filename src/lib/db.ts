@@ -90,13 +90,32 @@ export function migrate(db: DB) {
 
 const globalForDb = globalThis as unknown as { __shopDb?: DB };
 
+/** Where the shop database file lives (DATABASE_FILE, default ./data/shop.db). */
+export function dbFilePath(): string {
+  return process.env.DATABASE_FILE ?? path.join(/* turbopackIgnore: true */ process.cwd(), "data", "shop.db");
+}
+
 /** The app's shared database connection. Location can be changed with DATABASE_FILE. */
 export function getDb(): DB {
-  if (!globalForDb.__shopDb) {
-    const file = process.env.DATABASE_FILE ?? path.join(process.cwd(), "data", "shop.db");
-    globalForDb.__shopDb = openDb(file);
-  }
+  if (!globalForDb.__shopDb) globalForDb.__shopDb = openDb(dbFilePath());
   return globalForDb.__shopDb;
+}
+
+/**
+ * Restore (new SRS DT-04): closes the open connection, puts `source` in place of the shop database
+ * and opens it again (new tables/columns are added on open). The caller checks the file and makes a safety copy first.
+ */
+export function replaceDatabaseFile(source: string): DB {
+  const file = dbFilePath();
+  if (path.resolve(source) === path.resolve(file)) throw new Error("Restore file is the live database");
+  const tmp = `${file}.restoring`;
+  fs.copyFileSync(source, tmp);
+  const old = globalForDb.__shopDb;
+  globalForDb.__shopDb = undefined;
+  if (old) { try { old.close(); } catch { /* already closed */ } }
+  for (const ext of ["-wal", "-shm", "-journal"]) fs.rmSync(file + ext, { force: true });
+  fs.renameSync(tmp, file);
+  return getDb();
 }
 
 /** Next sequential number for a named counter (used for bill numbers). Call inside a transaction. */
