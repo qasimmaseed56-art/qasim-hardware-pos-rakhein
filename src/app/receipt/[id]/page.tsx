@@ -42,6 +42,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
         {sale.change_given > 0 && <div className="flex justify-between"><span>Change</span><span>{formatRs(sale.change_given)}</span></div>}
         {sale.credit_amount > 0 && <div className="flex justify-between font-bold"><span>Udhaar (due {sale.due_date})</span><span>{formatRs(sale.credit_amount)}</span></div>}
         <div className="border-t border-dashed border-black my-2" />
+        {sale.discount > 0 && <div className="text-center font-bold">Aap ko {formatRs(sale.discount)} discount mila!</div>}
         <div className="text-center">Shukriya! Dobara tashreef layein.</div>
       </div>
     </div>

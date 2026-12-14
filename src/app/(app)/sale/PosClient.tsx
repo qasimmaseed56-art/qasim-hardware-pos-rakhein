@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { completeSaleAction, createCustomerAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
-import { formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -13,6 +13,7 @@ import type { PaymentMethod } from "@/lib/services/sales";
 export type PosProduct = {
   id: number; name: string; code: string; barcode: string | null; unit: string; price: number; qty: number;
   category: string; photo: string | null;
+  cost?: number;   // purchase price, only sent when the profit panel may be shown
 };
 type Customer = { id: number; name: string; phone: string | null; balance: number };
 type Line = { productId: number; qty: number };
@@ -23,8 +24,8 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer,
-}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean }) {
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false,
+}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean; showProfit?: boolean }) {
   const tr = useT();
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
@@ -307,6 +308,14 @@ export default function PosClient({
           )}
         </div>
 
+        {/* Profit panel: helps decide the discount. Never printed on the receipt. */}
+        {showProfit && lines.length > 0 && (
+          <ProfitPanel
+            lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: p.price, cost: p.cost ?? 0, qty: l.qty }; })}
+            discount={discountPaisa}
+          />
+        )}
+
         {/* Discount */}
         <div>
           <label className="label" htmlFor="discount">{tr("discountLabel")}</label>
@@ -372,6 +381,38 @@ export default function PosClient({
         </button>
         {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>}
       </section>
+    </div>
+  );
+}
+
+function ProfitPanel({ lines, discount }: { lines: { price: number; cost: number; qty: number }[]; discount: number }) {
+  const tr = useT();
+  // The panel can be hidden (e.g. when a customer is looking at the screen); the choice is remembered on this device.
+  const [hidden, setHidden] = useState(() => typeof window !== "undefined" && localStorage.getItem("qh_hide_profit") === "1");
+  const toggle = (h: boolean) => { setHidden(h); try { localStorage.setItem("qh_hide_profit", h ? "1" : "0"); } catch { /* ignore */ } };
+  if (hidden) {
+    return <button className="w-full text-sm text-brand-700 underline text-start" onClick={() => toggle(false)}>👁 {tr("showProfit")}</button>;
+  }
+  const b = billProfit(lines, discount);
+  const loss = b.profitAfterDiscount < 0;
+  return (
+    <div className={`rounded-lg border p-3 space-y-1 ${loss ? "bg-red-50 border-red-300" : "bg-green-50 border-green-200"}`}>
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold">💰 {tr("profitPanel")}</h3>
+        <button className="text-sm text-gray-600 underline" onClick={() => toggle(true)}>{tr("hideProfit")}</button>
+      </div>
+      <Row label={tr("costTotal")} value={formatRs(b.costTotal)} />
+      <Row label={tr("saleTotal")} value={formatRs(b.saleTotal)} />
+      <Row label={tr("profitBeforeDiscount")} value={formatRs(b.profitBeforeDiscount)} />
+      {discount > 0 && <Row label={tr("discount")} value={"− " + formatRs(discount)} />}
+      <div className={`flex justify-between text-xl font-bold border-t pt-1 ${loss ? "text-red-700" : "text-green-700"}`}>
+        <span>{tr("profitAfterDiscount")}</span>
+        <span className="tabular-nums" dir="ltr">{formatRs(b.profitAfterDiscount)}{b.marginPct !== null ? ` (${b.marginPct}%)` : ""}</span>
+      </div>
+      {loss
+        ? <div className="text-sm font-semibold text-red-700">⚠ {tr("lossWarning")}</div>
+        : <div className="text-sm text-gray-700">{tr("maxDiscountNoLoss", { amt: formatRs(b.maxDiscountNoLoss) })}</div>}
+      <div className="text-xs text-gray-500">{tr("profitPanelHint")}</div>
     </div>
   );
 }

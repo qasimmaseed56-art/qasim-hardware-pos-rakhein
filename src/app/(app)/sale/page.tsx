@@ -8,10 +8,15 @@ import PosClient, { type PosProduct } from "./PosClient";
 export default async function SalePage() {
   const user = await requireUser("sale.create");
   const db = getDb();
-  // Only fields the cashier may see are sent to the browser (no purchase price).
+  // Purchase price is sent to the browser only for the bill's profit panel, and only when the role may see it.
+  const showProfit = can(user.role, "sale.view_bill_profit");
+  const costs = showProfit
+    ? new Map((db.prepare("SELECT id, purchase_price FROM products").all() as { id: number; purchase_price: number }[]).map((r) => [r.id, r.purchase_price]))
+    : null;
   const products: PosProduct[] = listProducts(db, user).map((p) => ({
     id: p.id, name: p.name, code: p.code, barcode: p.barcode, unit: p.unit, price: p.sale_price,
     qty: p.quantity, category: p.category, photo: p.photo_url,
+    ...(costs ? { cost: costs.get(p.id) ?? 0 } : {}),
   }));
   const customers = listCustomers(db, user).map((c) => ({ id: c.id, name: c.name, phone: c.phone, balance: c.balance }));
   return (
@@ -20,6 +25,7 @@ export default async function SalePage() {
       customers={customers}
       canOverrideStock={can(user.role, "sale.allow_negative_stock")}
       canAddCustomer={can(user.role, "customer.create")}
+      showProfit={showProfit}
     />
   );
 }

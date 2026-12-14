@@ -63,7 +63,8 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 | | Owner | Cashier |
 |---|---|---|
 | Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
-| See purchase price / profit / Total Mall | ✅ | ❌ |
+| Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ✅ (owner's choice; remove `sale.view_bill_profit` from Cashier to hide it) |
+| See purchase price / profit / Total Mall elsewhere (products, reports) | ✅ | ❌ |
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
 | Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |
 | Cancel a saved bill (with reason) | ✅ | ❌ |
