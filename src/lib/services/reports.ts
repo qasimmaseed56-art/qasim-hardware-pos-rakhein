@@ -107,11 +107,18 @@ export function expectedCash(db: DB, date: string): number {
     `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) AS c
      FROM payments WHERE method='cash' AND local_date = ?`,
   ).get(date) as { c: number }).c;
-  const toSuppliers = (db.prepare(
-    "SELECT COALESCE(SUM(amount),0) AS c FROM supplier_payments WHERE method='cash' AND local_date = ?",
-  ).get(date) as { c: number }).c;
+  const toSuppliers = purchaseCashOut(db, date);
   const expenses = expenseTotals(db, date, date, "cash").total;
   return fromCustomers - toSuppliers - expenses;
+}
+
+/** Cash out for purchases on a day: cash paid to suppliers + transport the shop paid in cash (FR-12). */
+export function purchaseCashOut(db: DB, date: string): number {
+  const sup = (db.prepare("SELECT COALESCE(SUM(amount),0) AS c FROM supplier_payments WHERE method='cash' AND local_date = ?").get(date) as { c: number }).c;
+  const transport = (db.prepare(
+    "SELECT COALESCE(SUM(transport_cost),0) AS c FROM purchases WHERE status='received' AND transport_paid_by='shop' AND transport_method='cash' AND received_date = ?",
+  ).get(date) as { c: number }).c;
+  return sup + transport;
 }
 
 /** SRS WF-02: the day summary shown on the Day Closing page. */
@@ -124,7 +131,7 @@ export function daySummary(db: DB, date: string) {
   const cashRefunds = sum("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE method='cash' AND direction='out' AND local_date = ?");
   const oldUdhaarReceived = sum("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE kind='khata' AND local_date = ?");
   const returns = sum("SELECT COALESCE(SUM(total),0) AS a FROM customer_returns WHERE local_date = ?");
-  const supplierCash = sum("SELECT COALESCE(SUM(amount),0) AS a FROM supplier_payments WHERE method='cash' AND local_date = ?");
+  const supplierCash = purchaseCashOut(db, date);
   const exp = expenseTotals(db, date, date);
   const expCash = expenseTotals(db, date, date, "cash").total;
   return {
@@ -155,8 +162,7 @@ export function cashBySection(db: DB, date: string) {
   };
   const a = part("A");
   const paint = part("paint");
-  const shared = -(db.prepare("SELECT COALESCE(SUM(amount),0) AS a FROM supplier_payments WHERE method='cash' AND local_date = ?").get(date) as { a: number }).a
-    - expenseTotals(db, date, date, "cash").total;
+  const shared = -purchaseCashOut(db, date) - expenseTotals(db, date, date, "cash").total;
   return { A: a, paint, sharedCash: shared, totalCash: a.cash + paint.cash + shared };
 }
 

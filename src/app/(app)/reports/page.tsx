@@ -1,3 +1,4 @@
+import { formatRs } from "@/lib/money";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -82,6 +83,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <Stat label={tr("paidToSuppliers")} value={<Rs v={ps.paidToSuppliers} />} />
             <Stat label={tr("returnedToSuppliers")} value={<Rs v={ps.returnedToSuppliers} />} />
             <Stat label={tr("payablesNow")} value={<Rs v={totalPayables(db, user)} />} />
+            {ps.transportByShop + ps.transportBySupplier > 0 && (
+              <Stat label={`🚚 ${tr("transportCost")}`} value={<Rs v={ps.transportByShop + ps.transportBySupplier} />}
+                sub={`${tr("transportByShop")}: ${formatRs(ps.transportByShop)} · ${tr("transportBySupplier")}: ${formatRs(ps.transportBySupplier)}`} />
+            )}
           </div>
         </div>
       )}

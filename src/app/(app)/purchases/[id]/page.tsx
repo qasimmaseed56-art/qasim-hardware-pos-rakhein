@@ -38,13 +38,29 @@ export default async function PurchasePage({ params }: PageProps<"/purchases/[id
       ) : (
         <div className="card !p-0 overflow-x-auto">
           <table className="table">
-            <thead><tr><th>{tr("product")}</th><th className="text-end">{tr("qty")}</th><th className="text-end">{tr("unitCost")}</th><th className="text-end">{tr("total")}</th></tr></thead>
+            <thead>
+              <tr>
+                <th>{tr("product")}</th><th className="text-end">{tr("qty")}</th><th className="text-end">{tr("unitCost")}</th>
+                {p.transport_cost > 0 && <th className="text-end">{tr("landedCost")}</th>}
+                <th className="text-end">{tr("total")}</th>
+              </tr>
+            </thead>
             <tbody>
               {p.items.map((i) => (
-                <tr key={i.id}><td>{i.product_name}</td><td className="text-end">{i.quantity} {i.unit}</td><td className="text-end"><Rs v={i.unit_cost} /></td><td className="text-end"><Rs v={i.line_total} /></td></tr>
+                <tr key={i.id}>
+                  <td>{i.product_name}</td><td className="text-end">{i.quantity} {i.unit}</td><td className="text-end"><Rs v={i.unit_cost} /></td>
+                  {p.transport_cost > 0 && <td className="text-end">{i.landed_cost != null ? <Rs v={i.landed_cost} /> : "-"}</td>}
+                  <td className="text-end"><Rs v={i.line_total} /></td>
+                </tr>
               ))}
             </tbody>
           </table>
+          {p.transport_cost > 0 && (
+            <div className="px-4 pt-3 text-end text-sm text-gray-700">
+              🚚 {tr("transportCost")}: <Rs v={p.transport_cost} /> ·{" "}
+              {p.transport_paid_by === "supplier" ? tr("transportBySupplier") : `${tr("transportByShop")} (${methodLabel(tr, p.transport_method ?? "cash")})`}
+            </div>
+          )}
           <div className="p-4 text-end text-lg font-bold">{tr("total")}: <Rs v={p.total} /></div>
         </div>
       )}

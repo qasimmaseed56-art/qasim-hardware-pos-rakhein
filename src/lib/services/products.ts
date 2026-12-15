@@ -4,6 +4,7 @@ import { assertCan, can } from "../permissions";
 import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { rankProducts } from "../search";
+import { productRates, RATE_TYPES, type RateType, writeRates } from "./rates";
 
 // New SRS section 2: A = Sanitary / Hardware / Electric (together), paint = Paints (separate).
 export const SECTIONS = ["A", "paint"] as const;
@@ -62,6 +63,8 @@ export type ProductInput = {
   name: string; code: string; barcode?: string | null; brand?: string | null; size?: string | null; category: string; unit: string;
   purchasePrice: number; salePrice: number; reorderLevel: number; photoUrl?: string | null;
   section?: Section;
+  /** FR-25: special rates for contractor / shopkeeper / regular customers (paisa). null = remove; missing = unchanged. */
+  rates?: Partial<Record<RateType, number | null>>;
   paint?: Partial<{ paintType: string; shadeName: string; shadeCode: string; shadeColor: string; finish: string; base: string; batchNo: string; expiryDate: string }>;
 };
 
@@ -84,6 +87,10 @@ function validateProductInput(db: DB, input: ProductInput) {
     if (!Number.isInteger(v) || v < 0) throw new UserError(`${label} sahi nahi hai.`);
   }
   if (!(input.reorderLevel >= 0)) throw new UserError("Reorder level sahi nahi hai.");
+  for (const t of RATE_TYPES) {
+    const v = input.rates?.[t];
+    if (v !== undefined && v !== null && (!Number.isInteger(v) || v < 0)) throw new UserError("Khaas rate sahi nahi hai.");
+  }
   const section = input.section ?? "A";
   if (!SECTIONS.includes(section)) throw new UserError("Section sahi nahi hai.");
   const p = input.paint ?? {};
@@ -113,6 +120,7 @@ export function createProduct(db: DB, actor: Actor, input: ProductInput & { open
       input.section ?? "A", ...paintValues(input), now, now,
     );
     const id = Number(r.lastInsertRowid);
+    if (input.rates) writeRates(db, id, input.rates, now);
     if (input.openingQty > 0) {
       db.prepare(
         `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
@@ -143,14 +151,18 @@ export function updateProduct(db: DB, actor: Actor, id: number, input: ProductIn
       input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null,
       input.section ?? before.section ?? "A", ...paintValues({ ...input, section: input.section ?? before.section }), nowIso(), id,
     );
-    const priceChanged = before.purchase_price !== input.purchasePrice || before.sale_price !== input.salePrice;
+    const oldRates = productRates(db, id);
+    if (input.rates) writeRates(db, id, input.rates, nowIso());
+    const newRates = productRates(db, id);
+    const ratesChanged = RATE_TYPES.some((t) => oldRates[t] !== newRates[t]);
+    const priceChanged = before.purchase_price !== input.purchasePrice || before.sale_price !== input.salePrice || ratesChanged;
     if (input.section && input.section !== before.section) {
       audit(db, { userId: actor.id, action: "product.section_change", target: `product:${id}`, before: { section: before.section }, after: { section: input.section } });
     }
     audit(db, {
       userId: actor.id, action: priceChanged ? "product.price_change" : "product.update", target: `product:${id}`,
-      before: { name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price },
-      after: { name: input.name, code: input.code, purchase_price: input.purchasePrice, sale_price: input.salePrice },
+      before: { name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price, ...(ratesChanged ? { rates: oldRates } : {}) },
+      after: { name: input.name, code: input.code, purchase_price: input.purchasePrice, sale_price: input.salePrice, ...(ratesChanged ? { rates: newRates } : {}) },
     });
   })();
 }

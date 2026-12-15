@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { completeSaleAction, createCustomerAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
+import { completeSaleAction, createCustomerAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
@@ -19,11 +19,16 @@ export type PosProduct = {
   // Paints section only (new SRS section 4)
   shadeName?: string | null; shadeCode?: string | null; shadeColor?: string | null; finish?: string | null;
   formula?: string | null;  // saved tinting formula for this shade/pack, used to prefill the mixing note
+  rates?: Partial<Record<"contractor" | "shopkeeper" | "regular", number>>; // FR-25 special rates
+};
+export type FromQuote = {
+  id: number; quoteNo: string; customerId: number | null; discount: number; expired: boolean;
+  lines: { productId: number; qty: number; price: number; mixNote: string | null }[];
 };
 export type Section = "A" | "paint";
 type Customer = { id: number; name: string; phone: string | null; balance: number; type?: string };
 export type HeldSummary = { id: number; createdAt: string; label: string; customerName: string | null; items: number };
-type Line = { productId: number; qty: number; mixNote?: string };
+type Line = { productId: number; qty: number; mixNote?: string; price?: number /* quoted price (FR-22) */ };
 type PayRow = { method: PaymentMethod; amount: string };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash"];
@@ -31,10 +36,10 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A",
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A", fromQuote = null,
 }: {
   products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
-  showProfit?: boolean; held?: HeldSummary[]; section?: Section;
+  showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null;
 }) {
   const paint = section === "paint";
   const tr = useT();
@@ -43,12 +48,21 @@ export default function PosClient({
   const [holdLabel, setHoldLabel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(() => (fromQuote?.lines ?? []).map((l) => ({
+    productId: l.productId, qty: l.qty, price: l.price, ...(l.mixNote ? { mixNote: l.mixNote } : {}),
+  })));
+  const [quotationId, setQuotationId] = useState<number | null>(fromQuote?.id ?? null);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [quoteDays, setQuoteDays] = useState(7);
+  const [quoteName, setQuoteName] = useState("");
+  const [quotePhone, setQuotePhone] = useState("");
+  const [quoteNote, setQuoteNote] = useState("");
+  const [quoteDone, setQuoteDone] = useState<{ id: number; quoteNo: string; total: number } | null>(null);
   const [customers, setCustomers] = useState(initialCustomers);
-  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [customerId, setCustomerId] = useState<number | null>(fromQuote?.customerId ?? null);
   const [customerQuery, setCustomerQuery] = useState("");
   const [showNewCustomer, setShowNewCustomer] = useState(false);
-  const [discount, setDiscount] = useState("");
+  const [discount, setDiscount] = useState(fromQuote?.discount ? String(fromQuote.discount / 100) : "");
   const [pays, setPays] = useState<PayRow[]>([{ method: "cash", amount: "" }]);
   const [dueDays, setDueDays] = useState(15);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +79,12 @@ export default function PosClient({
   const suggestions = query.trim() ? results.slice(0, 8) : [];
   const [hi, setHi] = useState(0);
 
-  const subtotal = lines.reduce((s, l) => s + lineTotal(byId.get(l.productId)!.price, l.qty), 0);
+  const customerForRate = customers.find((c) => c.id === customerId) ?? null;
+  const rateType = customerForRate?.type && customerForRate.type !== "walkin" ? customerForRate.type as "contractor" | "shopkeeper" | "regular" : null;
+  // FR-25 / FR-22: quoted price > the customer's special rate > normal sale price. The server works it out the same way.
+  const priceFor = (p: PosProduct) => (rateType && p.rates?.[rateType] !== undefined ? p.rates[rateType]! : p.price);
+  const linePrice = (l: Line) => l.price ?? priceFor(byId.get(l.productId)!);
+  const subtotal = lines.reduce((s, l) => s + lineTotal(linePrice(l), l.qty), 0);
   let discountPaisa = 0;
   try { discountPaisa = discount.trim() ? toPaisa(discount) : 0; } catch { discountPaisa = 0; }
   const total = Math.max(0, subtotal - discountPaisa);
@@ -126,6 +145,8 @@ export default function PosClient({
   function reset() {
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
     setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
+    setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
+    if (fromQuote) router.replace(section === "paint" ? "/sale?section=paint" : "/sale");
     setTimeout(() => searchRef.current?.focus(), 0);
   }
 
@@ -139,6 +160,21 @@ export default function PosClient({
       setHoldOpen(false); setHoldLabel("");
       setNotice(tr("heldSaved"));
       router.refresh();
+    });
+  }
+
+  // FR-22: save the current items as a quotation (stock does not change) and print it.
+  function saveQuotation() {
+    setError(null);
+    if (!lines.length) return setError(tr("addProductsFirst"));
+    if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
+    startTransition(async () => {
+      const r = await createQuotationAction({
+        section, customerId, customerName: quoteName, customerPhone: quotePhone, notes: quoteNote, validDays: quoteDays, discount: discountPaisa,
+        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
+      });
+      if (!r.ok) return setError(r.error);
+      setQuoteDone(r.data);
     });
   }
 
@@ -176,6 +212,7 @@ export default function PosClient({
       clientTxnId: txnId,
       items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
       section,
+      quotationId,
       discount: discountPaisa,
       customerId,
       payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
@@ -185,7 +222,7 @@ export default function PosClient({
     // No connection: keep the bill on this device; it is sent automatically later.
     const saveOffline = () => {
       const prices: Record<string, number> = {};
-      for (const l of lines) prices[String(l.productId)] = byId.get(l.productId)!.price;
+      for (const l of lines) prices[String(l.productId)] = linePrice(l);
       const tempNo = tempBillNo();
       enqueue({ input: { ...input, allowNegativeStock: false, offline: { createdAt: new Date().toISOString(), prices } }, tempNo, total });
       setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true });
@@ -202,6 +239,22 @@ export default function PosClient({
         else setError(e instanceof Error ? e.message : String(e));
       }
     });
+  }
+
+  if (quoteDone) {
+    return (
+      <div className="max-w-lg mx-auto card text-center space-y-4 mt-8">
+        <div className="text-5xl">📝</div>
+        <h1 className="text-2xl font-bold">{tr("quoteSaved")}</h1>
+        <div className="text-lg">{tr("quoteNo")}: <b>{quoteDone.quoteNo}</b></div>
+        <div className="text-lg">{tr("total")}: <b>{formatRs(quoteDone.total)}</b></div>
+        <p className="text-gray-600">{tr("quoteNoStock")}</p>
+        <div className="flex gap-3 justify-center pt-2">
+          <a className="btn-light" href={`/quotation/${quoteDone.id}`} target="_blank">🖨️ {tr("printQuote")}</a>
+          <button className="btn-primary" onClick={reset} autoFocus>{tr("nextBill")}</button>
+        </div>
+      </div>
+    );
   }
 
   if (done) {
@@ -273,7 +326,7 @@ export default function PosClient({
                       <span className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
                     </span>
                     <span className="text-end whitespace-nowrap">
-                      <span className="font-bold text-brand-700 block" dir="ltr">{formatRs(p.price)}</span>
+                      <span className="font-bold text-brand-700 block" dir="ltr">{formatRs(priceFor(p))}</span>
                       <span className={`text-xs ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
                     </span>
                   </button>
@@ -294,7 +347,7 @@ export default function PosClient({
                 {paint && <ShadeLine p={p} />}
                 <div className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""} · {p.unit}</div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 mt-1">
-                  <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(p.price)}</span>
+                  <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(priceFor(p))}</span>
                   <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
                 </div>
               </div>
@@ -331,6 +384,12 @@ export default function PosClient({
           </div>
         )}
         {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-green-800">{notice}</div>}
+        {quotationId && fromQuote && (
+          <div className="rounded-lg border border-indigo-300 bg-indigo-50 p-2 text-indigo-900 text-sm">
+            📝 {tr("fromQuote", { no: fromQuote.quoteNo })}
+            {fromQuote.expired && <div className="font-semibold text-amber-800">⚠ {tr("quoteExpiredNote")}</div>}
+          </div>
+        )}
         <div>
           <h2 className="font-bold text-lg mb-2">{tr("billItems", { n: lines.length })}</h2>
           {!lines.length && <p className="text-gray-500">{tr("billEmptyHint")}</p>}
@@ -353,8 +412,8 @@ export default function PosClient({
                       onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setQty(p.id, v); }}
                     />
                     <button className="btn-light !px-3 !py-1 text-lg" onClick={() => setQty(p.id, l.qty + 1)}>+</button>
-                    <span className="text-sm text-gray-500">{p.unit} × {formatRs(p.price)}</span>
-                    <span className="ms-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
+                    <span className="text-sm text-gray-500">{p.unit} × {formatRs(linePrice(l))}</span>
+                    <span className="ms-auto font-bold">{formatRs(lineTotal(linePrice(l), l.qty))}</span>
                   </div>
                   {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: p.qty })}</div>}
                   {/* SRS PT-04: custom mixing formula for this line (printed on the bill, kept in the customer's record). */}
@@ -365,7 +424,10 @@ export default function PosClient({
                         value={l.mixNote ?? ""} onChange={(e) => setMix(p.id, e.target.value)} />
                     </label>
                   )}
-                  {showProfit && p.cost !== undefined && p.price < p.cost && (
+                  {l.price !== undefined
+                    ? <div className="text-xs text-indigo-700 mt-1">📝 {tr("quotedPrice")}</div>
+                    : rateType && p.rates?.[rateType] !== undefined && <div className="text-xs text-blue-700 mt-1">★ {tr(`rate_${rateType}`)}</div>}
+                  {showProfit && p.cost !== undefined && linePrice(l) < p.cost && (
                     <div className="text-xs font-semibold text-red-700 mt-1">⚠ {tr("belowCost")} ({formatRs(p.cost)})</div>
                   )}
                 </li>
@@ -417,7 +479,7 @@ export default function PosClient({
         {/* Profit panel: helps decide the discount. Never printed on the receipt. */}
         {showProfit && lines.length > 0 && (
           <ProfitPanel
-            lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: p.price, cost: p.cost ?? 0, qty: l.qty }; })}
+            lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: linePrice(l), cost: p.cost ?? 0, qty: l.qty }; })}
             discount={discountPaisa}
           />
         )}
@@ -487,8 +549,33 @@ export default function PosClient({
         </button>
         {lines.length > 0 && !holdOpen && (
           <div className="flex gap-2">
-            <button className="btn-light flex-1" disabled={pending} onClick={() => setHoldOpen(true)}>⏸ {tr("holdBill")}</button>
+            {!quotationId && <button className="btn-light flex-1" disabled={pending} onClick={() => setHoldOpen(true)}>⏸ {tr("holdBill")}</button>}
             <button className="flex-1 text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>
+          </div>
+        )}
+        {lines.length > 0 && !quotationId && !quoteOpen && (
+          <button className="w-full text-sm text-indigo-700 underline" onClick={() => setQuoteOpen(true)}>📝 {tr("makeQuote")}</button>
+        )}
+        {lines.length > 0 && quoteOpen && (
+          <div className="rounded-lg border border-indigo-300 p-2 space-y-2">
+            <div className="font-semibold text-indigo-900">📝 {tr("makeQuote")}</div>
+            {!customer && (
+              <div className="flex gap-2">
+                <input className="input" placeholder={tr("name")} value={quoteName} onChange={(e) => setQuoteName(e.target.value)} />
+                <input className="input" placeholder={tr("phone")} value={quotePhone} onChange={(e) => setQuotePhone(e.target.value)} />
+              </div>
+            )}
+            <div className="flex gap-2 items-center text-sm">
+              <span>{tr("quoteValid")}</span>
+              {[3, 7, 15, 30].map((d) => (
+                <button key={d} className={`btn !py-1 !px-2 ${quoteDays === d ? "bg-indigo-600 text-white" : "bg-white border"}`} onClick={() => setQuoteDays(d)}>{tr("days", { n: d })}</button>
+              ))}
+            </div>
+            <input className="input" placeholder={tr("notes")} value={quoteNote} onChange={(e) => setQuoteNote(e.target.value)} />
+            <div className="flex gap-2">
+              <button className="btn-primary flex-1" disabled={pending} onClick={saveQuotation}>{tr("saveQuote")}</button>
+              <button className="btn-light" onClick={() => setQuoteOpen(false)}>{tr("cancel")}</button>
+            </div>
           </div>
         )}
         {lines.length > 0 && holdOpen && (

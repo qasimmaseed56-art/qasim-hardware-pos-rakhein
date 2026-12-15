@@ -82,6 +82,12 @@ export function migrate(db: DB) {
   addColumn("products", "expiry_date", "TEXT");   // YYYY-MM-DD
   addColumn("sales", "section", "TEXT NOT NULL DEFAULT 'A'");
   addColumn("sale_items", "mix_note", "TEXT");    // custom-mixed shade: formula and quantity (SRS PT-04)
+  // New SRS FR-22 / FR-12: a bill made from a quotation; transport cost on a purchase.
+  addColumn("sales", "quotation_id", "INTEGER REFERENCES quotations(id)");
+  addColumn("purchases", "transport_cost", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("purchases", "transport_paid_by", "TEXT");     // 'supplier' (on the supplier's bill) or 'shop' (paid separately)
+  addColumn("purchases", "transport_method", "TEXT");      // how the shop paid it (cash, bank ...)
+  addColumn("purchase_items", "landed_cost", "INTEGER");  // unit cost + transport share (what the product's cost became)
   db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
   // SRS FR-05: units used in this trade (existing shops get the new ones too).
   const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");

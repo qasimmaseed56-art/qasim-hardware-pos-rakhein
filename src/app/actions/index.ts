@@ -17,6 +17,7 @@ import { closeDay, reopenDay } from "@/lib/services/reports";
 import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
 import { addExpense, cancelExpense } from "@/lib/services/expenses";
 import { deleteFormula, saveFormula } from "@/lib/services/paints";
+import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/services/quotations";
 import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
@@ -26,7 +27,7 @@ import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
   cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierReturn,
-  type PurchaseInput, type PurchaseItemInput,
+  type PurchaseInput, type PurchaseItemInput, type TransportInput,
 } from "@/lib/services/purchases";
 
 export type ActionResult<T = null> =
@@ -51,6 +52,9 @@ const money = (f: FormData, k: string) => {
   if (v === "" || !Number.isFinite(Number(v.replace(/,/g, "")))) throw new UserError("Raqam sahi likhein.");
   return toPaisa(v);
 };
+
+/** An optional money field: empty = null. */
+const optMoney = (f: FormData, k: string) => (str(f, k) === "" ? null : money(f, k));
 
 // ---------- auth ----------
 export async function loginAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
@@ -154,6 +158,9 @@ function productInput(form: FormData) {
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
     reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
     section: (str(form, "section") || "A") as "A" | "paint",
+    rates: {
+      contractor: optMoney(form, "rateContractor"), shopkeeper: optMoney(form, "rateShopkeeper"), regular: optMoney(form, "rateRegular"),
+    },
     paint: {
       paintType: str(form, "paintType"), shadeName: str(form, "shadeName"), shadeCode: str(form, "shadeCode"), shadeColor: str(form, "shadeColor"),
       finish: str(form, "finish"), base: str(form, "base"), batchNo: str(form, "batchNo"), expiryDate: str(form, "expiryDate"),
@@ -260,6 +267,21 @@ export async function cancelExpenseAction(id: number, reason: string) {
   const user = await requireUser();
   const r = await run(() => cancelExpense(getDb(), user, id, reason));
   if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+// ---------- quotations (new SRS FR-22) ----------
+export async function createQuotationAction(input: QuotationInput) {
+  const user = await requireUser();
+  const r = await run(() => createQuotation(getDb(), user, input));
+  if (r.ok) revalidatePath("/quotations");
+  return r;
+}
+
+export async function cancelQuotationAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => cancelQuotation(getDb(), user, id));
+  if (r.ok) revalidatePath("/quotations");
   return r;
 }
 
@@ -383,7 +405,7 @@ export async function createPurchaseAction(input: PurchaseInput) {
   return r;
 }
 
-export async function receivePurchaseAction(purchaseId: number, opts: { items: PurchaseItemInput[]; invoiceNo?: string; payment?: { method: PaymentMethod; amount: number } | null }) {
+export async function receivePurchaseAction(purchaseId: number, opts: { items: PurchaseItemInput[]; invoiceNo?: string; payment?: { method: PaymentMethod; amount: number } | null; transport?: TransportInput | null }) {
   const user = await requireUser();
   const r = await run(() => receivePurchase(getDb(), user, purchaseId, opts));
   if (r.ok) revalidatePath("/", "layout");

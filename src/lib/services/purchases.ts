@@ -1,7 +1,7 @@
 import type { DB } from "../db";
 import { audit, nextCounter } from "../db";
 import { assertCan } from "../permissions";
-import { lineTotal } from "../money";
+import { landedCosts, lineTotal } from "../money";
 import { localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { assertDayOpen } from "./daylock";
@@ -46,7 +46,13 @@ export function createSupplier(db: DB, actor: Actor, input: { name: string; phon
   return id;
 }
 
-export type PurchaseItemInput = { productId: number; quantity: number; unitCost: number };
+export type PurchaseItemInput = {
+  productId: number; quantity: number; unitCost: number;
+  newSalePrice?: number | null;   // FR-15: change the product's sale price when the goods are received
+};
+
+/** FR-12: transport on a purchase. 'supplier' = on the supplier's bill (added to what we owe); 'shop' = the shop paid it separately. */
+export type TransportInput = { amount: number; paidBy: "supplier" | "shop"; method?: PaymentMethod };
 
 export type PurchaseInput = {
   supplierId: number;
@@ -55,6 +61,7 @@ export type PurchaseInput = {
   notes?: string;
   receiveNow: boolean;                                    // true = goods already arrived (GRN in one step)
   payment?: { method: PaymentMethod; amount: number } | null; // paid at receipt
+  transport?: TransportInput | null;
 };
 
 function validateItems(db: DB, items: PurchaseItemInput[]) {
@@ -62,6 +69,7 @@ function validateItems(db: DB, items: PurchaseItemInput[]) {
   return items.map((it) => {
     if (!(it.quantity > 0) || !Number.isFinite(it.quantity)) throw new UserError("Quantity sahi nahi hai.");
     if (!Number.isInteger(it.unitCost) || it.unitCost < 0) throw new UserError("Purchase price sahi nahi hai.");
+    if (it.newSalePrice != null && (!Number.isInteger(it.newSalePrice) || it.newSalePrice <= 0)) throw new UserError("Nayi sale price sahi nahi hai.");
     const p = db.prepare("SELECT * FROM products WHERE id = ?").get(it.productId) as ProductRow | undefined;
     if (!p) throw new UserError("Product nahi mila.");
     return { p, qty: round3(it.quantity), cost: it.unitCost, total: lineTotal(it.unitCost, it.quantity) };
@@ -87,7 +95,7 @@ export function createPurchase(db: DB, actor: Actor, input: PurchaseInput): { id
     );
     for (const l of lines) ins.run(id, l.p.id, l.p.name, l.p.unit, l.qty, l.cost, l.total);
     audit(db, { userId: actor.id, action: "purchase.create", target: `purchase:${id}`, after: { purchaseNo, total } });
-    if (input.receiveNow) receivePurchase(db, actor, id, { payment: input.payment ?? null });
+    if (input.receiveNow) receivePurchase(db, actor, id, { payment: input.payment ?? null, transport: input.transport ?? null, items: input.items });
     return { id, purchaseNo };
   })();
 }
@@ -98,9 +106,15 @@ export function createPurchase(db: DB, actor: Actor, input: PurchaseInput): { id
  */
 export function receivePurchase(
   db: DB, actor: Actor, purchaseId: number,
-  opts: { items?: PurchaseItemInput[]; invoiceNo?: string; payment?: { method: PaymentMethod; amount: number } | null } = {},
+  opts: { items?: PurchaseItemInput[]; invoiceNo?: string; payment?: { method: PaymentMethod; amount: number } | null; transport?: TransportInput | null } = {},
 ) {
   assertCan(actor.role, "purchase.manage");
+  if (opts.transport && (!Number.isInteger(opts.transport.amount) || opts.transport.amount < 0)) throw new UserError("Transport kharcha sahi nahi hai.");
+  const t = opts.transport && opts.transport.amount > 0 ? opts.transport : null;
+  if (t) {
+    if (t.paidBy !== "supplier" && t.paidBy !== "shop") throw new UserError("Transport kis ne diya, chunein.");
+    if (t.paidBy === "shop" && !PAYMENT_METHODS.includes(t.method ?? "cash")) throw new UserError("Payment method sahi nahi hai.");
+  }
   db.transaction(() => {
     const p = db.prepare("SELECT * FROM purchases WHERE id = ?").get(purchaseId) as
       { id: number; purchase_no: string; status: string; supplier_id: number } | undefined;
@@ -117,29 +131,46 @@ export function receivePurchase(
       );
       for (const l of lines) ins.run(purchaseId, l.p.id, l.p.name, l.p.unit, l.qty, l.cost, l.total);
     }
-    const items = db.prepare("SELECT * FROM purchase_items WHERE purchase_id = ?").all(purchaseId) as
-      { product_id: number; quantity: number; unit_cost: number; line_total: number }[];
-    const total = items.reduce((s, i) => s + i.line_total, 0);
+    const items = db.prepare("SELECT * FROM purchase_items WHERE purchase_id = ? ORDER BY id").all(purchaseId) as
+      { id: number; product_id: number; quantity: number; unit_cost: number; line_total: number }[];
+    const goods = items.reduce((s, i) => s + i.line_total, 0);
+    // FR-12: transport goes into each product's cost (landed cost), so profit is worked out on the real cost.
+    if (t?.paidBy === "shop") assertDayOpen(db, today);
+    const landed = landedCosts(items.map((i) => ({ unitCost: i.unit_cost, qty: i.quantity })), t?.amount ?? 0);
+    const total = goods + (t?.paidBy === "supplier" ? t.amount : 0);
+    const newSale = new Map((opts.items ?? []).filter((i) => i.newSalePrice).map((i) => [i.productId, i.newSalePrice!]));
 
-    for (const it of items) {
-      const prod = db.prepare("SELECT quantity, purchase_price FROM products WHERE id = ?").get(it.product_id) as { quantity: number; purchase_price: number };
+    for (const [k, it] of items.entries()) {
+      const prod = db.prepare("SELECT quantity, purchase_price, sale_price FROM products WHERE id = ?").get(it.product_id) as { quantity: number; purchase_price: number; sale_price: number };
       const balance = round3(prod.quantity + it.quantity);
-      db.prepare("UPDATE products SET quantity = ?, purchase_price = ?, updated_at = ? WHERE id = ?").run(balance, it.unit_cost, now, it.product_id);
+      const cost = landed[k];
+      db.prepare("UPDATE purchase_items SET landed_cost = ? WHERE id = ?").run(cost, it.id);
+      db.prepare("UPDATE products SET quantity = ?, purchase_price = ?, updated_at = ? WHERE id = ?").run(balance, cost, now, it.product_id);
+      const sp = newSale.get(it.product_id);
+      if (sp && sp !== prod.sale_price) {
+        db.prepare("UPDATE products SET sale_price = ? WHERE id = ?").run(sp, it.product_id);
+        audit(db, {
+          userId: actor.id, action: "product.price_change", target: `product:${it.product_id}`, reason: `Purchase ${p.purchase_no} (sale price)`,
+          before: { sale_price: prod.sale_price }, after: { sale_price: sp },
+        });
+      }
       db.prepare(
         `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reference, reason, user_id)
          VALUES (?,?, 'purchase', ?, ?, ?, 'Goods received', ?)`,
       ).run(it.product_id, now, it.quantity, balance, p.purchase_no, actor.id);
-      if (prod.purchase_price !== it.unit_cost) {
+      if (prod.purchase_price !== cost) {
         audit(db, {
           userId: actor.id, action: "product.price_change", target: `product:${it.product_id}`, reason: `Purchase ${p.purchase_no}`,
-          before: { purchase_price: prod.purchase_price }, after: { purchase_price: it.unit_cost },
+          before: { purchase_price: prod.purchase_price }, after: { purchase_price: cost },
         });
       }
     }
     db.prepare(
-      `UPDATE purchases SET status='received', total=?, received_at=?, received_date=?, received_by=?, invoice_no=COALESCE(?, invoice_no) WHERE id=?`,
-    ).run(total, now, today, actor.id, opts.invoiceNo?.trim() || null, purchaseId);
-    audit(db, { userId: actor.id, action: "purchase.receive", target: `purchase:${purchaseId}`, after: { total } });
+      `UPDATE purchases SET status='received', total=?, received_at=?, received_date=?, received_by=?, invoice_no=COALESCE(?, invoice_no),
+         transport_cost=?, transport_paid_by=?, transport_method=? WHERE id=?`,
+    ).run(total, now, today, actor.id, opts.invoiceNo?.trim() || null,
+      t?.amount ?? 0, t?.paidBy ?? null, t?.paidBy === "shop" ? t.method ?? "cash" : null, purchaseId);
+    audit(db, { userId: actor.id, action: "purchase.receive", target: `purchase:${purchaseId}`, after: { total, transport: t } });
 
     if (opts.payment && opts.payment.amount > 0) {
       paySupplier(db, actor, { supplierId: p.supplier_id, amount: opts.payment.amount, method: opts.payment.method, purchaseId, notes: `Payment for ${p.purchase_no}` });
@@ -235,10 +266,13 @@ export function getPurchase(db: DB, actor: Actor, id: number) {
     `SELECT p.*, s.name AS supplier_name, u.name AS user_name, ru.name AS received_by_name
      FROM purchases p JOIN suppliers s ON s.id = p.supplier_id JOIN users u ON u.id = p.user_id
      LEFT JOIN users ru ON ru.id = p.received_by WHERE p.id = ?`,
-  ).get(id) as (PurchaseListRow & { notes: string | null; created_at: string; user_name: string; received_by_name: string | null }) | undefined;
+  ).get(id) as (PurchaseListRow & {
+    notes: string | null; created_at: string; user_name: string; received_by_name: string | null;
+    transport_cost: number; transport_paid_by: "supplier" | "shop" | null; transport_method: string | null;
+  }) | undefined;
   if (!p) return null;
   const items = db.prepare("SELECT * FROM purchase_items WHERE purchase_id = ? ORDER BY id").all(id) as
-    { id: number; product_id: number; product_name: string; unit: string; quantity: number; unit_cost: number; line_total: number }[];
+    { id: number; product_id: number; product_name: string; unit: string; quantity: number; unit_cost: number; line_total: number; landed_cost: number | null }[];
   const payments = db.prepare("SELECT created_at, method, amount FROM supplier_payments WHERE purchase_id = ?").all(id) as
     { created_at: string; method: string; amount: number }[];
   return { ...p, items, payments };
@@ -273,5 +307,15 @@ export function purchaseSummary(db: DB, actor: Actor, from: string, to: string) 
   ).get(from, to) as { n: number; total: number };
   const paid = (db.prepare("SELECT COALESCE(SUM(amount),0) AS t FROM supplier_payments WHERE local_date BETWEEN ? AND ?").get(from, to) as { t: number }).t;
   const returned = (db.prepare("SELECT COALESCE(SUM(total),0) AS t FROM supplier_returns WHERE local_date BETWEEN ? AND ?").get(from, to) as { t: number }).t;
-  return { purchases: received.n, purchaseTotal: received.total, paidToSuppliers: paid, returnedToSuppliers: returned };
+  const transport = db.prepare(
+    "SELECT COALESCE(SUM(CASE WHEN transport_paid_by='shop' THEN transport_cost ELSE 0 END),0) AS shop, COALESCE(SUM(CASE WHEN transport_paid_by='supplier' THEN transport_cost ELSE 0 END),0) AS supplier FROM purchases WHERE status='received' AND received_date BETWEEN ? AND ?",
+  ).get(from, to) as { shop: number; supplier: number };
+  return {
+    purchases: received.n,
+    purchaseTotal: received.total,
+    paidToSuppliers: paid,
+    returnedToSuppliers: returned,
+    transportByShop: transport.shop,
+    transportBySupplier: transport.supplier,
+  };
 }

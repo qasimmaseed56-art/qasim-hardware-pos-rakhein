@@ -275,6 +275,48 @@ CREATE TABLE IF NOT EXISTS backups (
   user_id        INTEGER REFERENCES users(id)
 );
 
+-- ---------- New SRS step 5 ----------
+-- FR-25: a special rate per customer type (contractor, shopkeeper, regular). No row = normal sale price.
+CREATE TABLE IF NOT EXISTS product_rates (
+  product_id    INTEGER NOT NULL REFERENCES products(id),
+  customer_type TEXT NOT NULL CHECK (customer_type IN ('contractor','shopkeeper','regular')),
+  price         INTEGER NOT NULL CHECK (price >= 0),
+  updated_at    TEXT NOT NULL,
+  PRIMARY KEY (product_id, customer_type)
+);
+
+-- FR-22: quotation / estimate. Prices are kept as quoted; stock does not change until it becomes a bill.
+CREATE TABLE IF NOT EXISTS quotations (
+  id            INTEGER PRIMARY KEY,
+  quote_no      TEXT NOT NULL UNIQUE,
+  created_at    TEXT NOT NULL,
+  local_date    TEXT NOT NULL,
+  valid_until   TEXT NOT NULL,
+  section       TEXT NOT NULL DEFAULT 'A',
+  customer_id   INTEGER REFERENCES customers(id),
+  customer_name TEXT,                   -- for a person who is not a saved customer
+  customer_phone TEXT,
+  subtotal      INTEGER NOT NULL,
+  discount      INTEGER NOT NULL DEFAULT 0,
+  total         INTEGER NOT NULL,
+  notes         TEXT,
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','converted','cancelled')),
+  sale_id       INTEGER REFERENCES sales(id),
+  user_id       INTEGER NOT NULL REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS quotation_items (
+  id           INTEGER PRIMARY KEY,
+  quotation_id INTEGER NOT NULL REFERENCES quotations(id),
+  product_id   INTEGER NOT NULL REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  quantity     REAL NOT NULL CHECK (quantity > 0),
+  price        INTEGER NOT NULL,
+  line_total   INTEGER NOT NULL,
+  mix_note     TEXT
+);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

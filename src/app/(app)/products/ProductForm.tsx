@@ -9,6 +9,7 @@ export type ProductFormValues = {
   id?: number; name: string; code: string; barcode: string; brand: string; size: string; category: string; unit: string;
   purchasePrice: string; salePrice: string; reorderLevel: string; photoUrl: string;
   section?: "A" | "paint";
+  rateContractor?: string; rateShopkeeper?: string; rateRegular?: string;
   paintType?: string; shadeName?: string; shadeCode?: string; shadeColor?: string; finish?: string; base?: string; batchNo?: string; expiryDate?: string;
 };
 
@@ -59,6 +60,17 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
       <div><label className="label">{tr("pfSale")}</label><input name="salePrice" className="input" inputMode="decimal" required value={sell} onChange={(e) => setSell(e.target.value)} />
         {belowCost && <div className="text-sm font-semibold text-red-700 mt-1">⚠ {tr("belowCostSale")}</div>}
       </div>
+      {/* FR-25: special rates, used on the bill automatically for that type of customer. Empty = normal sale price. */}
+      <fieldset className="sm:col-span-2 grid gap-3 sm:grid-cols-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+        <legend className="px-1 font-semibold text-blue-900">★ {tr("specialRates")}</legend>
+        {([["rateContractor", "rate_contractor"], ["rateShopkeeper", "rate_shopkeeper"], ["rateRegular", "rate_regular"]] as const).map(([name, label]) => (
+          <div key={name}>
+            <label className="label">{tr(label)}</label>
+            <input name={name} className="input" inputMode="decimal" defaultValue={v?.[name] ?? ""} placeholder={sell || "—"} />
+          </div>
+        ))}
+        <p className="sm:col-span-3 text-xs text-gray-600">{tr("specialRatesHint")}</p>
+      </fieldset>
       {!v?.id && <div><label className="label">{tr("openingStock")}</label><input name="openingQty" className="input" inputMode="decimal" defaultValue="0" /></div>}
       <div><label className="label">{tr("reorderLevel")}</label><input name="reorderLevel" className="input" inputMode="decimal" defaultValue={v?.reorderLevel ?? "0"} /></div>
       {section === "paint" && (
