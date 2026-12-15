@@ -270,24 +270,39 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
 
 export type SaleListRow = {
   id: number; bill_no: string; created_at: string; customer_name: string; subtotal: number; discount: number;
-  total: number; credit_amount: number; status: string;
+  total: number; credit_amount: number; status: string; section: "A" | "paint";
 };
 
-export function listSales(db: DB, actor: Actor, opts: { q?: string; from?: string; to?: string } = {}): SaleListRow[] {
+/** Filters for the bills list; the report totals link here so the bills behind a number can be seen (new SRS FR-36). */
+export type SaleListFilter = {
+  q?: string; from?: string; to?: string;
+  section?: "A" | "paint"; status?: "completed" | "cancelled";
+  udhaar?: boolean; discount?: boolean; userId?: number; productId?: number;
+};
+
+export const SALE_LIST_LIMIT = 2000;
+
+export function listSales(db: DB, actor: Actor, opts: SaleListFilter = {}): SaleListRow[] {
   assertCan(actor.role, "sale.view");
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (opts.from) { where.push("s.local_date >= ?"); params.push(opts.from); }
   if (opts.to) { where.push("s.local_date <= ?"); params.push(opts.to); }
+  if (opts.section) { where.push("s.section = ?"); params.push(opts.section); }
+  if (opts.status) { where.push("s.status = ?"); params.push(opts.status); }
+  if (opts.udhaar) where.push("s.credit_amount > 0");
+  if (opts.discount) where.push("s.discount > 0");
+  if (opts.userId) { where.push("s.user_id = ?"); params.push(opts.userId); }
+  if (opts.productId) { where.push("EXISTS (SELECT 1 FROM sale_items i WHERE i.sale_id = s.id AND i.product_id = ?)"); params.push(opts.productId); }
   if (opts.q?.trim()) {
     where.push("(s.bill_no LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)");
     const q = `%${opts.q.trim()}%`;
     params.push(q, q, q);
   }
   return db.prepare(
-    `SELECT s.id, s.bill_no, s.created_at, c.name AS customer_name, s.subtotal, s.discount, s.total, s.credit_amount, s.status
+    `SELECT s.id, s.bill_no, s.created_at, c.name AS customer_name, s.subtotal, s.discount, s.total, s.credit_amount, s.status, s.section
      FROM sales s JOIN customers c ON c.id = s.customer_id
-     ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.id DESC LIMIT 500`,
+     ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.id DESC LIMIT ${SALE_LIST_LIMIT}`,
   ).all(...params) as SaleListRow[];
 }
 
