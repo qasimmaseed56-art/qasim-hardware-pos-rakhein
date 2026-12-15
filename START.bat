@@ -11,7 +11,7 @@ if errorlevel 1 (
 
 if not exist node_modules (
   echo Pehli dafa: packages install ho rahe hain...
-  call npm install
+  call npm ci --no-audit --no-fund
   if errorlevel 1 goto failed
 )
 

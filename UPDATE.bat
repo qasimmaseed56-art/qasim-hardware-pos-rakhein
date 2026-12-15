@@ -2,12 +2,17 @@
 title Qasim Hardware POS - Update
 cd /d "%~dp0"
 
+rem npm can rewrite package-lock.json on this PC; that file must always match the
+rem downloaded version, so local changes to it are thrown away before the download.
+git checkout -- package-lock.json >nul 2>nul
+
 echo Naya version download ho raha hai...
-git pull
+git pull --ff-only
 if errorlevel 1 goto failed
 
+rem npm ci installs exactly what package-lock.json says and never changes that file.
 echo Packages update ho rahe hain...
-call npm install
+call npm ci --no-audit --no-fund
 if errorlevel 1 goto failed
 
 echo App tayyar ho rahi hai ^(build^)...
