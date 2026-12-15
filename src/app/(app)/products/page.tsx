@@ -15,8 +15,9 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   const category = typeof sp.category === "string" ? sp.category : "";
   const low = sp.low === "1";
   const inactive = sp.inactive === "1";
+  const section = sp.section === "A" || sp.section === "paint" ? sp.section : undefined;
   const db = getDb();
-  const products = listProducts(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive });
+  const products = listProducts(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive, section });
   const showCost = can(user.role, "product.view_cost");
   const manage = can(user.role, "product.manage");
   return (
@@ -33,6 +34,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           <option value="">{tr("allCategories")}</option>
           {listCategories(db).map((c) => <option key={c}>{c}</option>)}
         </select>
+        <select name="section" defaultValue={section ?? ""} className="input !w-56">
+          <option value="">{tr("allSections")}</option>
+          <option value="A">🔧 {tr("sectionA")}</option>
+          <option value="paint">🎨 {tr("sectionPaint")}</option>
+        </select>
         <label className="flex items-center gap-1"><input type="checkbox" name="low" value="1" defaultChecked={low} /> {tr("lowOnly")}</label>
         {manage && <label className="flex items-center gap-1"><input type="checkbox" name="inactive" value="1" defaultChecked={inactive} /> {tr("showInactive")}</label>}
         <button className="btn-primary">{tr("search")}</button>
@@ -48,6 +54,13 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
                 <td className="text-sm text-gray-600">{p.code}</td>
                 <td>
                   <Link href={`/products/${p.id}`} className="font-semibold text-brand-700 underline">{p.name}</Link>
+                  {(p.brand || p.size || p.shade_name || p.shade_code) && (
+                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                      {p.section === "paint" && p.shade_color && <span className="w-3 h-3 rounded-sm border inline-block" style={{ backgroundColor: p.shade_color }} />}
+                      {[p.brand, p.size, p.section === "paint" ? [p.shade_name, p.shade_code].filter(Boolean).join(" ") : null].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                  {p.section === "paint" && <span className="ms-2"><Badge color="amber">🎨</Badge></span>}
                   {p.is_dummy ? <span className="ms-2"><Badge>{tr("dummy")}</Badge></span> : null}
                   {!p.active && <span className="ms-2"><Badge color="red">{tr("off")}</Badge></span>}
                 </td>

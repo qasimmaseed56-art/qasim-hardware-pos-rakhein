@@ -1,21 +1,29 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { completeSaleAction, createCustomerAction } from "@/app/actions";
+import { completeSaleAction, createCustomerAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
-import { formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
 
 export type PosProduct = {
-  id: number; name: string; code: string; barcode: string | null; unit: string; price: number; qty: number;
+  id: number; name: string; code: string; barcode: string | null; brand?: string | null; size?: string | null;
+  unit: string; price: number; qty: number;
   category: string; photo: string | null;
+  cost?: number;   // purchase price, only sent when the profit panel may be shown
+  // Paints section only (new SRS section 4)
+  shadeName?: string | null; shadeCode?: string | null; shadeColor?: string | null; finish?: string | null;
+  formula?: string | null;  // saved tinting formula for this shade/pack, used to prefill the mixing note
 };
-type Customer = { id: number; name: string; phone: string | null; balance: number };
-type Line = { productId: number; qty: number };
+export type Section = "A" | "paint";
+type Customer = { id: number; name: string; phone: string | null; balance: number; type?: string };
+export type HeldSummary = { id: number; createdAt: string; label: string; customerName: string | null; items: number };
+type Line = { productId: number; qty: number; mixNote?: string };
 type PayRow = { method: PaymentMethod; amount: string };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash"];
@@ -23,9 +31,17 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer,
-}: { products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean }) {
+  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A",
+}: {
+  products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
+  showProfit?: boolean; held?: HeldSummary[]; section?: Section;
+}) {
+  const paint = section === "paint";
   const tr = useT();
+  const router = useRouter();
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [holdLabel, setHoldLabel] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [customers, setCustomers] = useState(initialCustomers);
@@ -69,13 +85,17 @@ export default function PosClient({
     setLines((ls) => {
       const i = ls.findIndex((l) => l.productId === p.id);
       if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...ls, { productId: p.id, qty: 1 }];
+      return [...ls, { productId: p.id, qty: 1, ...(paint && p.formula ? { mixNote: p.formula } : {}) }];
     });
   }
 
   function setQty(productId: number, qty: number) {
     setStockWarning(null);
     setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== productId) : ls.map((l) => (l.productId === productId ? { ...l, qty } : l))));
+  }
+
+  function setMix(productId: number, mixNote: string) {
+    setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, mixNote } : l)));
   }
 
   function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -87,6 +107,11 @@ export default function PosClient({
     const q = query.trim().toLowerCase();
     // Barcode scanners type the code and press Enter: add an exact match straight away.
     const exact = products.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
+    // In Paints, an exact shade code with only one pack size is added straight away too.
+    if (!exact && paint) {
+      const sameShade = products.filter((p) => p.shadeCode && p.shadeCode.toLowerCase() === q);
+      if (sameShade.length === 1) return pickProduct(sameShade[0]);
+    }
     const pick = exact ?? suggestions[hi] ?? null;
     if (pick) pickProduct(pick);
   }
@@ -100,8 +125,46 @@ export default function PosClient({
 
   function reset() {
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
-    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery("");
+    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setTimeout(() => searchRef.current?.focus(), 0);
+  }
+
+  // SRS FR-21: park this bill and start a new one; nothing is sold yet.
+  function hold() {
+    setError(null);
+    startTransition(async () => {
+      const r = await holdBillAction({ label: holdLabel, data: { lines, discount, customerId, section } });
+      if (!r.ok) return setError(r.error);
+      reset();
+      setHoldOpen(false); setHoldLabel("");
+      setNotice(tr("heldSaved"));
+      router.refresh();
+    });
+  }
+
+  function resumeHeld(id: number) {
+    setError(null); setNotice(null);
+    if (lines.length) return setError(tr("finishCurrentFirst"));
+    startTransition(async () => {
+      const r = await resumeHeldBillAction(id);
+      if (!r.ok) return setError(r.error);
+      const kept = r.data.lines.filter((l) => byId.has(l.productId))
+        .map((l) => ({ productId: l.productId, qty: l.qty, ...(l.mixNote ? { mixNote: l.mixNote } : {}) }));
+      setLines(kept);
+      setDiscount(r.data.discount ?? "");
+      setCustomerId(r.data.customerId && customers.some((c) => c.id === r.data.customerId) ? r.data.customerId : null);
+      if (kept.length < r.data.lines.length) setNotice(tr("heldMissing"));
+      router.refresh();
+    });
+  }
+
+  function discardHeld(id: number) {
+    setError(null); setNotice(null);
+    startTransition(async () => {
+      const r = await discardHeldBillAction(id);
+      if (!r.ok) return setError(r.error);
+      router.refresh();
+    });
   }
 
   function submit(allowNegativeStock = false) {
@@ -111,7 +174,8 @@ export default function PosClient({
     if (credit > 0 && !customer) return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) }));
     const input = {
       clientTxnId: txnId,
-      items: lines.map((l) => ({ productId: l.productId, quantity: l.qty })),
+      items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
+      section,
       discount: discountPaisa,
       customerId,
       payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
@@ -166,9 +230,17 @@ export default function PosClient({
     <div className="grid gap-4 lg:grid-cols-[1fr_440px]">
       {/* Product finder */}
       <section className="min-w-0">
-        <div className="flex items-center gap-3 mb-3">
-          <h1 className="text-2xl font-bold">{tr("saleTitle")}</h1>
-          <Link href="/bills" className="ms-auto text-brand-600 underline">{tr("oldBills")}</Link>
+        {/* Two separate billing sections (new SRS section 2), each with its own colour. */}
+        <div className={`flex flex-wrap items-center gap-3 mb-3 rounded-xl px-4 py-3 text-white ${paint ? "bg-gradient-to-r from-fuchsia-700 to-orange-500" : "bg-brand-600"}`}>
+          <span className="text-3xl" aria-hidden>{paint ? "🎨" : "🔧"}</span>
+          <div>
+            <h1 className="text-2xl font-bold leading-tight">{paint ? tr("paintSaleTitle") : tr("saleTitle")}</h1>
+            <div className="text-sm opacity-90">{paint ? tr("sectionPaint") : tr("sectionA")}</div>
+          </div>
+          <Link href={paint ? "/sale" : "/sale?section=paint"} className="ms-auto rounded-lg bg-white/20 hover:bg-white/30 px-3 py-1.5 text-sm font-semibold">
+            {paint ? `🔧 ${tr("sectionA")}` : `🎨 ${tr("sectionPaint")}`}
+          </Link>
+          <Link href="/bills" className="underline text-sm">{tr("oldBills")}</Link>
         </div>
         <div className="relative">
           <input
@@ -178,7 +250,7 @@ export default function PosClient({
             role="combobox"
             aria-expanded={suggestions.length > 0}
             className="input text-xl py-4"
-            placeholder={tr("searchPlaceholder")}
+            placeholder={paint ? tr("paintSearchPlaceholder") : tr("searchPlaceholder")}
             value={query}
             onChange={(e) => { setQuery(e.target.value); setHi(0); }}
             onKeyDown={onSearchKey}
@@ -194,9 +266,11 @@ export default function PosClient({
                     onClick={() => pickProduct(p)}
                     className={`w-full text-start px-4 py-2.5 flex items-center gap-3 ${i === hi ? "bg-brand-50" : ""}`}
                   >
+                    {paint && <Swatch color={p.shadeColor} />}
                     <span className="flex-1 min-w-0">
                       <span className="font-semibold block truncate">{p.name}</span>
-                      <span className="text-xs text-gray-500">{p.code}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
+                      {paint && <ShadeLine p={p} />}
+                      <span className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""}{p.barcode ? ` · ${p.barcode}` : ""} · {p.unit}</span>
                     </span>
                     <span className="text-end whitespace-nowrap">
                       <span className="font-bold text-brand-700 block" dir="ltr">{formatRs(p.price)}</span>
@@ -212,10 +286,13 @@ export default function PosClient({
         <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {results.map((p) => (
             <button key={p.id} onClick={() => add(p)} className="card !p-3 text-start hover:border-brand-600 hover:shadow flex gap-3 items-start">
-              {p.photo ? <img src={p.photo} alt="" className="w-14 h-14 object-cover rounded" /> : <div className="w-14 h-14 rounded bg-gray-100 flex items-center justify-center text-2xl">📦</div>}
+              {paint && (p.shadeColor || !p.photo)
+                ? <Swatch color={p.shadeColor} big />
+                : p.photo ? <img src={p.photo} alt="" className="w-14 h-14 object-cover rounded" /> : <div className="w-14 h-14 rounded bg-gray-100 flex items-center justify-center text-2xl">📦</div>}
               <div className="min-w-0 flex-1">
                 <div className="font-semibold leading-tight">{p.name}</div>
-                <div className="text-xs text-gray-500">{p.code} · {p.unit}</div>
+                {paint && <ShadeLine p={p} />}
+                <div className="text-xs text-gray-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""} · {p.unit}</div>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 mt-1">
                   <span className="font-bold text-brand-700 whitespace-nowrap">{formatRs(p.price)}</span>
                   <span className={`text-sm whitespace-nowrap ${p.qty <= 0 ? "text-red-600 font-semibold" : "text-gray-500"}`}>{tr("stock")}: {p.qty}</span>
@@ -236,6 +313,24 @@ export default function PosClient({
 
       {/* Current bill */}
       <section id="bill" className="card !p-4 lg:sticky lg:top-4 self-start space-y-4 scroll-mt-4">
+        {held.length > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2">
+            <div className="font-semibold text-amber-900 mb-1">⏸ {tr("heldBills", { n: held.length })}</div>
+            <ul className="space-y-1">
+              {held.map((h) => (
+                <li key={h.id} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 min-w-0 truncate">
+                    <b>{h.label || h.customerName || `#${h.id}`}</b>{" "}
+                    <span className="text-gray-600">· {tr("heldItems", { n: h.items })} · {new Date(h.createdAt).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" })}</span>
+                  </span>
+                  <button className="btn-primary !py-1 !px-2 text-sm" disabled={pending} onClick={() => resumeHeld(h.id)}>{tr("resume")}</button>
+                  <button className="text-red-600 underline text-xs" disabled={pending} onClick={() => discardHeld(h.id)}>{tr("discardHeld")}</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-green-800">{notice}</div>}
         <div>
           <h2 className="font-bold text-lg mb-2">{tr("billItems", { n: lines.length })}</h2>
           {!lines.length && <p className="text-gray-500">{tr("billEmptyHint")}</p>}
@@ -246,7 +341,7 @@ export default function PosClient({
               return (
                 <li key={l.productId} className="py-2">
                   <div className="flex justify-between gap-2">
-                    <div className="font-semibold leading-tight">{p.name}</div>
+                    <div className="font-semibold leading-tight flex items-center gap-2">{paint && <Swatch color={p.shadeColor} small />}{p.name}</div>
                     <button className="text-red-600 text-sm" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}>✕</button>
                   </div>
                   <div className="flex items-center gap-2 mt-1">
@@ -262,6 +357,17 @@ export default function PosClient({
                     <span className="ms-auto font-bold">{formatRs(lineTotal(p.price, l.qty))}</span>
                   </div>
                   {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: p.qty })}</div>}
+                  {/* SRS PT-04: custom mixing formula for this line (printed on the bill, kept in the customer's record). */}
+                  {paint && (p.shadeName || p.shadeCode) && (
+                    <label className="block mt-1">
+                      <span className="text-xs text-gray-600">🎨 {tr("mixNote")}{p.formula ? ` · ${tr("fromSavedFormula")}` : ""}</span>
+                      <input className="input !py-1 text-sm" placeholder={tr("mixNoteHint")} maxLength={500}
+                        value={l.mixNote ?? ""} onChange={(e) => setMix(p.id, e.target.value)} />
+                    </label>
+                  )}
+                  {showProfit && p.cost !== undefined && p.price < p.cost && (
+                    <div className="text-xs font-semibold text-red-700 mt-1">⚠ {tr("belowCost")} ({formatRs(p.cost)})</div>
+                  )}
                 </li>
               );
             })}
@@ -288,6 +394,7 @@ export default function PosClient({
                     <li key={c.id}>
                       <button className="w-full text-start px-3 py-2 hover:bg-gray-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
                         {c.name} <span className="text-gray-500 text-sm">{c.phone}</span>
+                        {c.type && c.type !== "regular" && <span className="ms-1 text-xs rounded bg-gray-100 px-1">{tr(`ct_${c.type}` as "ct_regular")}</span>}
                       </button>
                     </li>
                   ))}
@@ -306,6 +413,14 @@ export default function PosClient({
             </div>
           )}
         </div>
+
+        {/* Profit panel: helps decide the discount. Never printed on the receipt. */}
+        {showProfit && lines.length > 0 && (
+          <ProfitPanel
+            lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: p.price, cost: p.cost ?? 0, qty: l.qty }; })}
+            discount={discountPaisa}
+          />
+        )}
 
         {/* Discount */}
         <div>
@@ -370,9 +485,72 @@ export default function PosClient({
         <button className="btn-success w-full text-xl py-4" disabled={pending || !lines.length} onClick={() => submit(false)}>
           {pending ? tr("saving") : `✔ ${tr("completeSale")} — ${formatRs(total)}`}
         </button>
-        {lines.length > 0 && <button className="w-full text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>}
+        {lines.length > 0 && !holdOpen && (
+          <div className="flex gap-2">
+            <button className="btn-light flex-1" disabled={pending} onClick={() => setHoldOpen(true)}>⏸ {tr("holdBill")}</button>
+            <button className="flex-1 text-sm text-gray-500 underline" onClick={reset}>{tr("clearBill")}</button>
+          </div>
+        )}
+        {lines.length > 0 && holdOpen && (
+          <div className="rounded-lg border p-2 space-y-2">
+            <input className="input" autoFocus placeholder={tr("holdLabel")} value={holdLabel}
+              onChange={(e) => setHoldLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") hold(); }} />
+            <div className="flex gap-2">
+              <button className="btn-primary flex-1" disabled={pending} onClick={hold}>⏸ {tr("holdBill")}</button>
+              <button className="btn-light" onClick={() => { setHoldOpen(false); setHoldLabel(""); }}>{tr("cancel")}</button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
+  );
+}
+
+function ProfitPanel({ lines, discount }: { lines: { price: number; cost: number; qty: number }[]; discount: number }) {
+  const tr = useT();
+  // The panel can be hidden (e.g. when a customer is looking at the screen); the choice is remembered on this device.
+  const [hidden, setHidden] = useState(() => typeof window !== "undefined" && localStorage.getItem("qh_hide_profit") === "1");
+  const toggle = (h: boolean) => { setHidden(h); try { localStorage.setItem("qh_hide_profit", h ? "1" : "0"); } catch { /* ignore */ } };
+  if (hidden) {
+    return <button className="w-full text-sm text-brand-700 underline text-start" onClick={() => toggle(false)}>👁 {tr("showProfit")}</button>;
+  }
+  const b = billProfit(lines, discount);
+  const loss = b.profitAfterDiscount < 0;
+  return (
+    <div className={`rounded-lg border p-3 space-y-1 ${loss ? "bg-red-50 border-red-300" : "bg-green-50 border-green-200"}`}>
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold">💰 {tr("profitPanel")}</h3>
+        <button className="text-sm text-gray-600 underline" onClick={() => toggle(true)}>{tr("hideProfit")}</button>
+      </div>
+      <Row label={tr("costTotal")} value={formatRs(b.costTotal)} />
+      <Row label={tr("saleTotal")} value={formatRs(b.saleTotal)} />
+      <Row label={tr("profitBeforeDiscount")} value={formatRs(b.profitBeforeDiscount)} />
+      {discount > 0 && <Row label={tr("discount")} value={"− " + formatRs(discount)} />}
+      <div className={`flex justify-between text-xl font-bold border-t pt-1 ${loss ? "text-red-700" : "text-green-700"}`}>
+        <span>{tr("profitAfterDiscount")}</span>
+        <span className="tabular-nums" dir="ltr">{formatRs(b.profitAfterDiscount)}{b.marginPct !== null ? ` (${b.marginPct}%)` : ""}</span>
+      </div>
+      {loss
+        ? <div className="text-sm font-semibold text-red-700">⚠ {tr("lossWarning")}</div>
+        : <div className="text-sm text-gray-700">{tr("maxDiscountNoLoss", { amt: formatRs(b.maxDiscountNoLoss) })}</div>}
+      <div className="text-xs text-gray-500">{tr("profitPanelHint")}</div>
+    </div>
+  );
+}
+
+function Swatch({ color, big, small }: { color?: string | null; big?: boolean; small?: boolean }) {
+  const size = big ? "w-14 h-14" : small ? "w-4 h-4" : "w-8 h-8";
+  return color
+    ? <span className={`${size} shrink-0 rounded border border-gray-300 inline-block`} style={{ backgroundColor: color }} aria-hidden />
+    : <span className={`${size} shrink-0 rounded border border-dashed border-gray-300 bg-gray-50 inline-flex items-center justify-center ${big ? "text-2xl" : "text-xs"}`} aria-hidden>{small ? "" : "🎨"}</span>;
+}
+
+function ShadeLine({ p }: { p: PosProduct }) {
+  if (!p.shadeName && !p.shadeCode) return null;
+  return (
+    <span className="block text-xs font-semibold text-fuchsia-800">
+      {[p.shadeName, p.shadeCode, p.finish].filter(Boolean).join(" · ")}
+    </span>
   );
 }
 

@@ -163,6 +163,118 @@ CREATE TABLE IF NOT EXISTS counters (
   value INTEGER NOT NULL
 );
 
+-- ---------- Login attempts (SRS US-01): every try is recorded, failed ones are shown in Settings ----------
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id         INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  username   TEXT NOT NULL,
+  user_id    INTEGER REFERENCES users(id),
+  success    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON login_attempts(created_at);
+
+-- ---------- Held bills (SRS FR-21): a bill parked while the customer brings more items ----------
+CREATE TABLE IF NOT EXISTS held_bills (
+  id          INTEGER PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  label       TEXT NOT NULL,
+  customer_id INTEGER REFERENCES customers(id),
+  data        TEXT NOT NULL      -- JSON: { lines:[{productId,qty}], discount, customerId }
+);
+
+-- ---------- Customer returns and exchange (SRS FR-28, FR-29) ----------
+-- A return is always made against the original bill. Its value first reduces that bill's
+-- remaining udhaar; anything left is refunded. Stock goes back automatically.
+CREATE TABLE IF NOT EXISTS customer_returns (
+  id               INTEGER PRIMARY KEY,
+  return_no        TEXT NOT NULL UNIQUE,
+  sale_id          INTEGER NOT NULL REFERENCES sales(id),
+  customer_id      INTEGER NOT NULL REFERENCES customers(id),
+  created_at       TEXT NOT NULL,
+  local_date       TEXT NOT NULL,
+  total            INTEGER NOT NULL,              -- value of returned goods (after the bill's discount share)
+  cost_total       INTEGER NOT NULL,              -- purchase cost of returned goods (for profit)
+  udhaar_adjusted  INTEGER NOT NULL DEFAULT 0,    -- part of total taken off the bill's udhaar
+  refund_amount    INTEGER NOT NULL DEFAULT 0,    -- part of total paid back
+  refund_method    TEXT,
+  exchange_sale_id INTEGER REFERENCES sales(id),  -- new bill made in the same exchange
+  reason           TEXT NOT NULL,
+  user_id          INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_returns_sale ON customer_returns(sale_id);
+
+CREATE TABLE IF NOT EXISTS customer_return_items (
+  id           INTEGER PRIMARY KEY,
+  return_id    INTEGER NOT NULL REFERENCES customer_returns(id),
+  sale_item_id INTEGER NOT NULL REFERENCES sale_items(id),
+  product_id   INTEGER NOT NULL REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  quantity     REAL NOT NULL CHECK (quantity > 0),
+  line_total   INTEGER NOT NULL,
+  cost_total   INTEGER NOT NULL
+);
+
+-- ---------- Daily expenses (SRS FR-30). Never deleted; a wrong entry is cancelled with a reason ----------
+CREATE TABLE IF NOT EXISTS expenses (
+  id            INTEGER PRIMARY KEY,
+  created_at    TEXT NOT NULL,
+  local_date    TEXT NOT NULL,
+  category      TEXT NOT NULL,
+  amount        INTEGER NOT NULL CHECK (amount > 0),
+  method        TEXT NOT NULL CHECK (method IN ('cash','card','bank','easypaisa','jazzcash')),
+  note          TEXT,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  cancel_reason TEXT,
+  cancelled_by  INTEGER REFERENCES users(id),
+  cancelled_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(local_date);
+
+-- ---------- Paints section (new SRS section 5): saved mixing formulas per shade and pack size ----------
+CREATE TABLE IF NOT EXISTS paint_formulas (
+  id          INTEGER PRIMARY KEY,
+  brand       TEXT NOT NULL DEFAULT '',
+  shade_code  TEXT NOT NULL DEFAULT '',
+  shade_name  TEXT NOT NULL DEFAULT '',
+  pack_size   TEXT NOT NULL DEFAULT '',
+  base        TEXT,
+  formula     TEXT NOT NULL,
+  notes       TEXT,
+  updated_at  TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (brand, shade_code, shade_name, pack_size)
+);
+
+-- ---------- New SRS section 6: backup (database file + Excel), Google Drive ----------
+-- Small key/value settings (backup time, Google Drive connection). Owner-only screens change them.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS backups (
+  id             INTEGER PRIMARY KEY,
+  created_at     TEXT NOT NULL,
+  local_date     TEXT NOT NULL,
+  kind           TEXT NOT NULL CHECK (kind IN ('manual','auto','before_restore')),
+  db_file        TEXT NOT NULL,          -- file name inside the backup folder
+  xlsx_file      TEXT NOT NULL,
+  db_size        INTEGER NOT NULL DEFAULT 0,
+  xlsx_size      INTEGER NOT NULL DEFAULT 0,
+  drive_status   TEXT NOT NULL DEFAULT 'off' CHECK (drive_status IN ('off','pending','uploaded','failed')),
+  drive_db_id    TEXT,
+  drive_xlsx_id  TEXT,
+  drive_error    TEXT,
+  drive_attempts INTEGER NOT NULL DEFAULT 0,
+  uploaded_at    TEXT,
+  local_deleted  INTEGER NOT NULL DEFAULT 0,
+  user_id        INTEGER REFERENCES users(id)
+);
+
 -- ---------- Phase 2: suppliers & purchases ----------
 CREATE TABLE IF NOT EXISTS suppliers (
   id         INTEGER PRIMARY KEY,

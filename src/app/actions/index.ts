@@ -10,11 +10,18 @@ import { toPaisa } from "@/lib/money";
 import { PermissionError } from "@/lib/permissions";
 import { UserError } from "@/lib/services/actor";
 import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
-import { createCustomer, receiveCustomerPayment } from "@/lib/services/customers";
+import { createCustomer, receiveCustomerPayment, updateCustomer } from "@/lib/services/customers";
 import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
 import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
-import { closeDay } from "@/lib/services/reports";
-import { changePassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import { closeDay, reopenDay } from "@/lib/services/reports";
+import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
+import { addExpense, cancelExpense } from "@/lib/services/expenses";
+import { deleteFormula, saveFormula } from "@/lib/services/paints";
+import {
+  createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
+} from "@/lib/services/backup";
+import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
@@ -53,6 +60,13 @@ export async function loginAction(_prev: ActionResult | null, form: FormData): P
   redirect("/");
 }
 
+/** Opens the idle screen lock with the logged-in user's own password (SRS US-06). */
+export async function unlockScreenAction(password: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const ok = checkOwnPassword(getDb(), user, String(password ?? ""));
+  return ok ? { ok: true, data: null } : { ok: false, error: translateMessage("Password ghalat hai.", user.language) };
+}
+
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
@@ -82,10 +96,39 @@ export async function cancelSaleAction(saleId: number, reason: string) {
 }
 
 // ---------- customers ----------
-export async function createCustomerAction(input: { name: string; phone?: string; notes?: string }) {
+// ---------- held bills (SRS FR-21) ----------
+export async function holdBillAction(input: { label?: string; data: HeldBillData }) {
+  const user = await requireUser();
+  const r = await run(() => holdBill(getDb(), user, input));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function resumeHeldBillAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => resumeHeldBill(getDb(), user, id));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function discardHeldBillAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => discardHeldBill(getDb(), user, id));
+  if (r.ok) revalidatePath("/sale");
+  return r;
+}
+
+export async function createCustomerAction(input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string }) {
   const user = await requireUser();
   const r = await run(() => createCustomer(getDb(), user, input));
   if (r.ok) revalidatePath("/customers");
+  return r;
+}
+
+export async function updateCustomerAction(id: number, input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string }) {
+  const user = await requireUser();
+  const r = await run(() => updateCustomer(getDb(), user, id, input));
+  if (r.ok) revalidatePath("/customers", "layout");
   return r;
 }
 
@@ -106,9 +149,15 @@ export async function receivePaymentAction(_prev: ActionResult<{ remaining: numb
 function productInput(form: FormData) {
   return {
     name: str(form, "name"), code: str(form, "code"), barcode: str(form, "barcode") || null,
+    brand: str(form, "brand") || null, size: str(form, "size") || null,
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
     reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
+    section: (str(form, "section") || "A") as "A" | "paint",
+    paint: {
+      paintType: str(form, "paintType"), shadeName: str(form, "shadeName"), shadeCode: str(form, "shadeCode"), shadeColor: str(form, "shadeColor"),
+      finish: str(form, "finish"), base: str(form, "base"), batchNo: str(form, "batchNo"), expiryDate: str(form, "expiryDate"),
+    },
   };
 }
 
@@ -169,6 +218,118 @@ export async function closeDayAction(_prev: ActionResult<{ expected: number; dif
   const user = await requireUser();
   const r = await run(() => closeDay(getDb(), user, { countedCash: money(form, "counted"), notes: str(form, "notes") }));
   if (r.ok) revalidatePath("/day-close");
+  return r;
+}
+
+export async function reopenDayAction(date: string, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => reopenDay(getDb(), user, date, reason));
+  if (r.ok) revalidatePath("/day-close");
+  return r;
+}
+
+// ---------- customer return / exchange (SRS FR-28, FR-29) ----------
+export async function returnAction(input: ReturnInput) {
+  const user = await requireUser();
+  const r = await run(() => createReturn(getDb(), user, input));
+  if (r.ok) { revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
+  return r;
+}
+
+export async function exchangeAction(input: { ret: ReturnInput; sale: SaleInput }) {
+  const user = await requireUser();
+  const r = await run(() => {
+    const res = exchange(getDb(), user, input);
+    return { returnNo: res.ret.returnNo, refund: res.ret.refund, udhaarAdjusted: res.ret.udhaarAdjusted, saleId: res.sale.saleId, billNo: res.sale.billNo };
+  });
+  if (r.ok) { revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
+  return r;
+}
+
+// ---------- expenses (SRS FR-30) ----------
+export async function addExpenseAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const r = await run(() => addExpense(getDb(), user, {
+    category: str(form, "category"), amount: money(form, "amount"), method: str(form, "method"), note: str(form, "note"),
+  }));
+  if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+export async function cancelExpenseAction(id: number, reason: string) {
+  const user = await requireUser();
+  const r = await run(() => cancelExpense(getDb(), user, id, reason));
+  if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+// ---------- paints: tinting formulas (SRS PT-03) ----------
+export async function saveFormulaAction(_prev: ActionResult<number> | null, form: FormData): Promise<ActionResult<number>> {
+  const user = await requireUser();
+  const r = await run(() => saveFormula(getDb(), user, {
+    brand: str(form, "brand"), shadeCode: str(form, "shadeCode"), shadeName: str(form, "shadeName"), packSize: str(form, "packSize"),
+    base: str(form, "base"), formula: str(form, "formula"), notes: str(form, "notes"),
+  }));
+  if (r.ok) { revalidatePath("/paints"); revalidatePath("/sale"); }
+  return r;
+}
+
+export async function deleteFormulaAction(id: number) {
+  const user = await requireUser();
+  const r = await run(() => deleteFormula(getDb(), user, id));
+  if (r.ok) { revalidatePath("/paints"); revalidatePath("/sale"); }
+  return r;
+}
+
+// ---------- backup, Google Drive, restore (new SRS 6.2) ----------
+export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null }>> {
+  const user = await requireUser();
+  const r = await run(async () => {
+    const db = getDb();
+    const b = createBackup(db, user, "manual");
+    // Sent to Drive straight away when there is internet; otherwise the timer tries again later.
+    const drive = b.drive_status === "pending" ? await uploadPending(db) : null;
+    return { file: b.db_file, drive };
+  });
+  revalidatePath("/backup");
+  return r;
+}
+
+export async function sendBackupsNowAction(): Promise<ActionResult<UploadResult>> {
+  const user = await requireUser("backup.manage");
+  const r = await run(() => uploadPending(getDb()));
+  revalidatePath("/backup");
+  void user;
+  return r;
+}
+
+export async function saveBackupSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { saveBackupSettings(getDb(), user, { auto: form.get("auto") === "1", time: str(form, "time") }); return null; });
+  if (r.ok) revalidatePath("/backup");
+  return r;
+}
+
+export async function disconnectDriveAction() {
+  const user = await requireUser();
+  const r = await run(() => disconnectDrive(getDb(), user));
+  revalidatePath("/backup");
+  return r;
+}
+
+export async function listDriveBackupsAction() {
+  const user = await requireUser();
+  return run(() => listDriveBackups(getDb(), user));
+}
+
+/** After a restore everyone logs in again (the restored data has its own users and passwords). */
+export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; password: string }) {
+  const user = await requireUser();
+  const r = await run(() => restoreBackup(getDb(), user, input));
+  if (r.ok) {
+    (await cookies()).delete("qh_session");
+    revalidatePath("/", "layout");
+  }
   return r;
 }
 

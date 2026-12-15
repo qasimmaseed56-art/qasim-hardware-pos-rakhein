@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
-import { seedIfEmpty } from "./seed";
+import { DEFAULT_UNITS, seedIfEmpty } from "./seed";
 
 /**
  * SQLite database using Node's built-in `node:sqlite` module.
@@ -41,19 +41,81 @@ export function openDb(file: string): DB {
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec(SCHEMA_SQL);
+  migrate(db);
   seedIfEmpty(db);
   return db;
 }
 
+/**
+ * Small, safe upgrades for databases made by an older version. Each step only ADDS
+ * (a column or a list entry), so running it again or on a new database changes nothing.
+ */
+export function migrate(db: DB) {
+  const addColumn = (table: string, column: string, type: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  // SRS FR-04: brand and size on every product.
+  addColumn("products", "brand", "TEXT");
+  addColumn("products", "size", "TEXT");
+  // SRS FR-24: customer address and type.
+  addColumn("customers", "address", "TEXT");
+  addColumn("customers", "customer_type", "TEXT NOT NULL DEFAULT 'regular'");
+  // SRS WF-03: a closed day can be reopened by the Owner with a reason.
+  addColumn("day_closings", "reopened_at", "TEXT");
+  addColumn("day_closings", "reopened_by", "INTEGER REFERENCES users(id)");
+  addColumn("day_closings", "reopen_reason", "TEXT");
+  // New SRS section 2 + 5: two sections (A = Sanitary/Hardware/Electric, paint = Paints) and paint details.
+  const hadSection = (db.prepare("PRAGMA table_info(products)").all() as { name: string }[]).some((c) => c.name === "section");
+  addColumn("products", "section", "TEXT NOT NULL DEFAULT 'A'");
+  if (!hadSection) {
+    // One time, when upgrading: products already in a paint category move to the Paints section.
+    db.exec("UPDATE products SET section = 'paint' WHERE lower(category) LIKE '%paint%'");
+  }
+  addColumn("products", "paint_type", "TEXT");    // wall paint, enamel, primer, distemper, wood polish, thinner, accessory
+  addColumn("products", "shade_name", "TEXT");
+  addColumn("products", "shade_code", "TEXT");
+  addColumn("products", "shade_color", "TEXT");   // #rrggbb for the colour box next to the shade
+  addColumn("products", "finish", "TEXT");        // matt, gloss, semi-gloss, satin
+  addColumn("products", "base", "TEXT");          // base / tinter used for mixing
+  addColumn("products", "batch_no", "TEXT");
+  addColumn("products", "expiry_date", "TEXT");   // YYYY-MM-DD
+  addColumn("sales", "section", "TEXT NOT NULL DEFAULT 'A'");
+  addColumn("sale_items", "mix_note", "TEXT");    // custom-mixed shade: formula and quantity (SRS PT-04)
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
+  // SRS FR-05: units used in this trade (existing shops get the new ones too).
+  const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
+  DEFAULT_UNITS.forEach((u) => insUnit.run(u));
+}
+
 const globalForDb = globalThis as unknown as { __shopDb?: DB };
+
+/** Where the shop database file lives (DATABASE_FILE, default ./data/shop.db). */
+export function dbFilePath(): string {
+  return process.env.DATABASE_FILE ?? path.join(/* turbopackIgnore: true */ process.cwd(), "data", "shop.db");
+}
 
 /** The app's shared database connection. Location can be changed with DATABASE_FILE. */
 export function getDb(): DB {
-  if (!globalForDb.__shopDb) {
-    const file = process.env.DATABASE_FILE ?? path.join(process.cwd(), "data", "shop.db");
-    globalForDb.__shopDb = openDb(file);
-  }
+  if (!globalForDb.__shopDb) globalForDb.__shopDb = openDb(dbFilePath());
   return globalForDb.__shopDb;
+}
+
+/**
+ * Restore (new SRS DT-04): closes the open connection, puts `source` in place of the shop database
+ * and opens it again (new tables/columns are added on open). The caller checks the file and makes a safety copy first.
+ */
+export function replaceDatabaseFile(source: string): DB {
+  const file = dbFilePath();
+  if (path.resolve(source) === path.resolve(file)) throw new Error("Restore file is the live database");
+  const tmp = `${file}.restoring`;
+  fs.copyFileSync(source, tmp);
+  const old = globalForDb.__shopDb;
+  globalForDb.__shopDb = undefined;
+  if (old) { try { old.close(); } catch { /* already closed */ } }
+  for (const ext of ["-wal", "-shm", "-journal"]) fs.rmSync(file + ext, { force: true });
+  fs.renameSync(tmp, file);
+  return getDb();
 }
 
 /** Next sequential number for a named counter (used for bill numbers). Call inside a transaction. */

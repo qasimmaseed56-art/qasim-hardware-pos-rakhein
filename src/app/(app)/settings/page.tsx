@@ -1,7 +1,8 @@
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
-import { listUsers } from "@/lib/services/users";
+import { listFailedLogins, listUsers } from "@/lib/services/users";
+import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { ChangePasswordForm, NewUserForm, RemoveDummyData, UserToggle } from "./SettingsForms";
 
@@ -10,6 +11,7 @@ export default async function SettingsPage() {
   const tr = makeT(user.language);
   const db = getDb();
   const users = listUsers(db, user);
+  const failed = listFailedLogins(db, user, 20);
   const dummy = (db.prepare("SELECT COUNT(*) AS c FROM products WHERE is_dummy = 1 AND active = 1").get() as { c: number }).c;
   return (
     <div className="max-w-5xl space-y-4">
@@ -36,6 +38,18 @@ export default async function SettingsPage() {
       <div className="grid md:grid-cols-2 gap-4">
         <NewUserForm />
         <ChangePasswordForm />
+      </div>
+
+      <div className="card !p-0 overflow-x-auto">
+        <h2 className="font-bold p-4 pb-2">{tr("failedLogins")}</h2>
+        {failed.length ? (
+          <table className="table">
+            <thead><tr><th>{tr("date")}</th><th>{tr("username2")}</th></tr></thead>
+            <tbody>
+              {failed.map((f) => <tr key={f.id}><td>{formatDateTime(f.created_at)}</td><td dir="ltr">{f.username}</td></tr>)}
+            </tbody>
+          </table>
+        ) : <p className="px-4 pb-4 text-gray-500">{tr("failedLoginsNone")}</p>}
       </div>
 
       {dummy > 0 && <RemoveDummyData count={dummy} />}

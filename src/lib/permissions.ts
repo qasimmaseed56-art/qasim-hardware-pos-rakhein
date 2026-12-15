@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   "sale.cancel",
   "sale.view",
   "sale.allow_negative_stock",
+  "sale.view_bill_profit", // profit panel on the New Sale screen (cost, sale, profit of the current bill)
   "product.view",
   "product.manage",        // add / edit / deactivate / change prices
   "product.view_cost",     // purchase price, profit
@@ -21,8 +22,12 @@ export const PERMISSIONS = [
   "report.profit",
   "total_mall.view",
   "day_close.create",
+  "day_close.reopen",      // reopen a closed day (with a reason)
+  "sale.return",           // customer return / exchange against a bill
+  "expense.manage",        // daily expenses
   "purchase.manage",       // suppliers, purchase orders, receiving, supplier payments/returns
   "settings.manage",
+  "backup.manage",         // backup, full Excel download, Google Drive, restore (new SRS DT-08: Owner only)
   "user.manage",
 ] as const;
 
@@ -33,12 +38,17 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   cashier: [
     "sale.create",
     "sale.view",
+    // The shop owner decided (Dec 2026) that whoever runs the counter sees the bill's profit panel,
+    // so they can decide the discount. Remove this line to hide it from a separate cashier later.
+    "sale.view_bill_profit",
     "product.view",
     "customer.view",
     "customer.create",
     "khata.receive_payment",
     "report.basic",
     "day_close.create",
+    "sale.return",
+    "expense.manage",
   ],
 };
 

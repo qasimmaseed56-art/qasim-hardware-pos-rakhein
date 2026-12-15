@@ -5,8 +5,21 @@ import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { rankProducts } from "../search";
 
-export type ProductRow = {
-  id: number; name: string; code: string; barcode: string | null; category: string; unit: string;
+// New SRS section 2: A = Sanitary / Hardware / Electric (together), paint = Paints (separate).
+export const SECTIONS = ["A", "paint"] as const;
+export type Section = (typeof SECTIONS)[number];
+export const PAINT_TYPES = ["wall paint", "enamel", "primer", "distemper", "wood polish", "thinner", "accessory", "other"] as const;
+export const PAINT_FINISHES = ["matt", "gloss", "semi-gloss", "satin"] as const;
+
+/** Paint details (only for products in the Paints section). */
+export type PaintFields = {
+  paint_type: string | null; shade_name: string | null; shade_code: string | null; shade_color: string | null;
+  finish: string | null; base: string | null; batch_no: string | null; expiry_date: string | null;
+};
+
+export type ProductRow = PaintFields & {
+  section: Section;
+  id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; category: string; unit: string;
   purchase_price: number; sale_price: number; quantity: number; reorder_level: number;
   photo_url: string | null; active: number; is_dummy: number; created_at: string; updated_at: string;
 };
@@ -23,7 +36,7 @@ export function visibleProduct(p: ProductRow, actor: Actor): VisibleProduct {
 
 export function listProducts(
   db: DB, actor: Actor,
-  opts: { q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string } = {},
+  opts: { q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string; section?: Section } = {},
 ): VisibleProduct[] {
   assertCan(actor.role, "product.view");
   const where: string[] = [];
@@ -31,6 +44,7 @@ export function listProducts(
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }
+  if (opts.section) { where.push("section = ?"); params.push(opts.section); }
   const sql = `SELECT * FROM products ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY name`;
   let rows = db.prepare(sql).all(...params) as ProductRow[];
   // Text search is done here (not in SQL) so it forgives case, word order and punctuation.
@@ -45,9 +59,19 @@ export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | n
 }
 
 export type ProductInput = {
-  name: string; code: string; barcode?: string | null; category: string; unit: string;
+  name: string; code: string; barcode?: string | null; brand?: string | null; size?: string | null; category: string; unit: string;
   purchasePrice: number; salePrice: number; reorderLevel: number; photoUrl?: string | null;
+  section?: Section;
+  paint?: Partial<{ paintType: string; shadeName: string; shadeCode: string; shadeColor: string; finish: string; base: string; batchNo: string; expiryDate: string }>;
 };
+
+/** Cleans paint details. Non-paint products never keep paint details. */
+function paintValues(input: ProductInput): (string | null)[] {
+  const section = input.section ?? "A";
+  const t = (v?: string) => (section === "paint" && v?.trim() ? v.trim() : null);
+  const p = input.paint ?? {};
+  return [t(p.paintType), t(p.shadeName), t(p.shadeCode), t(p.shadeColor)?.toLowerCase() ?? null, t(p.finish), t(p.base), t(p.batchNo), t(p.expiryDate)];
+}
 
 function validateProductInput(db: DB, input: ProductInput) {
   if (!input.name?.trim()) throw new UserError("Product ka naam zaroori hai.");
@@ -60,6 +84,13 @@ function validateProductInput(db: DB, input: ProductInput) {
     if (!Number.isInteger(v) || v < 0) throw new UserError(`${label} sahi nahi hai.`);
   }
   if (!(input.reorderLevel >= 0)) throw new UserError("Reorder level sahi nahi hai.");
+  const section = input.section ?? "A";
+  if (!SECTIONS.includes(section)) throw new UserError("Section sahi nahi hai.");
+  const p = input.paint ?? {};
+  if (section === "paint") {
+    if (p.shadeColor?.trim() && !/^#[0-9a-fA-F]{6}$/.test(p.shadeColor.trim())) throw new UserError("Rang ka code sahi nahi hai.");
+    if (p.expiryDate?.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(p.expiryDate.trim())) throw new UserError("Expiry date sahi nahi hai.");
+  }
 }
 
 export function createProduct(db: DB, actor: Actor, input: ProductInput & { openingQty: number }): number {
@@ -72,11 +103,14 @@ export function createProduct(db: DB, actor: Actor, input: ProductInput & { open
   return db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
     const r = db.prepare(
-      `INSERT INTO products(name, code, barcode, category, unit, purchase_price, sale_price, quantity, reorder_level, photo_url, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO products(name, code, barcode, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, photo_url,
+                            section, paint_type, shade_name, shade_code, shade_color, finish, base, batch_no, expiry_date, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
-      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
-      input.purchasePrice, input.salePrice, input.openingQty, input.reorderLevel, input.photoUrl?.trim() || null, now, now,
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.size?.trim() || null,
+      input.category.trim(), input.unit,
+      input.purchasePrice, input.salePrice, input.openingQty, input.reorderLevel, input.photoUrl?.trim() || null,
+      input.section ?? "A", ...paintValues(input), now, now,
     );
     const id = Number(r.lastInsertRowid);
     if (input.openingQty > 0) {
@@ -100,13 +134,19 @@ export function updateProduct(db: DB, actor: Actor, id: number, input: ProductIn
   db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)").run(input.category.trim());
     db.prepare(
-      `UPDATE products SET name=?, code=?, barcode=?, category=?, unit=?, purchase_price=?, sale_price=?, reorder_level=?, photo_url=?, updated_at=?
+      `UPDATE products SET name=?, code=?, barcode=?, brand=?, size=?, category=?, unit=?, purchase_price=?, sale_price=?, reorder_level=?, photo_url=?,
+         section=?, paint_type=?, shade_name=?, shade_code=?, shade_color=?, finish=?, base=?, batch_no=?, expiry_date=?, updated_at=?
        WHERE id=?`,
     ).run(
-      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.category.trim(), input.unit,
-      input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null, nowIso(), id,
+      input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.size?.trim() || null,
+      input.category.trim(), input.unit,
+      input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null,
+      input.section ?? before.section ?? "A", ...paintValues({ ...input, section: input.section ?? before.section }), nowIso(), id,
     );
     const priceChanged = before.purchase_price !== input.purchasePrice || before.sale_price !== input.salePrice;
+    if (input.section && input.section !== before.section) {
+      audit(db, { userId: actor.id, action: "product.section_change", target: `product:${id}`, before: { section: before.section }, after: { section: input.section } });
+    }
     audit(db, {
       userId: actor.id, action: priceChanged ? "product.price_change" : "product.update", target: `product:${id}`,
       before: { name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price },

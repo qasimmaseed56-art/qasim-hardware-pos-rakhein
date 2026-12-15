@@ -11,7 +11,8 @@ describe("CSV product import", () => {
       "code,name,category,unit,purchase_price,sale_price,quantity,reorder_level,barcode\n" +
       "N1,New one,Tools,piece,100,150,5,1,\n" +
       "EXIST,Clash,Tools,piece,1,2,3,0,\n" +
-      "N2,Bad unit,Tools,gallon,100,150,5,1,\n" +
+      // "gallon" became a valid unit with the new SRS (FR-05), so "tola" is used as the bad unit here.
+      "N2,Bad unit,Tools,tola,100,150,5,1,\n" +
       "N3,,Tools,piece,abc,150,5,1,\n" +
       '"N4","Pipe, 1"" PVC",Pipes,feet,"1,200",1500,10,2,\n';
     expect(() => validateImport(db, cashier, csv)).toThrow(/ijazat/);

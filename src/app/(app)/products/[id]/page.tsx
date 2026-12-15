@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
-import { getProduct, listCategories, listUnits, stockHistory } from "@/lib/services/products";
+import { getProduct, listCategories, listUnits, PAINT_FINISHES, PAINT_TYPES, stockHistory } from "@/lib/services/products";
 import { formatDateTime } from "@/lib/time";
 import { makeT, type LabelKey } from "@/lib/i18n";
 import { Badge, Rs } from "@/components/ui";
@@ -27,6 +27,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{p.name}</h1>
         {!p.active && <Badge color="red">{tr("inactive")}</Badge>}
+        {p.section === "paint" ? <Badge color="amber">🎨 {tr("sectionPaint")}</Badge> : <Badge color="blue">🔧 {tr("sectionA")}</Badge>}
         {p.is_dummy ? <Badge>{tr("dummy")}</Badge> : null}
         {manage && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
         {manage && !edit && <a href={`?edit=1`} className="btn-light">✏️ {tr("edit")}</a>}
@@ -34,10 +35,12 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       {edit && manage ? (
         <ProductForm
-          categories={listCategories(db)} units={listUnits(db)}
+          categories={listCategories(db)} units={listUnits(db)} paintTypes={PAINT_TYPES} finishes={PAINT_FINISHES}
           initial={{
-            id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", category: p.category, unit: p.unit,
+            id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", brand: p.brand ?? "", size: p.size ?? "", category: p.category, unit: p.unit,
             purchasePrice: money(p.purchase_price ?? 0), salePrice: money(p.sale_price), reorderLevel: String(p.reorder_level), photoUrl: p.photo_url ?? "",
+            section: p.section, paintType: p.paint_type ?? "", shadeName: p.shade_name ?? "", shadeCode: p.shade_code ?? "",
+            shadeColor: p.shade_color ?? "", finish: p.finish ?? "", base: p.base ?? "", batchNo: p.batch_no ?? "", expiryDate: p.expiry_date ?? "",
           }}
         />
       ) : (
@@ -46,6 +49,19 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <Field label={tr("code")} value={p.code} />
           <Field label={tr("pfBarcode")} value={p.barcode ?? "-"} />
           <Field label={tr("category")} value={p.category} />
+          {p.brand && <Field label={tr("brand")} value={p.brand} />}
+          {p.size && <Field label={tr("size")} value={p.size} />}
+          {p.section === "paint" && (p.shade_name || p.shade_code) && (
+            <Field label={tr("shade")} value={<span className="inline-flex items-center gap-2">
+              {p.shade_color && <span className="w-5 h-5 rounded border inline-block" style={{ backgroundColor: p.shade_color }} />}
+              {[p.shade_name, p.shade_code].filter(Boolean).join(" · ")}
+            </span>} />
+          )}
+          {p.section === "paint" && p.paint_type && <Field label={tr("paintType")} value={tr(`pt_${p.paint_type.replace(/[^a-z]/g, "_")}` as LabelKey)} />}
+          {p.section === "paint" && p.finish && <Field label={tr("finish")} value={p.finish} />}
+          {p.section === "paint" && p.base && <Field label={tr("base")} value={p.base} />}
+          {p.section === "paint" && p.batch_no && <Field label={tr("batchNo")} value={p.batch_no} />}
+          {p.section === "paint" && p.expiry_date && <Field label={tr("expiry")} value={p.expiry_date} />}
           <Field label={tr("stock")} value={<span className={p.quantity <= p.reorder_level ? "text-red-600" : ""}>{p.quantity} {p.unit}</span>} />
           <Field label={tr("reorderShort")} value={String(p.reorder_level)} />
           <Field label={tr("salePrice")} value={<Rs v={p.sale_price} />} />

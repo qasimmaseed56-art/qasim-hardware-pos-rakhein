@@ -23,3 +23,18 @@ export function formatRs(paisa: number): string {
 export function lineTotal(unitPricePaisa: number, qty: number): number {
   return Math.round(unitPricePaisa * qty);
 }
+
+/** Profit numbers for the bill being made (all paisa). Used by the profit panel on the New Sale screen. */
+export function billProfit(lines: { price: number; cost: number; qty: number }[], discount: number) {
+  const saleTotal = lines.reduce((s, l) => s + lineTotal(l.price, l.qty), 0);
+  const costTotal = lines.reduce((s, l) => s + lineTotal(l.cost, l.qty), 0);
+  const profitBeforeDiscount = saleTotal - costTotal;
+  const profitAfterDiscount = profitBeforeDiscount - discount;
+  return {
+    saleTotal, costTotal, profitBeforeDiscount, profitAfterDiscount,
+    /** Largest discount that still does not sell below purchase cost. */
+    maxDiscountNoLoss: Math.max(0, profitBeforeDiscount),
+    /** Profit after discount as a percent of the purchase cost (null when cost is 0). */
+    marginPct: costTotal > 0 ? Math.round((profitAfterDiscount / costTotal) * 1000) / 10 : null,
+  };
+}

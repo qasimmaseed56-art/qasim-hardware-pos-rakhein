@@ -5,13 +5,15 @@ import { lineTotal } from "../money";
 import { addDays, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
+import { assertDayOpen } from "./daylock";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export type SaleInput = {
   clientTxnId: string;                       // unique id made by the browser; repeats are ignored
-  items: { productId: number; quantity: number }[];
+  items: { productId: number; quantity: number; mixNote?: string | null }[]; // mixNote: custom-mixed paint formula (SRS PT-04)
+  section?: "A" | "paint";                   // which billing screen made the bill (new SRS section 2); default A
   discount: number;                          // paisa
   customerId: number | null;                 // null = walk-in
   payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
@@ -47,10 +49,15 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
 
   if (!input.items?.length) throw new UserError("Bill mein koi item nahi hai.");
   const merged = new Map<number, number>();
+  const mixNotes = new Map<number, string>();
   for (const it of input.items) {
     if (!(it.quantity > 0) || !Number.isFinite(it.quantity)) throw new UserError("Quantity sahi nahi hai.");
     merged.set(it.productId, round3((merged.get(it.productId) ?? 0) + it.quantity));
+    const note = typeof it.mixNote === "string" ? it.mixNote.trim().slice(0, 500) : "";
+    if (note && !mixNotes.has(it.productId)) mixNotes.set(it.productId, note);
   }
+  const section = input.section ?? "A";
+  if (section !== "A" && section !== "paint") throw new UserError("Section sahi nahi hai.");
   const discount = input.discount ?? 0;
   if (!Number.isInteger(discount) || discount < 0) throw new UserError("Discount sahi nahi hai.");
   for (const p of input.payments ?? []) {
@@ -72,6 +79,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
   return db.transaction((): SaleResult => {
     const now = createdAt;
     const today = localDate(new Date(createdAt));
+    // A bill made offline already happened, so it is still recorded (and audited below).
+    if (!offline) assertDayOpen(db, today);
     const getProduct = db.prepare("SELECT * FROM products WHERE id = ?");
 
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
@@ -79,6 +88,12 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     for (const [productId, qty] of merged) {
       const p = getProduct.get(productId) as ProductRow | undefined;
       if (!p || (!p.active && !offline)) throw new UserError("Bill mein aik product ab available nahi hai.");
+      // A paint item never goes on a Section A bill, and the other way round (SRS 2.1).
+      if ((p.section ?? "A") !== section) {
+        throw new UserError(section === "paint"
+          ? `"${p.name}" Paints ka item nahi hai. Ye Sanitary / Hardware / Electric bill mein banayein.`
+          : `"${p.name}" Paints ka item hai. Ye Paints bill mein banayein.`);
+      }
       if (offline) {
         // Use the price the customer was charged on the offline device.
         const price = offline.prices[String(productId)];
@@ -127,15 +142,15 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     const saleId = Number(
       db.prepare(
         `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,
-                           paid_amount, change_given, credit_amount, due_date, sync_status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                           paid_amount, change_given, credit_amount, due_date, sync_status, section)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(billNo, input.clientTxnId, now, today, actor.id, customerId, subtotal, discount, total,
-        total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced").lastInsertRowid,
+        total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced", section).lastInsertRowid,
     );
 
     const insItem = db.prepare(
-      `INSERT INTO sale_items(sale_id, product_id, product_name, unit, quantity, sale_price, cost_price, line_total)
-       VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO sale_items(sale_id, product_id, product_name, unit, quantity, sale_price, cost_price, line_total, mix_note)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
     );
     const updQty = db.prepare("UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?");
     const insMove = db.prepare(
@@ -143,7 +158,11 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
        VALUES (?,?, 'sale', ?, ?, ?, ?, ?)`,
     );
     for (const l of lines) {
-      insItem.run(saleId, l.p.id, l.p.name, l.p.unit, l.qty, l.p.sale_price, l.p.purchase_price, l.total);
+      // The bill keeps the shade next to the name, so the receipt shows it (SRS workflow "Selling paint").
+      const shade = l.p.section === "paint" && (l.p.shade_name || l.p.shade_code)
+        ? ` [${[l.p.shade_name, l.p.shade_code].filter(Boolean).join(" ")}${l.p.finish ? ", " + l.p.finish : ""}]` : "";
+      const lineName = shade && !l.p.name.includes(shade.trim()) ? l.p.name + shade : l.p.name;
+      insItem.run(saleId, l.p.id, lineName, l.p.unit, l.qty, l.p.sale_price, l.p.purchase_price, l.total, mixNotes.get(l.p.id) ?? null);
       const balance = round3(l.p.quantity - l.qty);
       updQty.run(balance, now, l.p.id);
       insMove.run(l.p.id, now, -l.qty, balance, billNo,
@@ -184,6 +203,7 @@ function summarize(db: DB, saleId: number) {
 }
 
 export type SaleItemView = {
+  mix_note?: string | null;
   id: number; product_id: number; product_name: string; unit: string; quantity: number; sale_price: number;
   line_total: number; cost_price?: number; profit?: number;
 };
@@ -192,7 +212,7 @@ export type SaleView = {
   id: number; bill_no: string; created_at: string; local_date: string; user_name: string;
   customer_id: number; customer_name: string; customer_phone: string | null; is_walkin: number;
   subtotal: number; discount: number; total: number; paid_amount: number; change_given: number;
-  credit_amount: number; credit_paid: number; due_date: string | null; status: string;
+  credit_amount: number; credit_paid: number; due_date: string | null; status: string; section: "A" | "paint";
   cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null;
   items: SaleItemView[]; payments: { method: string; amount: number }[];
   profit?: number;
@@ -212,7 +232,7 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
   const items = rawItems.map((i) => {
     const base: SaleItemView = {
       id: i.id, product_id: i.product_id, product_name: i.product_name, unit: i.unit, quantity: i.quantity,
-      sale_price: i.sale_price, line_total: i.line_total,
+      sale_price: i.sale_price, line_total: i.line_total, mix_note: i.mix_note ?? null,
     };
     if (showCost) {
       base.cost_price = i.cost_price;
@@ -264,12 +284,16 @@ export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string)
     if (s.credit_paid > 0) {
       throw new UserError("Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.");
     }
+    if (db.prepare("SELECT 1 FROM customer_returns WHERE sale_id = ?").get(saleId)) {
+      throw new UserError("Is bill par wapsi ho chuki hai, is liye ye cancel nahi ho sakta.");
+    }
     const now = nowIso();
     const today = localDate();
     const r = db.prepare(
       "UPDATE sales SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=? WHERE id=? AND status='completed'",
     ).run(reason.trim(), actor.id, now, saleId);
     if (r.changes !== 1) throw new UserError("Bill cancel nahi ho saka.");
+    assertDayOpen(db, today);
 
     const items = db.prepare("SELECT product_id, quantity FROM sale_items WHERE sale_id = ?").all(saleId) as { product_id: number; quantity: number }[];
     for (const it of items) {

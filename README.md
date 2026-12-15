@@ -63,7 +63,8 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 | | Owner | Cashier |
 |---|---|---|
 | Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
-| See purchase price / profit / Total Mall | ✅ | ❌ |
+| Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ✅ (owner's choice; remove `sale.view_bill_profit` from Cashier to hide it) |
+| See purchase price / profit / Total Mall elsewhere (products, reports) | ✅ | ❌ |
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
 | Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |
 | Cancel a saved bill (with reason) | ✅ | ❌ |
@@ -83,13 +84,40 @@ For a completely fresh start (deletes everything!): stop the app, delete the `da
 
 ## 4. Backup and restore
 
-```bash
-npm run backup        # creates backups/shop-YYYY-MM-DD_HHMM.db (safe while the app is running)
-```
+Open **💾 Backup** in the menu (Owner only). Every backup is two files with the date in the name, kept in `backups/`:
+the **database file** (`shop-….db`, everything, used to restore) and an **Excel file** (`qasim-hardware-….xlsx`, to look at)
+with the sheets from the new SRS: Stock – Section A, Stock – Paints, Sales, Purchases, Customers & Udhaar, Suppliers & Payables,
+Expenses, Day Closing (money in rupees).
 
-Copy the `backups/` folder to a USB / Google Drive regularly.
-**Restore:** stop the app, copy a backup file to `data/shop.db` (and delete `data/shop.db-wal` / `data/shop.db-shm` if present), start the app.
-Test a restore once so you know it works.
+* **Backup now** and **Download Excel** buttons.
+* **Daily automatic backup** at the time you choose (default 21:30). If the PC was off at that time, it is made as soon as the app runs that day.
+* **Google Drive**: once connected, every backup goes to the folder *Qasim Hardware POS Backup* in your own Drive (shared with nobody;
+  the app can only see files it made). No internet? Billing goes on; waiting backups are sent by themselves when the internet is back.
+  Once a backup is on Drive, only the newest 30 are kept on the PC; Drive keeps all of them.
+* **Restore**: press *Restore* next to a backup (on this PC or in the Google Drive list) and type your password.
+  A copy of the current data is saved first ("Before restore"), so a restore can be undone. Everyone logs in again afterwards.
+* Without the app running (e.g. it does not start): stop it, then `npm run restore -- backups/shop-….db`.
+  `npm run backup` still makes a database copy from the command line.
+
+### Setting up Google Drive (one time, about 10 minutes, on the shop PC)
+
+1. Open <https://console.cloud.google.com/> with the shop owner's Google account and create a project (e.g. "Qasim Hardware POS").
+2. *APIs & Services → Library* → search **Google Drive API** → **Enable**.
+3. *Google Auth platform* (OAuth consent screen): app name "Qasim Hardware POS", user type **External**, your email. Under *Data access* add the scope
+   `.../auth/drive.file`. Under *Audience* press **Publish app** (status *In production*). This scope needs no Google review;
+   while the app is still "Testing", Google stops the access after 7 days.
+4. *Clients → Create client* → type **Desktop app** → Create. Copy the **Client ID** and **Client secret**.
+5. Put them in `.env.local` next to the app and restart it:
+   ```
+   GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=....
+   ```
+6. On the shop PC open **http://localhost:3000/backup** → **Connect Google Drive** → choose the account → Allow
+   (Google may say the app is not verified: *Advanced → Go to Qasim Hardware POS*). The page shows "Connected".
+
+**New or repaired computer:** install the app, use the same two lines in `.env.local`, log in with the first password,
+connect the same Google account on the Backup page, press *Show list* under "Backups on Google Drive" and restore the newest one.
+Then log in with your usual password.
 
 ## 5. Tests
 
@@ -107,7 +135,7 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 ## 6. What is in this version
 
 **Phase 1**
-* **Fixed side menu** in the order from the spec; minimal dashboard (New Sale, Search, Add Product, today's sales, collect-today).
+* **Fixed side menu** in the order from the spec; minimal dashboard (big billing buttons, Search, Add Product, today's sales, collect-today).
 * **New Sale**: search by name/code/barcode (a barcode scanner that “types + Enter” works), photo/list cards, +/- quantity,
   walk-in or saved customer, add customer inline, manual discount, cash/card/bank/Easypaisa/JazzCash, split payment,
   change calculation, udhaar with 7/15/30-day due date, stock warning, unique bill numbers (`QH-000001`), 80 mm receipt print/reprint.
@@ -133,10 +161,55 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Barcode labels**: pick products and how many labels; prints 50 × 25 mm labels with a Code 128 barcode (the product barcode, or its code),
   name and price. Any USB scanner reads them straight into the New Sale search box.
 
+**New SRS — step 1** (Dec 2026, building on both specifications)
+* **Bill profit panel** on New Sale: purchase total, sale total, profit before/after discount, the most discount without loss; never printed.
+* **Hold bill**: park a bill (with a name/note) and continue it later; nothing is sold until it is completed.
+* **Screen lock** after 5 minutes without use (`LOCK_MINUTES` in `.env.local`, 0 = off); the half-made bill stays; the user's own password opens it.
+* **Wrong password attempts** are recorded and listed in Settings (the password itself is never saved).
+* **Brand and size** on products (form, list, search, CSV import columns `brand`, `size`; old files still work).
+* **Units** added: pair, packet, gram, gallon (existing shops get them automatically).
+* **Customer type** (regular, contractor, shopkeeper, walk-in) and **address**; customer details can be edited.
+* **Below-cost warning** on the product form and on the bill.
+* **Receipt** shows the customer's total remaining udhaar and "Aap ko Rs X discount mila!".
+
+**New SRS — step 2**
+* **Customer return** against the original bill (*Saved Bills → bill → Return / Exchange*): pick how many come back and a reason.
+  Stock goes back; the value (bill discount shared over items, in whole rupees) first clears that bill's udhaar, the rest is paid back.
+  Never more than was sold; a bill with a return can no longer be cancelled.
+* **Exchange**: the returned items and the new items on one screen; the screen shows what to take from or give to the customer.
+  If the new bill fails (e.g. no stock), nothing is saved.
+* **Expenses** menu: rent, electricity, transport, tea, repairs, salary, other. Cancelled with a reason, never deleted.
+* **Reports**: customer returns, expenses, profit after returns and **net profit after expenses**.
+* **Day closing**: full day summary; cash expenses and cash refunds are taken out of the expected cash.
+  After closing, nothing new can be saved for that day until the Owner reopens it with a reason (bills synced from offline devices still arrive).
+
+**New SRS — step 3: Paints section**
+* **Two sections**: *Sanitary / Hardware / Electric* and *Paints*. Two big coloured buttons on the dashboard and in the menu.
+  Each product belongs to one section; a bill has items from one section only. Paints bills have their own colour.
+  When upgrading, products in a category with "paint" in its name move to Paints once (you can move any product later on its edit page).
+* **Paint details** on the product: paint type, shade name, shade code, colour (for a colour box), finish, base, batch no., expiry.
+  Make each pack size (1 L, 4 L, gallon) its own product with the same brand + shade; they show together as one shade.
+* **Paints bill**: colour boxes, search by shade name/code/brand/size (an exact shade code adds the tin straight away),
+  and a **mixing / formula note** on each tinted line, filled from the saved formula. The note prints on the receipt and is kept in the customer's khata.
+* **Paints page**: all shades with stock per pack size, a page per shade, **tinting formulas** (Owner adds/changes; same shade + pack is updated, not duplicated),
+  **expiry list** (expired or within 60 days) and **paint low stock**. The dashboard shows a small alert when there is any.
+* **Reports** for the whole shop, Section A or Paints, plus **most sold shades and pack sizes**. **Day closing** shows cash per section.
+  Customer khata shows the Section A / Paints share of the udhaar. Exchange stays in the original bill's section.
+
+**New SRS — step 4: Backup on Google Drive**
+* Database file + Excel sheets (SRS 6.1) on the PC and on the owner's Google Drive; daily automatic backup at the owner's time;
+  sent later when there is no internet; every backup kept with its date; restore from the PC or from Drive with the Owner's password
+  and a safety copy first; full Excel download. Owner only. See section 4.
+
+### Specifications and plan
+
+All specifications live in [`docs/`](docs/README.md): the original blueprint, the new SRS (PDF), the decisions where they differ,
+the build order, and the owner's **AI Basic Actions** list for Phase 3 ([docs/AI-ACTIONS-SPEC.md](docs/AI-ACTIONS-SPEC.md)).
+
 ### Not yet (next phases)
 
 * Automatic WhatsApp sending (needs an approved WhatsApp Business setup), product photo upload (now a photo link).
-* AI Assistant and MCP server — **Phase 3**.
+* AI Assistant and MCP server — **Phase 3**, exactly as listed in [docs/AI-ACTIONS-SPEC.md](docs/AI-ACTIONS-SPEC.md).
 
 ## 7. Project layout
 
