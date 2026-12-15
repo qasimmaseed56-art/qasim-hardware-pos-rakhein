@@ -113,7 +113,7 @@ describe("Paints section: billing", () => {
     expect(() => completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: p, quantity: 1 }], discount: 0, customerId: null, payments: pay(115000) }))
       .toThrow(/Paints ka item hai\. Ye Paints bill mein banayein/);
     expect(() => completeSale(db, cashier, { clientTxnId: txn(), section: "paint", items: [{ productId: a, quantity: 1 }], discount: 0, customerId: null, payments: pay(2000) }))
-      .toThrow(/Paints ka item nahi hai/);
+      .toThrow(/Hardware \/ Sanitary ka item hai/);
     expect(() => completeSale(db, cashier, { clientTxnId: txn(), section: "paint", items: [{ productId: a, quantity: 1 }, { productId: p, quantity: 1 }], discount: 0, customerId: null, payments: pay(117000) }))
       .toThrow();
   });

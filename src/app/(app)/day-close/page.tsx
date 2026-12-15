@@ -1,3 +1,4 @@
+import { SECTION_META, SECTIONS } from "@/lib/sections";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
@@ -41,17 +42,14 @@ export default async function DayClosePage() {
       {/* New SRS section 2: cash of each section separately, then the shop's shared cash out. */}
       <div className="card">
         <h2 className="font-bold mb-2">{tr("cashBySection")}</h2>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div className="rounded-lg bg-brand-50 p-3">
-            <div className="font-semibold">🔧 {tr("sectionA")}</div>
-            <Line label={tr("dsTotalSale")} v={d.bySection.A.sale} />
-            <Line label={tr("cashLabel")} v={d.bySection.A.cash} />
-          </div>
-          <div className="rounded-lg bg-fuchsia-50 p-3">
-            <div className="font-semibold">🎨 {tr("sectionPaint")}</div>
-            <Line label={tr("dsTotalSale")} v={d.bySection.paint.sale} />
-            <Line label={tr("cashLabel")} v={d.bySection.paint.cash} />
-          </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {SECTIONS.map((s) => (
+            <div key={s} className={`rounded-lg p-3 ${s === "paint" ? "bg-fuchsia-50" : s === "electric" ? "bg-amber-50" : "bg-brand-50"}`}>
+              <div className="font-semibold">{SECTION_META[s].icon} {tr(SECTION_META[s].label)}</div>
+              <Line label={tr("dsTotalSale")} v={d.bySection[s].sale} />
+              <Line label={tr("cashLabel")} v={d.bySection[s].cash} />
+            </div>
+          ))}
           <div className="rounded-lg bg-gray-50 p-3">
             <div className="font-semibold">🏪 {tr("sharedCash")}</div>
             <Line label={tr("sharedCashOut")} v={d.bySection.sharedCash} />

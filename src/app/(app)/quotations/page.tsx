@@ -1,3 +1,4 @@
+import { SECTION_META } from "@/lib/sections";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -38,7 +39,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold">{r.quote_no}<div className="text-xs text-gray-500">{r.section === "paint" ? `🎨 ${tr("sectionPaint")}` : `🔧 ${tr("sectionA")}`}</div></td>
+                <td className="font-semibold">{r.quote_no}<div className="text-xs text-gray-500">{`${SECTION_META[r.section].icon} ${tr(SECTION_META[r.section].label)}`}</div></td>
                 <td className="text-sm">{formatDateTime(r.created_at)}<div className="text-xs text-gray-500">{tr("validUntil", { date: r.valid_until })}</div></td>
                 <td>{r.customer_name ?? "—"}<div className="text-xs text-gray-500">{r.customer_phone}</div></td>
                 <td className="text-end"><Rs v={r.total} /><div className="text-xs text-gray-500">{tr("heldItems", { n: r.items_count })}</div></td>

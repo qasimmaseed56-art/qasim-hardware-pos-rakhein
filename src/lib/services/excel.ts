@@ -3,6 +3,7 @@ import { assertCan } from "../permissions";
 import { buildXlsx, type Sheet } from "../xlsx";
 import type { Actor } from "./actor";
 import { cashBySection } from "./reports";
+import { parseSection, SECTION_META } from "../sections";
 
 // New SRS 6.1: the Excel sheets saved on Google Drive (and downloadable by the Owner, DT-02 / DT-08).
 // Money is in rupees (numbers, so Excel can add them up). Everything here is read-only.
@@ -13,9 +14,17 @@ export function shopSheets(db: DB): Sheet[] {
   type P = Record<string, string | number | null>;
   const products = db.prepare("SELECT * FROM products ORDER BY section, category, name").all() as P[];
   const stockA: Sheet = {
-    name: "Stock - Section A",
+    name: "Stock - Hardware & Sanitary",
     header: ["Code", "Name", "Brand", "Size", "Category", "Unit", "Quantity", "Reorder level", "Purchase price (Rs)", "Sale price (Rs)", "Stock value at cost (Rs)", "Barcode", "Active"],
-    rows: products.filter((p) => p.section !== "paint").map((p) => [
+    rows: products.filter((p) => p.section !== "paint" && p.section !== "electric").map((p) => [
+      p.code, p.name, p.brand, p.size, p.category, p.unit, p.quantity, p.reorder_level, rs(p.purchase_price as number), rs(p.sale_price as number),
+      rs(Math.round((p.purchase_price as number) * (p.quantity as number))), p.barcode, p.active ? "Yes" : "No",
+    ]),
+  };
+  const stockElectric: Sheet = {
+    name: "Stock - Electric",
+    header: stockA.header,
+    rows: products.filter((p) => p.section === "electric").map((p) => [
       p.code, p.name, p.brand, p.size, p.category, p.unit, p.quantity, p.reorder_level, rs(p.purchase_price as number), rs(p.sale_price as number),
       rs(Math.round((p.purchase_price as number) * (p.quantity as number))), p.barcode, p.active ? "Yes" : "No",
     ]),
@@ -42,7 +51,7 @@ export function shopSheets(db: DB): Sheet[] {
     header: ["Bill no.", "Date", "Section", "Customer", "Items", "Subtotal (Rs)", "Discount (Rs)", "Total (Rs)", "Paid at sale (Rs)", "Udhaar (Rs)",
       "Udhaar paid later (Rs)", "Returned (Rs)", "Payment type", "Status", "Cancel reason", "Made by"],
     rows: sales.map((s) => [
-      s.bill_no, s.local_date, s.section === "paint" ? "Paints" : "A", s.customer_name, s.items, rs(s.subtotal as number), rs(s.discount as number),
+      s.bill_no, s.local_date, SECTION_META[parseSection(s.section, "A")].excelName, s.customer_name, s.items, rs(s.subtotal as number), rs(s.discount as number),
       rs(s.total as number), rs(s.paid_amount as number), rs(s.credit_amount as number), rs(s.credit_paid as number), rs(s.returned as number),
       s.methods, s.status, s.cancel_reason, s.user_name,
     ]),
@@ -73,15 +82,16 @@ export function shopSheets(db: DB): Sheet[] {
     `SELECT c.*,
        COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s WHERE s.customer_id = c.id AND s.status='completed'), 0) AS balance,
        COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s WHERE s.customer_id = c.id AND s.status='completed' AND s.section='paint'), 0) AS balance_paint,
+       COALESCE((SELECT SUM(s.credit_amount - s.credit_paid) FROM sales s WHERE s.customer_id = c.id AND s.status='completed' AND s.section='electric'), 0) AS balance_electric,
        (SELECT MIN(s.due_date) FROM sales s WHERE s.customer_id = c.id AND s.status='completed' AND s.credit_amount > s.credit_paid) AS next_due,
        (SELECT MAX(s.local_date) FROM sales s WHERE s.customer_id = c.id) AS last_bill
      FROM customers c WHERE c.is_walkin = 0 ORDER BY balance DESC, c.name`,
   ).all() as P[];
   const customerSheet: Sheet = {
     name: "Customers & Udhaar",
-    header: ["Name", "Phone", "Type", "Address", "Udhaar total (Rs)", "Section A (Rs)", "Paints (Rs)", "Next due date", "Last bill", "Notes"],
+    header: ["Name", "Phone", "Type", "Address", "Udhaar total (Rs)", "Hardware (Rs)", "Electric (Rs)", "Paints (Rs)", "Next due date", "Last bill", "Notes"],
     rows: customers.map((c) => [
-      c.name, c.phone, c.customer_type, c.address, rs(c.balance as number), rs((c.balance as number) - (c.balance_paint as number)), rs(c.balance_paint as number),
+      c.name, c.phone, c.customer_type, c.address, rs(c.balance as number), rs((c.balance as number) - (c.balance_paint as number) - (c.balance_electric as number)), rs(c.balance_electric as number), rs(c.balance_paint as number),
       c.next_due, c.last_bill, c.notes,
     ]),
   };
@@ -116,16 +126,16 @@ export function shopSheets(db: DB): Sheet[] {
   ).all() as P[];
   const closingSheet: Sheet = {
     name: "Day Closing",
-    header: ["Date", "Section A sale (Rs)", "Section A cash (Rs)", "Paints sale (Rs)", "Paints cash (Rs)", "Supplier cash + expenses (Rs)",
+    header: ["Date", "Hardware sale (Rs)", "Hardware cash (Rs)", "Electric sale (Rs)", "Electric cash (Rs)", "Paints sale (Rs)", "Paints cash (Rs)", "Supplier cash + expenses (Rs)",
       "Total cash expected (Rs)", "Counted (Rs)", "Difference (Rs)", "Notes", "Closed by", "Reopened", "Reopen reason"],
     rows: closings.map((d) => {
       const c = cashBySection(db, d.local_date as string);
-      return [d.local_date, rs(c.A.sale), rs(c.A.cash), rs(c.paint.sale), rs(c.paint.cash), rs(c.sharedCash),
+      return [d.local_date, rs(c.A.sale), rs(c.A.cash), rs(c.electric.sale), rs(c.electric.cash), rs(c.paint.sale), rs(c.paint.cash), rs(c.sharedCash),
         rs(d.expected_cash as number), rs(d.counted_cash as number), rs(d.difference as number), d.notes, d.user_name, d.reopened_at ? "Yes" : "", d.reopen_reason];
     }),
   };
 
-  return [stockA, stockPaint, salesSheet, purchaseSheet, customerSheet, supplierSheet, expenseSheet, closingSheet];
+  return [stockA, stockElectric, stockPaint, salesSheet, purchaseSheet, customerSheet, supplierSheet, expenseSheet, closingSheet];
 }
 
 /** The full Excel file. Owner only (DT-08). */

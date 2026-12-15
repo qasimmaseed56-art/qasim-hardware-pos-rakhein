@@ -5,8 +5,9 @@ import { makeT } from "@/lib/i18n";
 import { formatRs } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { dashboardData } from "@/lib/services/dashboard";
-import { expiringPaints, lowStockPaints } from "@/lib/services/paints";
+import { expiringPaints } from "@/lib/services/paints";
 import { Rs } from "@/components/ui";
+import { SECTION_META, SECTIONS, saleHref } from "@/lib/sections";
 
 // Dashboard (spec 3.3 + new SRS UI-03): two big billing buttons, a few shortcuts and small indicators.
 export default async function Dashboard({ searchParams }: PageProps<"/">) {
@@ -15,43 +16,45 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const tr = makeT(user.language);
   const db = getDb();
   const d = dashboardData(db, user);
-  const paintAlerts = can(user.role, "product.view") ? { expiring: expiringPaints(db, user).length, low: lowStockPaints(db, user).length } : null;
+  const expiring = can(user.role, "product.view") ? expiringPaints(db, user).length : 0;
 
-  const tile = (href: string, icon: string, label: string, primary = false) => (
-    <Link href={href} className={`card flex flex-col items-center justify-center gap-3 py-10 text-center hover:shadow-md transition ${primary ? "bg-brand-600 text-white border-brand-600" : ""}`}>
-      <span className="text-5xl" aria-hidden>{icon}</span>
-      <span className="text-xl font-bold">{label}</span>
-    </Link>
-  );
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       {sp.denied && <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{tr("noPermission")}</div>}
-      {/* New SRS section 2 / UI-03: two big billing buttons, one for each section, each in its own colour. */}
-      <div className="grid gap-4 sm:grid-cols-2 mb-4">
-        <Link href="/sale" className="card flex flex-col items-center justify-center gap-2 py-10 text-center hover:shadow-md transition bg-brand-600 text-white border-brand-600">
-          <span className="text-5xl" aria-hidden>🔧🚿💡</span>
-          <span className="text-2xl font-bold">{tr("sectionA")}</span>
-          <span className="opacity-90">{tr("newSale")}</span>
-        </Link>
-        <Link href="/sale?section=paint" className="card flex flex-col items-center justify-center gap-2 py-10 text-center hover:shadow-md transition bg-gradient-to-r from-fuchsia-700 to-orange-500 text-white border-fuchsia-700">
-          <span className="text-5xl" aria-hidden>🎨</span>
-          <span className="text-2xl font-bold">{tr("sectionPaint")}</span>
-          <span className="opacity-90">{tr("newSale")}</span>
-        </Link>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {tile("/products", "🔍", tr("searchProduct"))}
-        {tile("/paints", "🎨", tr("paintsHome"))}
-        {can(user.role, "product.manage") ? tile("/products/new", "➕", tr("addProduct")) : tile("/customers", "👥", tr("customers"))}
+      {/* Three separate parts of the shop. The big area opens that section's bill; the links below open its stock, bills and report. */}
+      <div className="grid gap-4 md:grid-cols-3 mb-4">
+        {SECTIONS.map((s) => {
+          const m = SECTION_META[s];
+          return (
+            <div key={s} className="card !p-0 overflow-hidden">
+              <Link href={saleHref(s)} className={`flex flex-col items-center justify-center gap-1 py-8 text-center text-white hover:opacity-95 transition ${m.hero}`}>
+                <span className="text-5xl" aria-hidden>{m.icon}</span>
+                <span className="text-2xl font-bold">{tr(m.label)}</span>
+                <span className="opacity-90">🧾 {tr("newSale")}</span>
+              </Link>
+              <div className="px-4 py-3 text-sm space-y-2">
+                {d.sales && <div className="flex justify-between"><span className="text-gray-500">{tr("todaySales")}</span><b><Rs v={d.sales[s]} /></b></div>}
+                {d.lowStock && d.lowStock.bySection[s] > 0 && (
+                  <Link href={`/products?section=${s}&low=1`} className="block text-red-700 underline">📦 {tr("lowStockAlert", { n: d.lowStock.bySection[s] })}</Link>
+                )}
+                <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t">
+                  <Link className="underline text-brand-700" href={`/products?section=${s}`}>📦 {tr("stockShort")}</Link>
+                  <Link className="underline text-brand-700" href={`/bills?section=${s}`}>📄 {tr("billsShort")}</Link>
+                  {d.sales && <Link className="underline text-brand-700" href={`/reports?section=${s}`}>📊 {tr("reportShort")}</Link>}
+                  {s === "paint" && <Link className="underline text-brand-700" href="/paints">🌈 {tr("shadesShort")}</Link>}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
       {/* New SRS FR-01/FR-02: small cards under the big buttons. Each card opens the screen with the details. */}
       <div className="mt-4 grid gap-3 grid-cols-2 lg:grid-cols-4">
         {d.sales && (
           <Link href="/reports" className="card hover:shadow-md">
-            <div className="text-gray-500 text-sm">{tr("todaySales")}</div>
+            <div className="text-gray-500 text-sm">🧮 {tr("todayTotalSale")}</div>
             <div className="text-2xl font-bold"><Rs v={d.sales.total} /></div>
-            <div className="text-xs text-gray-600">{tr("sectionA")}: {formatRs(d.sales.A)} · {tr("sectionPaint")}: {formatRs(d.sales.paint)}</div>
             <div className="text-xs text-gray-500">{tr("billsCount", { n: d.sales.bills })}</div>
           </Link>
         )}
@@ -113,14 +116,12 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         ].filter(Boolean);
         return alerts.length ? <div className="mt-4 grid gap-3 md:grid-cols-2">{alerts}</div> : null;
       })()}
-      {paintAlerts && (paintAlerts.expiring > 0 || paintAlerts.low > 0) && (
+      {expiring > 0 && (
         <Link href="/paints?tab=alerts" className="card mt-4 block hover:shadow-md border-amber-300 bg-amber-50">
-          <div className="font-semibold">🎨 {tr("paintAlerts")}</div>
-          <div className="text-sm text-gray-700">
-            {tr("paintExpiringN", { n: paintAlerts.expiring })} · {tr("paintLowN", { n: paintAlerts.low })}
-          </div>
+          <div className="font-semibold">🎨 {tr("paintExpiringN", { n: expiring })}</div>
         </Link>
       )}
+
     </div>
   );
 }

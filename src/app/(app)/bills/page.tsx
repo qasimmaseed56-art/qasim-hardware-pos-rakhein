@@ -1,3 +1,4 @@
+import { parseSection, SECTION_META, SECTIONS } from "@/lib/sections";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -19,7 +20,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   // Filters that the report totals link to (new SRS FR-36: click a total to see its bills).
   const filter: SaleListFilter = {
     q, from: from || undefined, to: to || undefined,
-    section: str("section") === "A" || str("section") === "paint" ? (str("section") as "A" | "paint") : undefined,
+    section: parseSection(str("section"), undefined),
     status: str("status") === "cancelled" ? "cancelled" : str("status") === "completed" ? "completed" : undefined,
     udhaar: str("udhaar") === "1", discount: str("discount") === "1",
     userId: Number(str("user")) || undefined, productId: Number(str("product")) || undefined,
@@ -28,7 +29,6 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   const userName = filter.userId ? (db.prepare("SELECT name FROM users WHERE id = ?").get(filter.userId) as { name: string } | undefined)?.name : undefined;
   const productName = filter.productId ? (db.prepare("SELECT name FROM products WHERE id = ?").get(filter.productId) as { name: string } | undefined)?.name : undefined;
   const chips = [
-    filter.section && (filter.section === "paint" ? `🎨 ${tr("sectionPaint")}` : `🔧 ${tr("sectionA")}`),
     filter.status === "cancelled" && tr("cancelled"),
     filter.status === "completed" && tr("billsCompleted"),
     filter.udhaar && tr("udhaar"),
@@ -41,6 +41,20 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   return (
     <div className="max-w-6xl">
       <h1 className="page-title">{tr("bills")}</h1>
+      {/* Each section's bills on its own tab; other filters stay. */}
+      <div className="flex flex-wrap gap-2 mb-3">
+        {([undefined, ...SECTIONS] as const).map((s) => {
+          const qs = new URLSearchParams();
+          for (const k of ["q", "from", "to", "status", "udhaar", "discount", "user", "product"]) if (str(k)) qs.set(k, str(k));
+          if (s) qs.set("section", s);
+          return (
+            <Link key={s ?? "all"} href={`/bills?${qs}`}
+              className={`btn ${filter.section === s ? (s ? SECTION_META[s].button : "bg-slate-800 text-white") : "bg-white border"}`}>
+              {s ? `${SECTION_META[s].icon} ${tr(SECTION_META[s].label)}` : `🏪 ${tr("allSections")}`}
+            </Link>
+          );
+        })}
+      </div>
       <form className="flex flex-wrap gap-2 mb-4">
         <LiveSearch placeholder={tr("billSearchPh")} className="input !w-72" />
         <input type="date" name="from" defaultValue={from} className="input !w-44" aria-label={tr("from")} />
@@ -64,7 +78,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
               <tr key={r.id} className="hover:bg-gray-50">
                 <td><Link className="text-brand-700 font-semibold underline" href={`/bills/${r.id}`}>{r.bill_no}</Link></td>
                 <td className="text-sm">{formatDateTime(r.created_at)}</td>
-                <td>{r.customer_name}{r.section === "paint" && <span className="ms-1 text-xs">🎨</span>}</td>
+                <td>{r.customer_name}<span className="ms-1 text-xs" title={tr(SECTION_META[r.section]?.label ?? "sectionA")}>{SECTION_META[r.section]?.icon}</span></td>
                 <td className="text-end"><Rs v={r.subtotal} /></td>
                 <td className="text-end"><Rs v={r.discount} /></td>
                 <td className="text-end font-semibold"><Rs v={r.total} /></td>

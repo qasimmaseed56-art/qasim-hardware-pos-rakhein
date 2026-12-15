@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { completeSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
+import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
@@ -25,7 +26,7 @@ export type FromQuote = {
   id: number; quoteNo: string; customerId: number | null; discount: number; expired: boolean;
   lines: { productId: number; qty: number; price: number; mixNote: string | null }[];
 };
-export type Section = "A" | "paint";
+export type { Section } from "@/lib/sections";
 type Customer = { id: number; name: string; phone: string | null; balance: number; type?: string };
 export type HeldSummary = { id: number; createdAt: string; label: string; customerName: string | null; items: number };
 type Line = { productId: number; qty: number; mixNote?: string; price?: number /* quoted price (FR-22) */ };
@@ -157,7 +158,7 @@ export default function PosClient({
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
     setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
-    if (fromQuote) router.replace(section === "paint" ? "/sale?section=paint" : "/sale");
+    if (fromQuote) router.replace(saleHref(section));
     setTimeout(() => searchRef.current?.focus(), 0);
   }
 
@@ -296,17 +297,21 @@ export default function PosClient({
     <div className="grid gap-4 lg:grid-cols-[1fr_440px]">
       {/* Product finder */}
       <section className="min-w-0">
-        {/* Two separate billing sections (new SRS section 2), each with its own colour. */}
-        <div className={`flex flex-wrap items-center gap-3 mb-3 rounded-xl px-4 py-3 text-white ${paint ? "bg-gradient-to-r from-fuchsia-700 to-orange-500" : "bg-brand-600"}`}>
-          <span className="text-3xl" aria-hidden>{paint ? "🎨" : "🔧"}</span>
+        {/* Three separate bills (Hardware & Sanitary, Electric, Paints), each with its own colour and products. */}
+        <div className={`flex flex-wrap items-center gap-3 mb-3 rounded-xl px-4 py-3 text-white ${SECTION_META[section].hero}`}>
+          <span className="text-3xl" aria-hidden>{SECTION_META[section].icon}</span>
           <div>
-            <h1 className="text-2xl font-bold leading-tight">{paint ? tr("paintSaleTitle") : tr("saleTitle")}</h1>
-            <div className="text-sm opacity-90">{paint ? tr("sectionPaint") : tr("sectionA")}</div>
+            <h1 className="text-2xl font-bold leading-tight">{tr("saleTitle")}</h1>
+            <div className="text-sm opacity-90">{tr(SECTION_META[section].label)}</div>
           </div>
-          <Link href={paint ? "/sale" : "/sale?section=paint"} className="ms-auto rounded-lg bg-white/20 hover:bg-white/30 px-3 py-1.5 text-sm font-semibold">
-            {paint ? `🔧 ${tr("sectionA")}` : `🎨 ${tr("sectionPaint")}`}
-          </Link>
-          <Link href="/bills" className="underline text-sm">{tr("oldBills")}</Link>
+          <div className="ms-auto flex flex-wrap gap-2">
+            {SECTIONS.filter((s) => s !== section).map((s) => (
+              <Link key={s} href={saleHref(s)} className="rounded-lg bg-white/20 hover:bg-white/30 px-3 py-1.5 text-sm font-semibold">
+                {SECTION_META[s].icon} {tr(SECTION_META[s].label)}
+              </Link>
+            ))}
+          </div>
+          <Link href={`/bills?section=${section}`} className="underline text-sm">{tr("oldBills")}</Link>
         </div>
         <div className="relative">
           <input

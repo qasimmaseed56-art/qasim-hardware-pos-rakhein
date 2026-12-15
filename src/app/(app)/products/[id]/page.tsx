@@ -1,3 +1,4 @@
+import { SECTION_META } from "@/lib/sections";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -29,7 +30,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{p.name}</h1>
         {!p.active && <Badge color="red">{tr("inactive")}</Badge>}
-        {p.section === "paint" ? <Badge color="amber">🎨 {tr("sectionPaint")}</Badge> : <Badge color="blue">🔧 {tr("sectionA")}</Badge>}
+        <Badge color={SECTION_META[p.section].badge}>{SECTION_META[p.section].icon} {tr(SECTION_META[p.section].label)}</Badge>
         {p.is_dummy ? <Badge>{tr("dummy")}</Badge> : null}
         {manage && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
         {manage && !edit && <a href={`?edit=1`} className="btn-light">✏️ {tr("edit")}</a>}

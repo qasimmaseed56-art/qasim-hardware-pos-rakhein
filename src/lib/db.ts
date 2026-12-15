@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { ELECTRIC_CATEGORY_SQL } from "./sections";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
@@ -65,12 +66,18 @@ export function migrate(db: DB) {
   addColumn("day_closings", "reopened_at", "TEXT");
   addColumn("day_closings", "reopened_by", "INTEGER REFERENCES users(id)");
   addColumn("day_closings", "reopen_reason", "TEXT");
-  // New SRS section 2 + 5: two sections (A = Sanitary/Hardware/Electric, paint = Paints) and paint details.
+  // New SRS section 2 + 5: sections (A = Hardware & Sanitary, paint = Paints; electric added below) and paint details.
   const hadSection = (db.prepare("PRAGMA table_info(products)").all() as { name: string }[]).some((c) => c.name === "section");
   addColumn("products", "section", "TEXT NOT NULL DEFAULT 'A'");
   if (!hadSection) {
     // One time, when upgrading: products already in a paint category move to the Paints section.
     db.exec("UPDATE products SET section = 'paint' WHERE lower(category) LIKE '%paint%'");
+  }
+  // Owner's decision (15 Dec 2026): Electric becomes its own section. Once, electrical products move there.
+  const moved = db.prepare("SELECT value FROM app_settings WHERE key = 'migr_electric_section'").get();
+  if (!moved) {
+    db.exec(`UPDATE products SET section = 'electric' WHERE section = 'A' AND ${ELECTRIC_CATEGORY_SQL}`);
+    db.prepare("INSERT INTO app_settings(key, value, updated_at) VALUES ('migr_electric_section', '1', ?)").run(new Date().toISOString());
   }
   addColumn("products", "paint_type", "TEXT");    // wall paint, enamel, primer, distemper, wood polish, thinner, accessory
   addColumn("products", "shade_name", "TEXT");

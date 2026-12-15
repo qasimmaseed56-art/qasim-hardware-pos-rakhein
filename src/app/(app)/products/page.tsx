@@ -1,3 +1,4 @@
+import { parseSection, SECTION_META, SECTIONS } from "@/lib/sections";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -15,7 +16,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   const category = typeof sp.category === "string" ? sp.category : "";
   const low = sp.low === "1";
   const inactive = sp.inactive === "1";
-  const section = sp.section === "A" || sp.section === "paint" ? sp.section : undefined;
+  const section = parseSection(sp.section, undefined);
   const db = getDb();
   const products = listProducts(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive, section });
   const showCost = can(user.role, "product.view_cost");
@@ -26,7 +27,19 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
         <h1 className="text-2xl font-bold me-auto">{tr("products")}</h1>
         {manage && <Link href="/labels" className="btn-light">{tr("printLabels")}</Link>}
         {manage && <Link href="/products/import" className="btn-light">{tr("csvImport")}</Link>}
-        {manage && <Link href="/products/new" className="btn-primary">{tr("newProduct")}</Link>}
+        {manage && <Link href={section ? `/products/new?section=${section}` : "/products/new"} className="btn-primary">{tr("newProduct")}</Link>}
+      </div>
+      {/* Each section's stock on its own tab. */}
+      <div className="flex flex-wrap gap-2 mb-3">
+        {([undefined, ...SECTIONS] as const).map((s) => {
+          const qs = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(low && { low: "1" }), ...(inactive && { inactive: "1" }), ...(s && { section: s }) });
+          return (
+            <Link key={s ?? "all"} href={`/products?${qs}`}
+              className={`btn ${section === s ? (s ? SECTION_META[s].button : "bg-slate-800 text-white") : "bg-white border"}`}>
+              {s ? `${SECTION_META[s].icon} ${tr(SECTION_META[s].label)}` : `🏪 ${tr("allSections")}`}
+            </Link>
+          );
+        })}
       </div>
       <form className="flex flex-wrap gap-2 mb-4 items-center">
         <LiveSearch placeholder={tr("productSearchPh")} />
@@ -34,11 +47,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           <option value="">{tr("allCategories")}</option>
           {listCategories(db).map((c) => <option key={c}>{c}</option>)}
         </select>
-        <select name="section" defaultValue={section ?? ""} className="input !w-56">
-          <option value="">{tr("allSections")}</option>
-          <option value="A">🔧 {tr("sectionA")}</option>
-          <option value="paint">🎨 {tr("sectionPaint")}</option>
-        </select>
+        {section && <input type="hidden" name="section" value={section} />}
         <label className="flex items-center gap-1"><input type="checkbox" name="low" value="1" defaultChecked={low} /> {tr("lowOnly")}</label>
         {manage && <label className="flex items-center gap-1"><input type="checkbox" name="inactive" value="1" defaultChecked={inactive} /> {tr("showInactive")}</label>}
         <button className="btn-primary">{tr("search")}</button>
@@ -60,7 +69,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
                       {[p.brand, p.size, p.section === "paint" ? [p.shade_name, p.shade_code].filter(Boolean).join(" ") : null].filter(Boolean).join(" · ")}
                     </div>
                   )}
-                  {p.section === "paint" && <span className="ms-2"><Badge color="amber">🎨</Badge></span>}
+                  {!section && <span className="ms-2 text-sm" title={tr(SECTION_META[p.section].label)}>{SECTION_META[p.section].icon}</span>}
                   {p.is_dummy ? <span className="ms-2"><Badge>{tr("dummy")}</Badge></span> : null}
                   {!p.active && <span className="ms-2"><Badge color="red">{tr("off")}</Badge></span>}
                 </td>

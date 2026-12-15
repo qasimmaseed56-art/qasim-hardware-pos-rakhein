@@ -7,14 +7,15 @@ import { logoutAction, setLanguageAction } from "@/app/actions";
 import { LANGS } from "@/lib/i18n";
 import { useT } from "./I18n";
 
-export type NavItem = { href: string; label: string; icon: string; soon?: boolean };
+/** `group` starts a new labelled block in the menu (the label is shown once, above its first item). */
+export type NavItem = { href: string; label: string; icon: string; soon?: boolean; group?: string };
 
-export default function Sidebar({ items, extra, userName, role, lang }: { items: NavItem[]; extra: NavItem[]; userName: string; role: string; lang: string }) {
+export default function Sidebar({ items, userName, role, lang }: { items: NavItem[]; userName: string; role: string; lang: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const tr = useT();
   const search = useSearchParams();
-  const all = [...items, ...extra];
+  const all = items;
   // A link with a query (e.g. /sale?section=paint) is active only when the query matches;
   // the plain link with the same path (/sale) is then not active.
   const queryMatches = (href: string) => {
@@ -33,7 +34,7 @@ export default function Sidebar({ items, extra, userName, role, lang }: { items:
       key={it.href}
       href={it.href}
       onClick={() => setOpen(false)}
-      className={`flex items-center gap-3 rounded-lg px-3 py-3 text-[1.02rem] font-medium ${
+      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[1.02rem] font-medium ${
         isActive(it.href) ? "bg-brand-600 text-white" : "text-gray-200 hover:bg-white/10"
       }`}
     >
@@ -56,8 +57,16 @@ export default function Sidebar({ items, extra, userName, role, lang }: { items:
           <div className="text-lg font-bold leading-tight">{tr("shopName")}</div>
           <div className="text-xs text-gray-400">{tr("shopSub")}</div>
         </div>
-        <nav className="flex flex-col gap-1">{items.map(link)}</nav>
-        <div className="mt-4 border-t border-white/10 pt-3 flex flex-col gap-1">{extra.map(link)}</div>
+        <nav className="flex flex-col gap-0.5">
+          {items.map((it, i) => (
+            <div key={it.href}>
+              {it.group && it.group !== items[i - 1]?.group && (
+                <div className={`px-3 pb-1 text-[0.7rem] font-semibold uppercase tracking-wide text-gray-400 ${i ? "mt-3 pt-3 border-t border-white/10" : ""}`}>{it.group}</div>
+              )}
+              {link(it)}
+            </div>
+          ))}
+        </nav>
         <div className="mt-auto pt-4 border-t border-white/10 px-2 text-sm">
           <div className="font-semibold">{userName}</div>
           <div className="text-gray-400 mb-2">{role}</div>
