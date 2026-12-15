@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     { href: "/paints", label: tr("paintShadesMenu"), icon: "palette" as const, group: gShop },
     { href: "/customers", label: tr("customers"), icon: "users" as const, group: gShop },
     ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "truck" as const, group: gShop }] : []),
-    { href: "/bills", label: tr("billHistory"), icon: "file" as const, group: gAcc },
+    { href: "/bills", label: tr("billsAll"), icon: "file" as const, group: gAcc },
     ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "wallet" as const, group: gAcc }] : []),
     { href: "/day-close", label: tr("dayClose"), icon: "lock" as const, group: gAcc },
     { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "chart" as const, group: gAcc },

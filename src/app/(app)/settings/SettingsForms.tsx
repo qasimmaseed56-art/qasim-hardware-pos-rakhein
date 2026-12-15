@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { changePasswordAction, createUserAction, removeDummyDataAction, setUserActiveAction } from "@/app/actions";
+import { changePasswordAction, createUserAction, removeDummyDataAction, setUserActiveAction, setUserPasswordAction } from "@/app/actions";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
 
@@ -50,6 +50,31 @@ export function UserToggle({ id, active }: { id: number; active: boolean }) {
       })}>{active ? tr("turnOff") : tr("turnOn")}</button>
       {err && <span className="text-red-700 text-sm ml-2">{err}</span>}
     </span>
+  );
+}
+
+/** Owner gives a login a new password (each login has its own password). */
+export function SetPasswordButton({ id, name }: { id: number; name: string }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
+  if (!open) return <button className="text-sm underline" onClick={() => { setOpen(true); setMsg(null); }}>{tr("setPassword")}</button>;
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => {
+        const r = await setUserPasswordAction(id, pw);
+        if (r.ok) { setMsg({ ok: true, text: tr("pwSetFor", { name }) }); setPw(""); setOpen(false); }
+        else setMsg({ ok: false, text: r.error });
+      });
+    }}>
+      <input type="password" className="input !w-44 !py-1" placeholder={tr("pwMin")} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" autoFocus aria-label={tr("newPw")} />
+      <button className="btn-primary btn-sm" disabled={pending}>{tr("save")}</button>
+      <button type="button" className="btn-light btn-sm" onClick={() => setOpen(false)}>{tr("cancel")}</button>
+      {msg && <span className={`text-sm ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.text}</span>}
+    </form>
   );
 }
 

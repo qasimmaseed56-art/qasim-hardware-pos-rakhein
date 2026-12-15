@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import bcrypt from "bcryptjs";
+import { openDb } from "@/lib/db";
+import { ensureDefaultCashier } from "@/lib/seed";
+import { completeSale, listSales } from "@/lib/services/sales";
+import { createCustomer, customerKhata } from "@/lib/services/customers";
+import { moneyMix, myDay, salesByDay, topItems } from "@/lib/services/dashboard";
+import { setUserPassword, setUserActive, usersWithDefaultPassword, verifyLogin } from "@/lib/services/users";
+import { billText, waLink, waNumber } from "@/lib/share";
+import { setup, txn } from "./helpers";
+
+describe("owner and cashier logins (15 Dec 2026)", () => {
+  it("makes one Cashier login with its own password, once per database", () => {
+    const db = openDb(":memory:");
+    ensureDefaultCashier(db);
+    const row = db.prepare("SELECT id, role, password_hash FROM users WHERE username = 'cashier'").get() as { id: number; role: string; password_hash: string };
+    expect(row.role).toBe("cashier");
+    expect(bcrypt.compareSync("cashier123", row.password_hash)).toBe(true);
+    expect(verifyLogin(db, "cashier", "owner123")).toBeNull();
+    // Turned off by the Owner: not made again.
+    setUserActive(db, { id: 1, role: "owner", name: "Owner" }, row.id, false);
+    ensureDefaultCashier(db);
+    expect((db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'cashier'").get() as { c: number }).c).toBe(1);
+  });
+
+  it("owner can set the cashier's password; the starting-password reminder then goes away", () => {
+    const db = openDb(":memory:");
+    ensureDefaultCashier(db);
+    const owner = { id: 1, role: "owner" as const, name: "Owner" };
+    const cashierId = (db.prepare("SELECT id FROM users WHERE username = 'cashier'").get() as { id: number }).id;
+    expect(usersWithDefaultPassword(db, owner).map((u) => u.username).sort()).toEqual(["cashier", "owner"]);
+    setUserPassword(db, owner, cashierId, "counter-2026");
+    expect(verifyLogin(db, "cashier", "counter-2026")).toEqual({ id: cashierId });
+    expect(usersWithDefaultPassword(db, owner).map((u) => u.username)).toEqual(["owner"]);
+    expect(() => setUserPassword(db, { id: cashierId, role: "cashier", name: "C" }, 1, "hacked1")).toThrow(/ijazat/);
+    expect(() => setUserPassword(db, owner, cashierId, "123")).toThrow(/6/);
+  });
+});
+
+describe("part payment and the bills list", () => {
+  it("5,000 bill with 2,500 paid: 2,500 goes to the khata, and the bill shows under Part paid / Still to collect", () => {
+    const { db, owner, cashier, product } = setup();
+    const pid = product("P1", 3000, 5000, 10);
+    const cid = createCustomer(db, cashier, { name: "Ahmed", phone: "0300-1234567" });
+    const part = completeSale(db, cashier, {
+      clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: cid,
+      payments: [{ method: "cash", amount: 250000 }], dueDays: 15,
+    });
+    expect(part.credit).toBe(250000);
+    expect(customerKhata(db, owner, cid)!.customer.balance).toBe(250000);
+    const full = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 500000 }] });
+    const credit = completeSale(db, owner, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: cid, payments: [], dueDays: 7 });
+
+    const ids = (pay: "paid" | "partial" | "credit" | "due") => listSales(db, owner, { pay }).map((r) => r.id).sort();
+    expect(ids("paid")).toEqual([full.saleId]);
+    expect(ids("partial")).toEqual([part.saleId]);
+    expect(ids("credit")).toEqual([credit.saleId]);
+    expect(ids("due")).toEqual([part.saleId, credit.saleId].sort());
+    const row = listSales(db, owner, {}).find((r) => r.id === part.saleId)!;
+    expect(row.paid_amount).toBe(250000);
+    expect(row.customer_phone).toBe("0300-1234567");
+    expect(listSales(db, owner, { userId: cashier.id }).map((r) => r.id).sort()).toEqual([part.saleId, full.saleId].sort());
+  });
+});
+
+describe("dashboard charts", () => {
+  it("cashier sees only their own day; owner gets 14 days with profit, top items and money mix", () => {
+    const { db, owner, cashier, product } = setup();
+    const pid = product("D1", 600, 1000, 50);
+    const cid = createCustomer(db, owner, { name: "Bilal", phone: "03001112223" });
+    completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 100000 }], dueDays: 7 });
+    completeSale(db, owner, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "easypaisa", amount: 100000 }] });
+
+    const me = myDay(db, cashier);
+    expect(me.bills).toBe(1);
+    expect(me.sales).toBe(200000);
+    expect(me.udhaar).toBe(100000);
+    expect(me.received).toBe(100000);
+    expect(me.byHour.reduce((a, h) => a + h.sales, 0)).toBe(200000);
+
+    const days = salesByDay(db, owner, 14);
+    expect(days).toHaveLength(14);
+    expect(days[13].sales).toBe(300000);
+    expect(days[13].profit).toBe(120000);
+    expect(salesByDay(db, cashier, 14)[13].profit).toBeUndefined();
+    expect(topItems(db, owner, 7, 5)[0]).toMatchObject({ id: pid, amount: 300000, qty: 3 });
+    expect(Object.fromEntries(moneyMix(db, owner, 7).map((m) => [m.key, m.amount]))).toEqual({ cash: 100000, easypaisa: 100000, udhaar: 100000 });
+  });
+});
+
+describe("sending a bill", () => {
+  it("turns Pakistani numbers into WhatsApp numbers and writes the bill text", () => {
+    expect(waNumber("0300-1234567")).toBe("923001234567");
+    expect(waNumber("+92 300 1234567")).toBe("923001234567");
+    expect(waNumber("3001234567")).toBe("923001234567");
+    expect(waNumber("0300")).toBeNull();
+    expect(waLink("hi", null)).toBe("https://wa.me/?text=hi");
+    const t = billText({ bill_no: "B-1", date: "15 Dec", customer_name: "Ali", total: 500000, discount: 0, paid: 250000, remaining: 250000, due_date: "2026-12-30",
+      items: [{ name: "Tap", qty: 1, unit: "piece", total: 500000 }] });
+    expect(t).toContain("Total: Rs 5,000");
+    expect(t).toContain("Ada kiye: Rs 2,500");
+    expect(t).toContain("Baqi (udhaar): Rs 2,500");
+    expect(t).toContain("Tap × 1 piece");
+  });
+});

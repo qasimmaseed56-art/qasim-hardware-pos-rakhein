@@ -1,11 +1,12 @@
 import type { DB } from "../db";
-import { can } from "../permissions";
+import { assertCan, can } from "../permissions";
 import { isSection, type Section } from "../sections";
-import { localDate } from "../time";
+import { addDays, localDate } from "../time";
 import type { Actor } from "./actor";
 import { dueReminders } from "./customers";
 import { listSuppliers, totalPayables } from "./purchases";
-import { expectedCash } from "./reports";
+import { bestSelling } from "./insights";
+import { expectedCash, salesSummary } from "./reports";
 
 /**
  * New SRS FR-01..FR-03: the small cards and alerts under the big billing buttons.
@@ -67,4 +68,85 @@ export function dashboardData(db: DB, actor: Actor, today = localDate()) {
     : null;
 
   return { sales, cashInDrawer, udhaar, lowStock, payables, openQuotes };
+}
+
+// ---------- Charts on the Owner and Cashier dashboards (owner's request, 15 Dec 2026) ----------
+
+export type DayPoint = { date: string; sales: number; bills: number; profit?: number };
+
+/** Sale of each of the last `days` days (today last), days with no sale included as 0. Profit only for the Owner. */
+export function salesByDay(db: DB, actor: Actor, days = 14, today = localDate()): DayPoint[] {
+  assertCan(actor.role, "report.basic");
+  const from = addDays(today, -(days - 1));
+  const s = salesSummary(db, actor, from, today);
+  const byDate = new Map(s.daily.map((d) => [d.date, d]));
+  const out: DayPoint[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(from, i);
+    const d = byDate.get(date);
+    const p: DayPoint = { date, sales: d?.netSales ?? 0, bills: d?.bills ?? 0 };
+    if (can(actor.role, "report.profit")) p.profit = d?.profit ?? 0;
+    out.push(p);
+  }
+  return out;
+}
+
+/** How the money of the last `days` days came in: each payment method, plus the udhaar given on bills. */
+export function moneyMix(db: DB, actor: Actor, days = 7, today = localDate()) {
+  assertCan(actor.role, "report.basic");
+  const s = salesSummary(db, actor, addDays(today, -(days - 1)), today);
+  const methods = (["cash", "easypaisa", "jazzcash", "bank", "card"] as const)
+    .map((m) => ({ key: m as string, amount: Math.max(0, s.receivedByMethod[m] ?? 0) }));
+  return [...methods, { key: "udhaar", amount: s.udhaarGiven }].filter((r) => r.amount > 0);
+}
+
+/** Top items of the last `days` days by amount sold. */
+export function topItems(db: DB, actor: Actor, days = 7, limit = 5, today = localDate()) {
+  return bestSelling(db, actor, addDays(today, -(days - 1)), today, undefined, 500)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, limit)
+    .map((r) => ({ id: r.product_id, name: r.name, amount: r.amount, qty: r.qty, unit: r.unit }));
+}
+
+/** This month so far (Owner): sale, profit after returns, expenses and what is left. */
+export function monthSoFar(db: DB, actor: Actor, today = localDate()) {
+  assertCan(actor.role, "report.profit");
+  const s = salesSummary(db, actor, today.slice(0, 8) + "01", today);
+  return { sales: s.netSales, profit: s.profit ?? 0, expenses: s.expenses, netProfit: s.netProfit ?? 0, bills: s.bills };
+}
+
+/** Pakistan time is UTC+5 all year, so the shop hour of a bill is its UTC hour + 5. */
+const shopHour = (iso: string) => (new Date(iso).getUTCHours() + 5) % 24;
+
+/** Cashier's own day: bills they made today, money they took, udhaar they gave, sale per hour, latest bills. */
+export function myDay(db: DB, actor: Actor, today = localDate()) {
+  assertCan(actor.role, "sale.view");
+  const bills = db.prepare(
+    `SELECT s.id, s.bill_no, s.created_at, s.total, s.paid_amount, s.credit_amount, s.section, s.status, c.name AS customer_name
+     FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.user_id = ? AND s.local_date = ? ORDER BY s.id DESC`,
+  ).all(actor.id, today) as { id: number; bill_no: string; created_at: string; total: number; paid_amount: number; credit_amount: number; section: Section; status: string; customer_name: string }[];
+  const done = bills.filter((b) => b.status === "completed");
+  const hours = new Map<number, { sales: number; bills: number }>();
+  for (const b of done) {
+    const h = shopHour(b.created_at);
+    const v = hours.get(h) ?? { sales: 0, bills: 0 };
+    v.sales += b.total; v.bills += 1;
+    hours.set(h, v);
+  }
+  // Shop hours shown: 9 AM to 9 PM, wider if a bill was made outside them.
+  const used = [...hours.keys()];
+  const start = Math.min(9, ...used), end = Math.max(21, ...used);
+  const byHour = [];
+  for (let h = start; h <= end; h++) byHour.push({ hour: h, ...(hours.get(h) ?? { sales: 0, bills: 0 }) });
+  const cash = (db.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) AS c FROM payments WHERE user_id = ? AND local_date = ?`,
+  ).get(actor.id, today) as { c: number }).c;
+  return {
+    bills: done.length,
+    sales: done.reduce((a, b) => a + b.total, 0),
+    udhaar: done.reduce((a, b) => a + b.credit_amount, 0),
+    received: cash,
+    byHour,
+    recent: bills.slice(0, 8),
+  };
 }

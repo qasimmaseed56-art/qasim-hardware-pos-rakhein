@@ -3,7 +3,7 @@ import { ELECTRIC_CATEGORY_SQL } from "./sections";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
-import { DEFAULT_UNITS, seedIfEmpty } from "./seed";
+import { DEFAULT_UNITS, ensureDefaultCashier, seedIfEmpty } from "./seed";
 
 /**
  * SQLite database using Node's built-in `node:sqlite` module.
@@ -110,7 +110,11 @@ export function dbFilePath(): string {
 
 /** The app's shared database connection. Location can be changed with DATABASE_FILE. */
 export function getDb(): DB {
-  if (!globalForDb.__shopDb) globalForDb.__shopDb = openDb(dbFilePath());
+  if (!globalForDb.__shopDb) {
+    globalForDb.__shopDb = openDb(dbFilePath());
+    // The shop's own database also gets its separate Cashier login (tests use openDb and make their own users).
+    ensureDefaultCashier(globalForDb.__shopDb);
+  }
   return globalForDb.__shopDb;
 }
 

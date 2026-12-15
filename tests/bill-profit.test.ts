@@ -21,9 +21,9 @@ describe("profit panel on the New Sale screen", () => {
     expect(b.profitAfterDiscount).toBe(-5000);
   });
 
-  it("is visible to whoever makes the bill (owner's decision), but cashier still cannot see costs elsewhere", () => {
+  it("is for the owner only now that the cashier has a separate login, and cashier cannot see costs elsewhere", () => {
     expect(can("owner", "sale.view_bill_profit")).toBe(true);
-    expect(can("cashier", "sale.view_bill_profit")).toBe(true);
+    expect(can("cashier", "sale.view_bill_profit")).toBe(false);
     expect(can("cashier", "product.view_cost")).toBe(false);
     expect(can("cashier", "report.profit")).toBe(false);
   });

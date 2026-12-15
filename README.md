@@ -23,14 +23,17 @@ npm run build
 npm start
 ```
 
-Open **http://localhost:3000** and log in:
+Open **http://localhost:3000**. The login screen has two buttons, **Owner** and **Cashier**; each has its own password:
 
-| Username | Password |
-|---|---|
-| `owner` | `owner123` |
+| Login | Username | Starting password | Opens |
+|---|---|---|---|
+| Owner | `owner` | `owner123` | Owner dashboard: whole shop, charts, profit, settings |
+| Cashier | `cashier` | `cashier123` | Cashier dashboard: billing counter, own bills and charts |
 
-**Change the password right away** from *Settings → Apna password badlein*.
-(You can set a different first password with `OWNER_USERNAME` / `OWNER_PASSWORD` in `.env.local` before the first start — see `.env.example`.)
+**Change both passwords right away.** The Owner dashboard shows a yellow reminder until you do.
+Owner: *Settings → Users → Set password* next to the Cashier (and *Change your password* for the Owner's own).
+(You can set different first passwords with `OWNER_*` / `CASHIER_*` in `.env.local` before the first start — see `.env.example`.
+A shop that already ran an older version gets the Cashier login once, on the first start after the update.)
 
 To open from a phone/tablet on the same Wi-Fi: `http://<shop-PC-IP>:3000`.
 
@@ -61,14 +64,16 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 
 ## 2. Users and roles
 
-* Right now there is **one Owner** account, who does everything.
-* When a cashier joins, go to **Settings → Naya user** and pick role **Cashier**. No code change is needed.
+* **Owner** manages everything. **Cashier** does only the counter work. Each logs in with their own password.
+* More cashiers: **Settings → New user**, role **Cashier**. The Owner can set a new password for any login from Settings.
 * Permissions are checked on the server for every action (`src/lib/permissions.ts`), not just by hiding buttons.
 
 | | Owner | Cashier |
 |---|---|---|
 | Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
-| Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ✅ (owner's choice; remove `sale.view_bill_profit` from Cashier to hide it) |
+| Dashboard | Owner dashboard (shop-wide charts, month profit) | Cashier dashboard (own bills, own sale per hour) |
+| Bills screen: find any bill, send it on WhatsApp, copy, print / PDF | ✅ | ✅ |
+| Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ❌ (owner's choice; add `sale.view_bill_profit` to Cashier to show it) |
 | See purchase price / profit / Total Mall elsewhere (products, reports) | ✅ | ❌ |
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
 | Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |

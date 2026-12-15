@@ -1,6 +1,6 @@
 // Role-based permissions. Every server action checks these; hiding a button is never enough.
-// Today the shop has a single Owner account. A Cashier account can be added from Settings
-// at any time and will automatically get the restricted permission set below.
+// The shop has an Owner login (manages everything) and a separate Cashier login (counter work only),
+// each with its own password. More cashiers can be added from Settings and get the set below.
 
 export type Role = "owner" | "cashier";
 
@@ -38,9 +38,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   cashier: [
     "sale.create",
     "sale.view",
-    // The shop owner decided (Dec 2026) that whoever runs the counter sees the bill's profit panel,
-    // so they can decide the discount. Remove this line to hide it from a separate cashier later.
-    "sale.view_bill_profit",
+    // Owner's decision (15 Dec 2026): now that the Cashier has a separate login, the bill's profit panel
+    // (cost and profit) is for the Owner only. Add "sale.view_bill_profit" here to show it to a cashier again.
     "product.view",
     "customer.view",
     "customer.create",
