@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
+import { productRates } from "@/lib/services/rates";
 import { getProduct, listCategories, listUnits, PAINT_FINISHES, PAINT_TYPES, stockHistory } from "@/lib/services/products";
 import { formatDateTime } from "@/lib/time";
 import { makeT, type LabelKey } from "@/lib/i18n";
@@ -21,6 +22,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const manage = can(user.role, "product.manage");
   const history = stockHistory(db, user, id);
   const money = (paisa: number) => (paisa / 100).toString();
+  const rates = productRates(db, id);
 
   return (
     <div className="max-w-5xl space-y-4">
@@ -39,6 +41,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           initial={{
             id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", brand: p.brand ?? "", size: p.size ?? "", category: p.category, unit: p.unit,
             purchasePrice: money(p.purchase_price ?? 0), salePrice: money(p.sale_price), reorderLevel: String(p.reorder_level), photoUrl: p.photo_url ?? "",
+            rateContractor: rates.contractor !== undefined ? money(rates.contractor) : "",
+            rateShopkeeper: rates.shopkeeper !== undefined ? money(rates.shopkeeper) : "",
+            rateRegular: rates.regular !== undefined ? money(rates.regular) : "",
             section: p.section, paintType: p.paint_type ?? "", shadeName: p.shade_name ?? "", shadeCode: p.shade_code ?? "",
             shadeColor: p.shade_color ?? "", finish: p.finish ?? "", base: p.base ?? "", batchNo: p.batch_no ?? "", expiryDate: p.expiry_date ?? "",
           }}
@@ -65,6 +70,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <Field label={tr("stock")} value={<span className={p.quantity <= p.reorder_level ? "text-red-600" : ""}>{p.quantity} {p.unit}</span>} />
           <Field label={tr("reorderShort")} value={String(p.reorder_level)} />
           <Field label={tr("salePrice")} value={<Rs v={p.sale_price} />} />
+          {rates.contractor !== undefined && <Field label={tr("rate_contractor")} value={<Rs v={rates.contractor} />} />}
+          {rates.shopkeeper !== undefined && <Field label={tr("rate_shopkeeper")} value={<Rs v={rates.shopkeeper} />} />}
+          {rates.regular !== undefined && <Field label={tr("rate_regular")} value={<Rs v={rates.regular} />} />}
           {p.purchase_price !== undefined && <Field label={tr("purchasePrice")} value={<Rs v={p.purchase_price} />} />}
         </div>
       )}

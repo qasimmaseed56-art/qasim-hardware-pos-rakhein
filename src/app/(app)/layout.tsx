@@ -30,6 +30,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   ];
   const extra: NavItem[] = [
     { href: "/bills", label: tr("bills"), icon: "📄" },
+    { href: "/quotations", label: tr("quotations"), icon: "📝" },
     { href: "/day-close", label: tr("dayClose"), icon: "🔒" },
     ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "🏷️" }] : []),
   ];

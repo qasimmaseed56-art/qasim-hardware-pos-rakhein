@@ -6,6 +6,7 @@ import { addDays, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { assertDayOpen } from "./daylock";
+import { rateFor } from "./rates";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -14,6 +15,7 @@ export type SaleInput = {
   clientTxnId: string;                       // unique id made by the browser; repeats are ignored
   items: { productId: number; quantity: number; mixNote?: string | null }[]; // mixNote: custom-mixed paint formula (SRS PT-04)
   section?: "A" | "paint";                   // which billing screen made the bill (new SRS section 2); default A
+  quotationId?: number | null;               // bill made from a quotation (FR-22): its quoted prices are used
   discount: number;                          // paisa
   customerId: number | null;                 // null = walk-in
   payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
@@ -83,6 +85,22 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     if (!offline) assertDayOpen(db, today);
     const getProduct = db.prepare("SELECT * FROM products WHERE id = ?");
 
+    const walkIn = walkInCustomerId(db);
+    const customerId = input.customerId ?? walkIn;
+    const customer = db.prepare("SELECT id, is_walkin, customer_type, phone FROM customers WHERE id = ?").get(customerId) as
+      { id: number; is_walkin: number; customer_type: string | null; phone: string | null } | undefined;
+    if (!customer) throw new UserError("Customer nahi mila.");
+    // FR-22: an open quotation keeps its quoted prices when it becomes the bill.
+    let quoted: Map<number, number> | null = null;
+    if (input.quotationId) {
+      const q = db.prepare("SELECT id, status, section FROM quotations WHERE id = ?").get(input.quotationId) as { id: number; status: string; section: string } | undefined;
+      if (!q) throw new UserError("Quotation nahi mili.");
+      if (q.status !== "open") throw new UserError("Ye quotation pehle hi bill ban chuki hai ya cancel hai.");
+      if (q.section !== section) throw new UserError("Section sahi nahi hai.");
+      quoted = new Map((db.prepare("SELECT product_id, price FROM quotation_items WHERE quotation_id = ?").all(q.id) as { product_id: number; price: number }[])
+        .map((r) => [r.product_id, r.price]));
+    }
+
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
     const shortages: { name: string; available: number; requested: number }[] = [];
     for (const [productId, qty] of merged) {
@@ -94,6 +112,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
           ? `"${p.name}" Paints ka item nahi hai. Ye Sanitary / Hardware / Electric bill mein banayein.`
           : `"${p.name}" Paints ka item hai. Ye Paints bill mein banayein.`);
       }
+      // Price: quoted price (FR-22) > the customer's special rate (FR-25) > normal sale price.
+      p.sale_price = quoted?.get(productId) ?? rateFor(db, productId, customer.is_walkin ? null : customer.customer_type, p.sale_price);
       if (offline) {
         // Use the price the customer was charged on the offline device.
         const price = offline.prices[String(productId)];
@@ -126,15 +146,13 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     const cashTendered = tendered.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     if (changeDue > cashTendered) throw new UserError("Card/bank/mobile payment bill se zyada nahi ho sakti.");
 
-    const walkIn = walkInCustomerId(db);
-    const customerId = input.customerId ?? walkIn;
-    const customer = db.prepare("SELECT id, is_walkin FROM customers WHERE id = ?").get(customerId) as { id: number; is_walkin: number } | undefined;
-    if (!customer) throw new UserError("Customer nahi mila.");
     let dueDate: string | null = null;
     if (credit > 0) {
       if (customer.is_walkin) throw new UserError("Udhaar ke liye customer chunna zaroori hai.");
+      // Owner's rule (Dec 2026): no udhaar without a way to contact the customer. A bill made offline already happened, so it is kept.
+      if (!offline && !customer.phone?.trim()) throw new UserError("Udhaar ke liye customer ka phone number zaroori hai.");
       const days = input.dueDays ?? 0;
-      if (!Number.isInteger(days) || days < 0 || days > 365) throw new UserError("Due date sahi nahi hai.");
+      if (!Number.isInteger(days) || days < 0 || days > 365) throw new UserError("Udhaar wapsi ke din 1 se 365 tak likhein.");
       dueDate = addDays(today, days);
     }
 
@@ -142,11 +160,15 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     const saleId = Number(
       db.prepare(
         `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,
-                           paid_amount, change_given, credit_amount, due_date, sync_status, section)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                           paid_amount, change_given, credit_amount, due_date, sync_status, section, quotation_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(billNo, input.clientTxnId, now, today, actor.id, customerId, subtotal, discount, total,
-        total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced", section).lastInsertRowid,
+        total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced", section, quoted ? input.quotationId! : null).lastInsertRowid,
     );
+    if (quoted) {
+      db.prepare("UPDATE quotations SET status='converted', sale_id=? WHERE id=?").run(saleId, input.quotationId!);
+      audit(db, { userId: actor.id, action: "quotation.convert", target: `quotation:${input.quotationId}`, after: { billNo } });
+    }
 
     const insItem = db.prepare(
       `INSERT INTO sale_items(sale_id, product_id, product_name, unit, quantity, sale_price, cost_price, line_total, mix_note)

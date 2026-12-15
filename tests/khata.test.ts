@@ -27,7 +27,7 @@ describe("customer khata", () => {
   it("partial payment is applied to the oldest unpaid bill first", () => {
     const { db, owner, product } = setup();
     const pid = product("K2", 100, 1000, 10);
-    const cid = createCustomer(db, owner, { name: "Bilal" });
+    const cid = createCustomer(db, owner, { name: "Bilal", phone: "03005550030" });
     const sale = () => completeSale(db, owner, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: cid, payments: [], dueDays: 15 });
     const first = sale();
     const second = sale();

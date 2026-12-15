@@ -21,7 +21,7 @@ The software is built from **both** of these documents together (owner's decisio
 2. ✅ Customer return and exchange, expenses, day summary and day lock
 3. ✅ Paints section (two sections, shades, colour boxes, mixing formulas, expiry, paint low stock, shade report, cash per section)
 4. ✅ Google Drive backup and restore (database file + Excel sheets, daily at the owner's time, sent later without internet, restore with password and safety copy)
-5. Contractor rates, quotation, dashboard cards and alerts, purchase transport cost
+5. ✅ Contractor / shopkeeper / regular-customer rates, quotation (print, turn into a bill at the quoted price), dashboard cards and alerts, purchase transport cost shared into each item's cost, and a suggested new sale price when buying
 6. More reports (best selling, slow stock, expense, shade, Excel download)
 7. AI assistant — see [AI-ACTIONS-SPEC.md](AI-ACTIONS-SPEC.md)
 

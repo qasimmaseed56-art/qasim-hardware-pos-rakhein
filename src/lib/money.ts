@@ -38,3 +38,28 @@ export function billProfit(lines: { price: number; cost: number; qty: number }[]
     marginPct: costTotal > 0 ? Math.round((profitAfterDiscount / costTotal) * 1000) / 10 : null,
   };
 }
+
+/**
+ * New SRS FR-12: transport on a purchase is shared over the lines by their value (whole paisa, the shares add up exactly),
+ * and each product's cost becomes the landed cost per unit = supplier price + its transport share per unit.
+ */
+export function landedCosts(lines: { unitCost: number; qty: number }[], transport: number): number[] {
+  const totals = lines.map((l) => lineTotal(l.unitCost, l.qty));
+  const sum = totals.reduce((a, b) => a + b, 0);
+  if (!(transport > 0) || !lines.length) return lines.map((l) => l.unitCost);
+  // Lines worth nothing (e.g. free items) share by quantity instead.
+  const weights = sum > 0 ? totals : lines.map((l) => l.qty);
+  const wsum = weights.reduce((a, b) => a + b, 0);
+  let given = 0;
+  return lines.map((l, i) => {
+    const share = i === lines.length - 1 ? transport - given : Math.floor((transport * weights[i]) / wsum);
+    given += share;
+    return l.unitCost + Math.round(share / l.qty);
+  });
+}
+
+/** FR-15: a sale price that keeps the old profit margin on the new cost, rounded to whole rupees. */
+export function suggestSalePrice(oldCost: number, oldSale: number, newCost: number): number | null {
+  if (!(oldCost > 0) || !(oldSale > 0) || newCost === oldCost) return null;
+  return Math.round((newCost * oldSale) / oldCost / 100) * 100;
+}

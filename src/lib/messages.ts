@@ -5,6 +5,13 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Quotation nahi mili.": ["Quotation not found.", "کوٹیشن نہیں ملی۔"],
+  "Ye quotation pehle hi bill ban chuki hai ya cancel hai.": ["This quotation is already billed or cancelled.", "یہ کوٹیشن پہلے ہی بل بن چکی ہے یا منسوخ ہے۔"],
+  "Quotation kitne din chalegi, sahi likhein.": ["Enter how many days the quotation is valid (1 to 90).", "کوٹیشن کتنے دن چلے گی، صحیح لکھیں (1 سے 90)۔"],
+  "Khaas rate sahi nahi hai.": ["A special rate is not valid.", "خاص ریٹ صحیح نہیں ہے۔"],
+  "Nayi sale price sahi nahi hai.": ["The new sale price is not valid.", "نئی فروخت قیمت صحیح نہیں ہے۔"],
+  "Transport kharcha sahi nahi hai.": ["The transport amount is not valid.", "کرایہ کی رقم صحیح نہیں ہے۔"],
+  "Transport kis ne diya, chunein.": ["Choose who paid the transport.", "کرایہ کس نے دیا، چنیں۔"],
   "Is din ki closing ho chuki hai. Owner din dobara khol sakta hai (Din Band page).": ["This day is already closed. The Owner can reopen it (Day Closing page).", "اس دن کی کلوزنگ ہو چکی ہے۔ مالک دن دوبارہ کھول سکتا ہے (دن بند صفحہ)۔"],
   "Is din ki closing pehle hi ho chuki hai.": ["This day is already closed.", "اس دن کی کلوزنگ پہلے ہی ہو چکی ہے۔"],
   "Din kholne ki wajah likhna zaroori hai.": ["A reason is required to reopen the day.", "دن کھولنے کی وجہ لکھنا ضروری ہے۔"],
@@ -50,7 +57,9 @@ const EXACT: Record<string, Tr> = {
   "Customer nahi mila.": ["Customer not found.", "گاہک نہیں ملا۔"],
   "Discount bill se zyada nahi ho sakta.": ["Discount cannot be more than the bill.", "رعایت بل سے زیادہ نہیں ہو سکتی۔"],
   "Discount sahi nahi hai.": ["Discount is not valid.", "رعایت درست نہیں۔"],
-  "Due date sahi nahi hai.": ["Due date is not valid.", "آخری تاریخ درست نہیں۔"],
+  "Udhaar wapsi ke din 1 se 365 tak likhein.": ["Enter the udhaar pay-back days, from 1 to 365.", "ادھار واپسی کے دن 1 سے 365 تک لکھیں۔"],
+  "Udhaar ke liye customer ka phone number zaroori hai.": ["Udhaar needs the customer's phone number.", "ادھار کے لیے گاہک کا فون نمبر ضروری ہے۔"],
+  "Phone number sahi likhein.": ["Enter a valid phone number.", "فون نمبر صحیح لکھیں۔"],
   "Gini hui raqam sahi nahi hai.": ["Counted amount is not valid.", "گنی ہوئی رقم درست نہیں۔"],
   "Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.": ["Some udhaar on this bill has already been paid back. Fix that payment first.", "اس بل کے ادھار کی کچھ رقم واپس آ چکی ہے۔ پہلے اس ادائیگی کو درست کریں۔"],
   "Is customer ka koi udhaar baqi nahi hai.": ["This customer has no udhaar remaining.", "اس گاہک کا کوئی ادھار باقی نہیں۔"],

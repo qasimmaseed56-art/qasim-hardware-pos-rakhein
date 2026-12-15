@@ -59,10 +59,10 @@ const DUMMY_PAINTS: [string, string, string, string, string, string, string, str
   ["DP-RL-9IN", "Paint Roller 9 inch", "Demo Paints", "accessory", "", "", "", "", "9 inch", "piece", 350, 500, 15, 4],
 ];
 
-const DUMMY_CUSTOMERS: [string, string][] = [
-  ["Ali Plumber (dummy)", "0300-0000001"],
-  ["Ahmed Contractor (dummy)", "0300-0000002"],
-  ["Bilal Builders (dummy)", "0300-0000003"],
+const DUMMY_CUSTOMERS: [string, string, string][] = [
+  ["Ali Plumber (dummy)", "0300-0000001", "regular"],
+  ["Ahmed Contractor (dummy)", "0300-0000002", "contractor"],
+  ["Bilal Builders (dummy)", "0300-0000003", "shopkeeper"],
 ];
 
 export const DEFAULT_OWNER = { username: "owner", password: "owner123", name: "Owner" };
@@ -112,8 +112,8 @@ export function seedIfEmpty(db: DB) {
         type, shade || null, shadeCode || null, color || null, finish || null, now, now);
       insMove.run(r.lastInsertRowid, now, qty, qty);
     }
-    const insCust = db.prepare("INSERT INTO customers(name, phone, is_dummy, created_at) VALUES (?,?,1,?)");
-    DUMMY_CUSTOMERS.forEach(([n, p]) => insCust.run(n, p, now));
+    const insCust = db.prepare("INSERT INTO customers(name, phone, customer_type, is_dummy, created_at) VALUES (?,?,?,1,?)");
+    DUMMY_CUSTOMERS.forEach(([n, p, t]) => insCust.run(n, p, t, now));
   });
   tx();
 }

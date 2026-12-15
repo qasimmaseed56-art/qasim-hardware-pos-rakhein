@@ -182,3 +182,16 @@ export function updateCustomer(
     .run(input.name.trim(), phone, input.notes?.trim() || null, input.address?.trim() || null, type, id);
   audit(db, { userId: actor.id, action: "customer.update", target: `customer:${id}`, before, after: { ...input, phone } });
 }
+
+/** Adds or changes only the phone number (used on New Bill when udhaar is given to a customer saved without one). */
+export function setCustomerPhone(db: DB, actor: Actor, id: number, phone: string) {
+  assertCan(actor.role, "customer.create");
+  const p = phone?.trim();
+  if (!p || p.replace(/\D/g, "").length < 7) throw new UserError("Phone number sahi likhein.");
+  const before = db.prepare("SELECT phone, is_walkin FROM customers WHERE id = ?").get(id) as { phone: string | null; is_walkin: number } | undefined;
+  if (!before || before.is_walkin) throw new UserError("Customer nahi mila.");
+  const dup = db.prepare("SELECT name FROM customers WHERE phone = ? AND id <> ?").get(p, id) as { name: string } | undefined;
+  if (dup) throw new UserError(`Yeh phone number pehle se "${dup.name}" ka hai.`);
+  db.prepare("UPDATE customers SET phone = ? WHERE id = ?").run(p, id);
+  audit(db, { userId: actor.id, action: "customer.update", target: `customer:${id}`, before: { phone: before.phone }, after: { phone: p } });
+}
