@@ -13,7 +13,7 @@ import { Icon } from "@/components/Icon";
 
 // New SRS section 4 (Paints): shades with their pack sizes, tinting formulas, expiry and low stock.
 export default async function PaintsPage({ searchParams }: PageProps<"/paints">) {
-  const user = await requireUser("product.view");
+  const user = await requireUser("stock.browse");
   const tr = makeT(user.language);
   const sp = await searchParams;
   const db = getDb();

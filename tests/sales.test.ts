@@ -26,7 +26,8 @@ describe("sale and profit (spec 13.1)", () => {
 
     const today = localDate();
     expect(salesSummary(db, owner, today, today).profit).toBe(70000);
-    expect(salesSummary(db, cashier, today, today).profit).toBeUndefined();
+    // Owner's decision (15 Dec 2026): the Cashier has no reports at all.
+    expect(() => salesSummary(db, cashier, today, today)).toThrow(/ijazat/);
   });
 
   it("decreases stock by exactly the sold quantity and records a movement", () => {

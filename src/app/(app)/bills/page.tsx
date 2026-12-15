@@ -2,6 +2,7 @@ import { Icon } from "@/components/Icon";
 import { parseSection, SECTION_META, SECTIONS } from "@/lib/sections";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { listSales, SALE_LIST_LIMIT, type SaleListFilter } from "@/lib/services/sales";
@@ -50,6 +51,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   return (
     <div className="max-w-7xl">
       <h1 className="page-title">{tr("billsAll")}</h1>
+      {!can(user.role, "sale.view_all") && <p className="-mt-3 mb-4 text-sm text-slate-500">{tr("cashierBillsHint")}</p>}
       {/* Each section's bills on its own tab; other filters stay. */}
       <div className="seg mb-4">
         {([undefined, ...SECTIONS] as const).map((s) => {

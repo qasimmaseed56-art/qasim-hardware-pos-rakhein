@@ -8,9 +8,11 @@ export const PERMISSIONS = [
   "sale.create",
   "sale.cancel",
   "sale.view",
+  "sale.view_all",         // every login's bills in the Bills list (without it: only your own, plus a search by bill no / customer)
   "sale.allow_negative_stock",
   "sale.view_bill_profit", // profit panel on the New Sale screen (cost, sale, profit of the current bill)
-  "product.view",
+  "product.view",          // product names, prices and stock while making a bill
+  "stock.browse",          // Products & Stock and Paint shades screens, low-stock and expiry alerts
   "product.manage",        // add / edit / deactivate / change prices
   "product.view_cost",     // purchase price, profit
   "stock.adjust",
@@ -44,10 +46,10 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "customer.view",
     "customer.create",
     "khata.receive_payment",
-    "report.basic",
-    "day_close.create",
     "sale.return",
-    "expense.manage",
+    // Owner's decision (15 Dec 2026): the Cashier only does counter work. Shop-wide reports and totals,
+    // day closing, expenses and the stock screens are for the Owner. Add "report.basic", "day_close.create",
+    // "expense.manage", "stock.browse" or "sale.view_all" here to give one back.
   ],
 };
 

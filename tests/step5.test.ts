@@ -222,11 +222,14 @@ describe("Dashboard cards and alerts (FR-01..03)", () => {
     expect(d.payables!.top.some((s) => s.id === sid)).toBe(true);
   });
 
-  it("hides supplier money from a Cashier", () => {
+  it("hides supplier money, shop-wide sale, the drawer and stock alerts from a Cashier", () => {
     const { db, cashier } = setup();
     const d = dashboardData(db, cashier);
     expect(d.payables).toBeNull();
-    expect(d.sales).not.toBeNull();
+    expect(d.sales).toBeNull();
+    expect(d.cashInDrawer).toBeNull();
+    expect(d.lowStock).toBeNull();
+    expect(d.udhaar).not.toBeNull(); // the Cashier still collects due udhaar
   });
 });
 

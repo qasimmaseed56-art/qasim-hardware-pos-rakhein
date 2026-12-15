@@ -129,7 +129,8 @@ describe("expenses (SRS FR-30)", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("X1", 100, 200, 10);
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 5 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 100000 }] });
-    addExpense(db, cashier, { category: "tea", amount: 15000 });
+    expect(() => addExpense(db, cashier, { category: "tea", amount: 15000 })).toThrow(/ijazat/);
+    addExpense(db, owner, { category: "tea", amount: 15000 });
     addExpense(db, owner, { category: "electricity", amount: 300000, method: "bank" });
     const wrong = addExpense(db, owner, { category: "transport", amount: 5000 });
     expect(() => addExpense(db, owner, { category: "other", amount: 100 })).toThrow(/note/);
@@ -152,29 +153,30 @@ describe("day closing summary and lock (SRS WF-01..03)", () => {
     const cust = createCustomer(db, cashier, { name: "Bilal", phone: "03005550152" });
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: cust, payments: [{ method: "cash", amount: 10000 }], dueDays: 7 });
     receiveCustomerPayment(db, cashier, { customerId: cust, amount: 5000, method: "cash" });
-    addExpense(db, cashier, { category: "tea", amount: 2000 });
+    addExpense(db, owner, { category: "tea", amount: 2000 });
     const d = daySummary(db, today());
     expect(d).toMatchObject({ bills: 1, totalSale: 40000, udhaarGiven: 30000, oldUdhaarReceived: 5000, expenses: 2000, expected: 13000, closed: false });
 
-    closeDay(db, cashier, { countedCash: 13000 });
+    expect(() => closeDay(db, cashier, { countedCash: 13000 })).toThrow(/ijazat/);
+    closeDay(db, owner, { countedCash: 13000 });
     expect(daySummary(db, today()).closed).toBe(true);
-    expect(() => closeDay(db, cashier, { countedCash: 1 })).toThrow(/pehle hi/);
+    expect(() => closeDay(db, owner, { countedCash: 1 })).toThrow(/pehle hi/);
     expect(() => completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 20000 }] })).toThrow(/closing/);
-    expect(() => addExpense(db, cashier, { category: "tea", amount: 100 })).toThrow(/closing/);
+    expect(() => addExpense(db, owner, { category: "tea", amount: 100 })).toThrow(/closing/);
     expect(() => receiveCustomerPayment(db, cashier, { customerId: cust, amount: 100, method: "cash" })).toThrow(/closing/);
 
     expect(() => reopenDay(db, cashier, today(), "fix")).toThrow(/ijazat/);
     expect(() => reopenDay(db, owner, today(), "")).toThrow(/wajah/);
     reopenDay(db, owner, today(), "Forgot a bill");
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 20000 }] });
-    closeDay(db, cashier, { countedCash: 33000 });
+    closeDay(db, owner, { countedCash: 33000 });
     expect(daySummary(db, today()).closed).toBe(true);
   });
 
   it("an offline bill made before closing still syncs into the closed day", () => {
-    const { db, cashier, product } = setup();
+    const { db, owner, cashier, product } = setup();
     const pid = product("D2", 100, 200, 10);
-    closeDay(db, cashier, { countedCash: 0 });
+    closeDay(db, owner, { countedCash: 0 });
     const r = completeSale(db, cashier, {
       clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null,
       payments: [{ method: "cash", amount: 20000 }], offline: { createdAt: new Date().toISOString(), prices: {} },

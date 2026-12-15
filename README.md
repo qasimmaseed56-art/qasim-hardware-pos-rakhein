@@ -72,7 +72,9 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 |---|---|---|
 | Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
 | Dashboard | Owner dashboard (shop-wide charts, month profit) | Cashier dashboard (own bills, own sale per hour) |
-| Bills screen: find any bill, send it on WhatsApp, copy, print / PDF | ✅ | ✅ |
+| Bills screen: send on WhatsApp, copy, print / PDF | ✅ all bills | ✅ own bills; any bill by searching bill no / customer / phone |
+| Reports, Day Closing, Expenses, shop-wide sale totals | ✅ | ❌ |
+| Products & Stock and Paint shades screens, low-stock alerts | ✅ | ❌ (sees price and stock while billing) |
 | Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ❌ (owner's choice; add `sale.view_bill_profit` to Cashier to show it) |
 | See purchase price / profit / Total Mall elsewhere (products, reports) | ✅ | ❌ |
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |

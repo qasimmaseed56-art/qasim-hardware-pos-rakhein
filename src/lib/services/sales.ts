@@ -288,6 +288,9 @@ export function listSales(db: DB, actor: Actor, opts: SaleListFilter = {}): Sale
   assertCan(actor.role, "sale.view");
   const where: string[] = [];
   const params: (string | number)[] = [];
+  // A Cashier's list shows the bills they made. Searching by bill no / customer / phone still finds any bill,
+  // so a customer's return or a reprint works whoever made the bill.
+  if (!can(actor.role, "sale.view_all") && !opts.q?.trim()) opts = { ...opts, userId: actor.id };
   if (opts.from) { where.push("s.local_date >= ?"); params.push(opts.from); }
   if (opts.to) { where.push("s.local_date <= ?"); params.push(opts.to); }
   if (opts.section) { where.push("s.section = ?"); params.push(opts.section); }
