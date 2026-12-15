@@ -18,7 +18,7 @@ Requirements: [Node.js 22.13 or newer](https://nodejs.org) (LTS recommended) and
 ```bash
 git clone https://github.com/qasimmaseed56-art/qasim-hardware-pos-rakhein.git
 cd qasim-hardware-pos-rakhein
-npm install
+npm ci
 npm run build
 npm start
 ```
@@ -46,11 +46,16 @@ For development with live reload use `npm run dev` instead of build + start.
 Stop the app (Ctrl + C), then run these one at a time:
 
 ```
+git checkout -- package-lock.json
 git pull
-npm install
+npm ci
 npm run build
 npm start
 ```
+
+`npm ci` installs exactly the versions in `package-lock.json` and never changes that file, so the next `git pull` cannot stop with
+"Your local changes to the following files would be overwritten by merge: package-lock.json".
+The first line throws away any change npm made to that file earlier (it never holds shop data).
 
 Your data in `data/shop.db` is kept; new tables are added automatically on start.
 
