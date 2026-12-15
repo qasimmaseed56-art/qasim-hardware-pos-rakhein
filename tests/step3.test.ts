@@ -189,7 +189,7 @@ describe("Paints section: reports, day close and khata", () => {
     receiveCustomerPayment(db, cashier, { customerId: cust, amount: 50000, method: "cash" });
     const item = returnableItems(db, cashier, ps.saleId).items[0];
     expect(createReturn(db, cashier, { saleId: ps.saleId, items: [{ saleItemId: item.id, quantity: 1 }], reason: "x" })).toMatchObject({ udhaarAdjusted: 50000, refund: 65000 });
-    addExpense(db, cashier, { category: "tea", amount: 10000 });
+    addExpense(db, owner, { category: "tea", amount: 10000 });
 
     const paintR = salesSummary(db, owner, today(), today(), "paint");
     const aR = salesSummary(db, owner, today(), today(), "A");

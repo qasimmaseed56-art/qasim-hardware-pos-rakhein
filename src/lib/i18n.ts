@@ -750,6 +750,7 @@ const D = {
   payTabPartial: ["Part paid", "Kuch paise", "کچھ پیسے"],
   payTabCredit: ["All udhaar", "Poora udhaar", "پورا ادھار"],
   payTabDue: ["Still to collect", "Abhi lene hain", "ابھی لینے ہیں"],
+  cashierBillsHint: ["Bills you made. To find any other bill, search by bill no, customer or phone.", "Aap ke banaye hue bill. Koi aur bill dhoondna ho to bill no, customer ya phone se talaash karein.", "آپ کے بنائے ہوئے بل۔ کوئی اور بل ڈھونڈنا ہو تو بل نمبر، گاہک یا فون سے تلاش کریں۔"],
   myBillsOnly: ["My bills", "Mere bill", "میرے بل"],
   paidCol: ["Paid", "Ada", "ادا"],
   remainingCol: ["Remaining", "Baqi", "باقی"],

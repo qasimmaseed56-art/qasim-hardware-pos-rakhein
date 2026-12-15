@@ -14,7 +14,7 @@ import { Icon } from "@/components/Icon";
 
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/products/[id]">) {
-  const user = await requireUser("product.view");
+  const user = await requireUser("stock.browse");
   const tr = makeT(user.language);
   const id = Number((await params).id);
   const edit = (await searchParams).edit === "1";

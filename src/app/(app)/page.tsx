@@ -24,7 +24,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const tr = makeT(user.language);
   const db = getDb();
   const d = dashboardData(db, user);
-  const expiring = can(user.role, "product.view") ? expiringPaints(db, user).length : 0;
+  const expiring = can(user.role, "stock.browse") ? expiringPaints(db, user).length : 0;
 
 
   const isOwner = user.role === "owner";
@@ -85,10 +85,10 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
                 </Link>
               )}
               <div className="mt-4 flex flex-wrap gap-1 border-t border-slate-100 px-3 py-2.5">
-                <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />
+                {isOwner && <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />}
                 <QuickLink href={`/bills?section=${s}`} icon="file" label={tr("billsShort")} />
                 {d.sales && <QuickLink href={`/reports?section=${s}`} icon="chart" label={tr("reportShort")} />}
-                {s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
+                {isOwner && s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
               </div>
             </div>
           );
@@ -271,9 +271,9 @@ function CashierPanels({ user, tr }: { user: U; tr: Tr }) {
           <StatTile label={tr("myBillsToday")} value={me.bills} hint={tr("myBillsHint")} icon="receipt" tone="blue" />
         </Link>
         <div className="card"><StatTile label={tr("mySaleToday")} value={<Rs v={me.sales} />} icon="trendUp" tone="green" /></div>
-        <Link href="/day-close" className="card transition hover:border-slate-300 hover:shadow-raised">
+        <div className="card">
           <StatTile label={tr("myMoneyToday")} value={<Rs v={me.received} />} hint={tr("myMoneyHint")} icon="banknote" tone="green" />
-        </Link>
+        </div>
         <Link href="/bills?mine=1&pay=due" className="card transition hover:border-slate-300 hover:shadow-raised">
           <StatTile label={tr("myUdhaarToday")} value={<Rs v={me.udhaar} />} hint={tr("myUdhaarHint")} icon="book" tone="amber" />
         </Link>

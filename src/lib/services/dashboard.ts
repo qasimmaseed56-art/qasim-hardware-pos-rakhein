@@ -44,7 +44,7 @@ export function dashboardData(db: DB, actor: Actor, today = localDate()) {
     : null;
 
   // FR-03: low stock (all sections), money owed to suppliers.
-  const lowStock = can(role, "product.view")
+  const lowStock = can(role, "stock.browse")
     ? (() => {
         const per = db.prepare("SELECT section, COUNT(*) AS n FROM products WHERE active = 1 AND quantity <= reorder_level GROUP BY section").all() as { section: string; n: number }[];
         const bySection = { A: 0, electric: 0, paint: 0 } as Record<Section, number>;

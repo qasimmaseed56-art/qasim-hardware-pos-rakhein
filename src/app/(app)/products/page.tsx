@@ -10,7 +10,7 @@ import { Badge, Rs } from "@/components/ui";
 import LiveSearch from "@/components/LiveSearch";
 
 export default async function ProductsPage({ searchParams }: PageProps<"/products">) {
-  const user = await requireUser("product.view");
+  const user = await requireUser("stock.browse");
   const tr = makeT(user.language);
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
