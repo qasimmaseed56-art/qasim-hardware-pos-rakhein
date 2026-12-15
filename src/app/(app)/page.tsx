@@ -6,8 +6,10 @@ import { formatRs } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { dashboardData } from "@/lib/services/dashboard";
 import { expiringPaints } from "@/lib/services/paints";
-import { Rs } from "@/components/ui";
+import { PageHeader, Rs, SectionIcon, StatTile } from "@/components/ui";
+import { Icon, type IconName } from "@/components/Icon";
 import { SECTION_META, SECTIONS, saleHref } from "@/lib/sections";
+import { SHOP_TZ } from "@/lib/time";
 
 // Dashboard (spec 3.3 + new SRS UI-03): two big billing buttons, a few shortcuts and small indicators.
 export default async function Dashboard({ searchParams }: PageProps<"/">) {
@@ -19,109 +21,139 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const expiring = can(user.role, "product.view") ? expiringPaints(db, user).length : 0;
 
 
+  const today = new Date().toLocaleDateString(user.language === "ur" ? "ur-PK" : "en-GB", { timeZone: SHOP_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  // New SRS FR-03: alerts that need action today. Each one opens the screen with the details.
+  const alerts = [
+    d.udhaar && d.udhaar.overdueCustomers > 0 && (
+      <Alert key="due" href="/customers" tone="amber" icon="clock"
+        title={<>{tr("dueToday")}: {tr("nCustomers", { n: d.udhaar.overdueCustomers })} · <span dir="ltr">{formatRs(d.udhaar.overdueAmount)}</span></>}
+        lines={d.udhaar.overdueTop.map((c) => ({ id: c.id, left: c.name, right: <>{formatRs(c.due_amount)} <span className="text-slate-400">· {tr("dueSince")} {c.oldest_due}</span></> }))} />
+    ),
+    d.lowStock && d.lowStock.count > 0 && (
+      <Alert key="low" href="/products?low=1" tone="red" icon="package" title={tr("lowStockAlert", { n: d.lowStock.count })}
+        lines={d.lowStock.top.map((p) => ({ id: p.id, left: p.name, right: <>{p.quantity} {p.unit} <span className="text-slate-400">· {tr("reorderAt")} {p.reorder_level}</span></> }))} />
+    ),
+    d.payables && d.payables.total > 0 && (
+      <Alert key="pay" href="/purchases" tone="blue" icon="truck"
+        title={<>{tr("payToSuppliers")}: <span dir="ltr">{formatRs(d.payables.total)}</span></>}
+        lines={d.payables.top.map((s) => ({ id: s.id, left: s.name, right: formatRs(s.payable) }))} />
+    ),
+    d.openQuotes != null && d.openQuotes > 0 && <Alert key="qt" href="/quotations" tone="gray" icon="quote" title={tr("openQuotesN", { n: d.openQuotes })} />,
+    expiring > 0 && <Alert key="exp" href="/paints?tab=alerts" tone="amber" icon="palette" title={tr("paintExpiringN", { n: expiring })} />,
+  ].filter(Boolean);
+
   return (
-    <div className="max-w-6xl">
-      {sp.denied && <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{tr("noPermission")}</div>}
-      {/* Three separate parts of the shop. The big area opens that section's bill; the links below open its stock, bills and report. */}
-      <div className="grid gap-4 md:grid-cols-3 mb-4">
+    <div className="mx-auto max-w-6xl">
+      {sp.denied && <div className="mb-5 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><Icon name="alert" className="size-4" />{tr("noPermission")}</div>}
+      <PageHeader title={tr("dashboard")} subtitle={<>{tr("goodMorning")} · {today}</>} />
+
+      {/* Three separate parts of the shop. The main button opens that section's bill; the links open its stock, bills and report. */}
+      <div className="grid gap-4 md:grid-cols-3">
         {SECTIONS.map((s) => {
           const m = SECTION_META[s];
           return (
-            <div key={s} className="card !p-0 overflow-hidden">
-              <Link href={saleHref(s)} className={`flex flex-col items-center justify-center gap-1 py-8 text-center text-white hover:opacity-95 transition ${m.hero}`}>
-                <span className="text-5xl" aria-hidden>{m.icon}</span>
-                <span className="text-2xl font-bold">{tr(m.label)}</span>
-                <span className="opacity-90">🧾 {tr("newSale")}</span>
-              </Link>
-              <div className="px-4 py-3 text-sm space-y-2">
-                {d.sales && <div className="flex justify-between"><span className="text-gray-500">{tr("todaySales")}</span><b><Rs v={d.sales[s]} /></b></div>}
-                {d.lowStock && d.lowStock.bySection[s] > 0 && (
-                  <Link href={`/products?section=${s}&low=1`} className="block text-red-700 underline">📦 {tr("lowStockAlert", { n: d.lowStock.bySection[s] })}</Link>
-                )}
-                <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t">
-                  <Link className="underline text-brand-700" href={`/products?section=${s}`}>📦 {tr("stockShort")}</Link>
-                  <Link className="underline text-brand-700" href={`/bills?section=${s}`}>📄 {tr("billsShort")}</Link>
-                  {d.sales && <Link className="underline text-brand-700" href={`/reports?section=${s}`}>📊 {tr("reportShort")}</Link>}
-                  {s === "paint" && <Link className="underline text-brand-700" href="/paints">🌈 {tr("shadesShort")}</Link>}
+            <div key={s} className="card flex flex-col !p-0">
+              <div className="flex items-start gap-3 p-5 pb-4">
+                <SectionIcon s={s} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[1.05rem] font-semibold text-slate-900">{tr(m.label)}</div>
+                  {d.sales
+                    ? <div className="mt-0.5 text-sm text-slate-500">{tr("todaySales")}: <b className="font-semibold text-slate-800"><Rs v={d.sales[s]} /></b></div>
+                    : null}
                 </div>
+              </div>
+              <div className="px-5">
+                <Link href={saleHref(s)} className={`btn w-full !py-2.5 text-white shadow-sm ${m.solid}`}>
+                  <Icon name="receipt" className="size-[1.1rem]" />{tr("newSale")}
+                </Link>
+              </div>
+              {d.lowStock && d.lowStock.bySection[s] > 0 && (
+                <Link href={`/products?section=${s}&low=1`} className="mx-5 mt-3 flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline">
+                  <Icon name="alert" className="size-4" />{tr("lowStockAlert", { n: d.lowStock.bySection[s] })}
+                </Link>
+              )}
+              <div className="mt-4 flex flex-wrap gap-1 border-t border-slate-100 px-3 py-2.5">
+                <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />
+                <QuickLink href={`/bills?section=${s}`} icon="file" label={tr("billsShort")} />
+                {d.sales && <QuickLink href={`/reports?section=${s}`} icon="chart" label={tr("reportShort")} />}
+                {s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
               </div>
             </div>
           );
         })}
       </div>
-      {/* New SRS FR-01/FR-02: small cards under the big buttons. Each card opens the screen with the details. */}
-      <div className="mt-4 grid gap-3 grid-cols-2 lg:grid-cols-4">
+
+      {/* New SRS FR-01/FR-02: small cards with today's numbers. Each card opens the screen with the details. */}
+      <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {d.sales && (
-          <Link href="/reports" className="card hover:shadow-md">
-            <div className="text-gray-500 text-sm">🧮 {tr("todayTotalSale")}</div>
-            <div className="text-2xl font-bold"><Rs v={d.sales.total} /></div>
-            <div className="text-xs text-gray-500">{tr("billsCount", { n: d.sales.bills })}</div>
+          <Link href="/reports" className="card transition hover:border-slate-300 hover:shadow-raised">
+            <StatTile label={tr("todayTotalSale")} value={<Rs v={d.sales.total} />} hint={tr("billsCount", { n: d.sales.bills })} icon="trendUp" tone="blue" />
           </Link>
         )}
         {d.cashInDrawer != null && (
-          <Link href="/day-close" className="card hover:shadow-md">
-            <div className="text-gray-500 text-sm">💵 {tr("cashInDrawer")}</div>
-            <div className="text-2xl font-bold"><Rs v={d.cashInDrawer} /></div>
-            <div className="text-xs text-gray-500">{tr("cashInDrawerHint")}</div>
+          <Link href="/day-close" className="card transition hover:border-slate-300 hover:shadow-raised">
+            <StatTile label={tr("cashInDrawer")} value={<Rs v={d.cashInDrawer} />} hint={tr("cashInDrawerHint")} icon="banknote" tone="green" />
           </Link>
         )}
         {d.udhaar && (
-          <Link href="/customers" className="card hover:shadow-md">
-            <div className="text-gray-500 text-sm">📒 {tr("udhaarPending")}</div>
-            <div className="text-2xl font-bold"><Rs v={d.udhaar.pending} /></div>
-            <div className="text-xs text-gray-500">{tr("nCustomers", { n: d.udhaar.customers })}</div>
+          <Link href="/customers" className="card transition hover:border-slate-300 hover:shadow-raised">
+            <StatTile label={tr("udhaarPending")} value={<Rs v={d.udhaar.pending} />} hint={tr("nCustomers", { n: d.udhaar.customers })} icon="book" tone="amber" />
           </Link>
         )}
         {d.lowStock && (
-          <Link href="/products?low=1" className={`card hover:shadow-md ${d.lowStock.count > 0 ? "border-red-300 bg-red-50" : ""}`}>
-            <div className="text-gray-500 text-sm">📦 {tr("lowStock")}</div>
-            <div className="text-2xl font-bold">{d.lowStock.count}</div>
-            <div className="text-xs text-gray-500">{tr("lowStockHint")}</div>
+          <Link href="/products?low=1" className={`card transition hover:border-slate-300 hover:shadow-raised ${d.lowStock.count > 0 ? "!border-red-200" : ""}`}>
+            <StatTile label={tr("lowStock")} value={<span className={d.lowStock.count > 0 ? "text-red-600" : ""}>{d.lowStock.count}</span>} hint={tr("lowStockHint")} icon="package" tone={d.lowStock.count > 0 ? "red" : "gray"} />
           </Link>
         )}
       </div>
 
-      {/* New SRS FR-03: alerts that need action today. */}
-      {(() => {
-        const alerts = [
-          d.udhaar && d.udhaar.overdueCustomers > 0 && (
-            <Link key="due" href="/customers" className="card block hover:shadow-md border-amber-300 bg-amber-50">
-              <div className="font-semibold">⏰ {tr("dueToday")}: {tr("nCustomers", { n: d.udhaar.overdueCustomers })} · <span dir="ltr">{formatRs(d.udhaar.overdueAmount)}</span></div>
-              <ul className="text-sm text-gray-700 mt-1">
-                {d.udhaar.overdueTop.map((c) => <li key={c.id}>{c.name} — <span dir="ltr">{formatRs(c.due_amount)}</span> ({tr("dueSince")} {c.oldest_due})</li>)}
-              </ul>
-            </Link>
-          ),
-          d.lowStock && d.lowStock.count > 0 && (
-            <Link key="low" href="/products?low=1" className="card block hover:shadow-md border-red-300 bg-red-50">
-              <div className="font-semibold">📦 {tr("lowStockAlert", { n: d.lowStock.count })}</div>
-              <ul className="text-sm text-gray-700 mt-1">
-                {d.lowStock.top.map((p) => <li key={p.id}>{p.name} — {p.quantity} {p.unit} ({tr("reorderAt")} {p.reorder_level})</li>)}
-              </ul>
-            </Link>
-          ),
-          d.payables && d.payables.total > 0 && (
-            <Link key="pay" href="/purchases" className="card block hover:shadow-md border-sky-300 bg-sky-50">
-              <div className="font-semibold">🚚 {tr("payToSuppliers")}: <span dir="ltr">{formatRs(d.payables.total)}</span></div>
-              <ul className="text-sm text-gray-700 mt-1">
-                {d.payables.top.map((s) => <li key={s.id}>{s.name} — <span dir="ltr">{formatRs(s.payable)}</span></li>)}
-              </ul>
-            </Link>
-          ),
-          d.openQuotes != null && d.openQuotes > 0 && (
-            <Link key="qt" href="/quotations" className="card block hover:shadow-md">
-              <div className="font-semibold">📝 {tr("openQuotesN", { n: d.openQuotes })}</div>
-            </Link>
-          ),
-        ].filter(Boolean);
-        return alerts.length ? <div className="mt-4 grid gap-3 md:grid-cols-2">{alerts}</div> : null;
-      })()}
-      {expiring > 0 && (
-        <Link href="/paints?tab=alerts" className="card mt-4 block hover:shadow-md border-amber-300 bg-amber-50">
-          <div className="font-semibold">🎨 {tr("paintExpiringN", { n: expiring })}</div>
-        </Link>
+      {alerts.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-500">{tr("alertsTitle")}</h2>
+          <div className="grid gap-4 md:grid-cols-2">{alerts}</div>
+        </section>
       )}
-
     </div>
+  );
+}
+
+function QuickLink({ href, icon, label }: { href: string; icon: IconName; label: string }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.82rem] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+      <Icon name={icon} className="size-4 text-slate-400" />{label}
+    </Link>
+  );
+}
+
+const ALERT_TONE = {
+  amber: "bg-amber-50 text-amber-700 ring-amber-200",
+  red: "bg-red-50 text-red-700 ring-red-200",
+  blue: "bg-brand-50 text-brand-700 ring-brand-200",
+  gray: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+
+function Alert({ href, tone, icon, title, lines }: {
+  href: string; tone: keyof typeof ALERT_TONE; icon: IconName; title: React.ReactNode;
+  lines?: { id: number | string; left: React.ReactNode; right: React.ReactNode }[];
+}) {
+  return (
+    <Link href={href} className="card group block !p-0 transition hover:border-slate-300 hover:shadow-raised">
+      <div className="flex items-center gap-3 px-5 py-4">
+        <span className={`grid size-9 place-items-center rounded-lg ring-1 ring-inset ${ALERT_TONE[tone]}`}><Icon name={icon} className="size-[1.1rem]" /></span>
+        <div className="flex-1 font-semibold text-slate-900">{title}</div>
+        <Icon name="chevronRight" className="size-4 text-slate-400 transition group-hover:translate-x-0.5 rtl:rotate-180" />
+      </div>
+      {lines && lines.length > 0 && (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
+          {lines.map((l) => (
+            <li key={l.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
+              <span className="truncate text-slate-700">{l.left}</span>
+              <span className="shrink-0 font-medium text-slate-900 tabular-nums" dir="ltr">{l.right}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Link>
   );
 }

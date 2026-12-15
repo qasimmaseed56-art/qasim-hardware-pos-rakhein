@@ -17,29 +17,29 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Owner-only items are hidden from a Cashier and also blocked on the server.
   const gBill = tr("menuBilling"), gShop = tr("menuShop"), gAcc = tr("menuAccounts"), gSet = tr("menuSettings");
   const items: NavItem[] = [
-    { href: "/", label: tr("dashboard"), icon: "🏠" },
+    { href: "/", label: tr("dashboard"), icon: "home" as const },
     ...SECTIONS.map((s) => ({ href: saleHref(s), label: tr(SECTION_META[s].sale), icon: SECTION_META[s].icon, group: gBill })),
-    { href: "/quotations", label: tr("quotations"), icon: "📝", group: gBill },
-    { href: "/products", label: tr("products"), icon: "📦", group: gShop },
-    { href: "/paints", label: tr("paintShadesMenu"), icon: "🌈", group: gShop },
-    { href: "/customers", label: tr("customers"), icon: "👥", group: gShop },
-    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚", group: gShop }] : []),
-    { href: "/bills", label: tr("bills"), icon: "📄", group: gAcc },
-    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "💸", group: gAcc }] : []),
-    { href: "/day-close", label: tr("dayClose"), icon: "🔒", group: gAcc },
-    { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊", group: gAcc },
-    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰", group: gAcc }] : []),
-    ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "🏷️", group: gSet }] : []),
-    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "💾", group: gSet }] : []),
-    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "⚙️", group: gSet }] : []),
-    { href: "/ai", label: tr("ai"), icon: "🤖", soon: true, group: gSet },
+    { href: "/quotations", label: tr("quotations"), icon: "quote" as const, group: gBill },
+    { href: "/products", label: tr("products"), icon: "package" as const, group: gShop },
+    { href: "/paints", label: tr("paintShadesMenu"), icon: "palette" as const, group: gShop },
+    { href: "/customers", label: tr("customers"), icon: "users" as const, group: gShop },
+    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "truck" as const, group: gShop }] : []),
+    { href: "/bills", label: tr("billHistory"), icon: "file" as const, group: gAcc },
+    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "wallet" as const, group: gAcc }] : []),
+    { href: "/day-close", label: tr("dayClose"), icon: "lock" as const, group: gAcc },
+    { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "chart" as const, group: gAcc },
+    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "coins" as const, group: gAcc }] : []),
+    ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, group: gSet }] : []),
+    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "database" as const, group: gSet }] : []),
+    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "settings" as const, group: gSet }] : []),
+    { href: "/ai", label: tr("ai"), icon: "sparkles" as const, soon: true, group: gSet },
   ];
 
   return (
     <I18nProvider lang={lang}>
       <div className="md:flex min-h-screen" dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
         <Sidebar items={items} userName={user.name} role={tr(user.role)} lang={lang} />
-        <main className="flex-1 p-4 md:p-6 min-w-0">
+        <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-7">
           <OfflineStatus />
           {children}
         </main>

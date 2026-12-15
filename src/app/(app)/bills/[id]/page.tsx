@@ -10,6 +10,7 @@ import { listReturnsForSale } from "@/lib/services/returns";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import CancelBill from "./CancelBill";
+import { Icon } from "@/components/Icon";
 
 export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
   const user = await requireUser("sale.view");
@@ -21,18 +22,18 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
   return (
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{tr("bill")} {sale.bill_no}</h1>
-        <Badge color={SECTION_META[parseSection(sale.section, "A")].badge}>{SECTION_META[parseSection(sale.section, "A")].icon} {tr(SECTION_META[parseSection(sale.section, "A")].label)}</Badge>
+        <h1 className="page-title !mb-0">{tr("bill")} {sale.bill_no}</h1>
+        <Badge color={SECTION_META[parseSection(sale.section, "A")].badge}><Icon name={SECTION_META[parseSection(sale.section, "A")].icon} className="size-3.5" />{tr(SECTION_META[parseSection(sale.section, "A")].label)}</Badge>
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
         <a className="btn-light ms-auto" href={`/receipt/${sale.id}`} target="_blank">{tr("receiptReprint")}</a>
         {sale.status === "completed" && can(user.role, "sale.return") && (
-          <Link className="btn-primary" href={`/bills/${sale.id}/return`}>↩️ {tr("returnExchange")}</Link>
+          <Link className="btn-primary" href={`/bills/${sale.id}/return`}><Icon name="undo" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("returnExchange")}</Link>
         )}
       </div>
       <div className="card grid sm:grid-cols-3 gap-3 text-sm">
-        <div><div className="text-gray-500">{tr("date")}</div>{formatDateTime(sale.created_at)}</div>
-        <div><div className="text-gray-500">{tr("customer")}</div>{sale.is_walkin ? sale.customer_name : <Link className="underline text-brand-700" href={`/customers/${sale.customer_id}`}>{sale.customer_name}</Link>}</div>
-        <div><div className="text-gray-500">{tr("madeBy")}</div>{sale.user_name}</div>
+        <div><div className="text-slate-500">{tr("date")}</div>{formatDateTime(sale.created_at)}</div>
+        <div><div className="text-slate-500">{tr("customer")}</div>{sale.is_walkin ? sale.customer_name : <Link className="link" href={`/customers/${sale.customer_id}`}>{sale.customer_name}</Link>}</div>
+        <div><div className="text-slate-500">{tr("madeBy")}</div>{sale.user_name}</div>
       </div>
       <div className="card !p-0 overflow-x-auto">
         <table className="table">
@@ -40,11 +41,11 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
           <tbody>
             {sale.items.map((i) => (
               <tr key={i.id}>
-                <td>{i.product_name}{i.mix_note && <div className="text-xs text-fuchsia-800 whitespace-pre-wrap">🎨 {i.mix_note}</div>}</td>
+                <td>{i.product_name}{i.mix_note && <div className="text-xs text-rose-800 whitespace-pre-wrap"><Icon name="palette" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{i.mix_note}</div>}</td>
                 <td className="text-end">{i.quantity} {i.unit}</td>
                 <td className="text-end"><Rs v={i.sale_price} /></td>
                 <td className="text-end"><Rs v={i.line_total} /></td>
-                {showCost && <><td className="text-end text-gray-500"><Rs v={i.cost_price ?? 0} /></td><td className="text-end"><Rs v={i.profit ?? 0} /></td></>}
+                {showCost && <><td className="text-end text-slate-500"><Rs v={i.cost_price ?? 0} /></td><td className="text-end"><Rs v={i.profit ?? 0} /></td></>}
               </tr>
             ))}
           </tbody>
@@ -59,7 +60,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
         </div>
         <div className="space-y-1">
           {sale.payments.map((p, i) => <div key={i} className="flex justify-between"><span>{methodLabel(tr, p.method)}</span><Rs v={p.amount} /></div>)}
-          {sale.change_given > 0 && <div className="flex justify-between text-gray-500"><span>{tr("changeGiven")}</span><Rs v={sale.change_given} /></div>}
+          {sale.change_given > 0 && <div className="flex justify-between text-slate-500"><span>{tr("changeGiven")}</span><Rs v={sale.change_given} /></div>}
           {sale.credit_amount > 0 && (
             <div className="flex justify-between text-amber-700 font-semibold">
               <span>{tr("udhaarDue", { date: sale.due_date ?? "" })}</span><span><Rs v={sale.credit_amount - sale.credit_paid} /> {tr("remainingShort")}</span>
@@ -69,20 +70,20 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
       </div>
       {returns.length > 0 && (
         <div className="card !p-0 overflow-x-auto">
-          <h2 className="font-bold p-4 pb-2">{tr("returnsOnBill")}</h2>
+          <h2 className="section-title px-5 pt-4 pb-3">{tr("returnsOnBill")}</h2>
           <table className="table">
             <thead><tr><th>{tr("date")}</th><th>{tr("product")}</th><th className="text-end">{tr("returnValue")}</th><th className="text-end">{tr("udhaarCut")}</th><th className="text-end">{tr("refundToCustomer")}</th><th>{tr("reason")}</th></tr></thead>
             <tbody>
               {returns.map((r) => (
                 <tr key={r.id}>
-                  <td><b>{r.return_no}</b><div className="text-xs text-gray-500">{formatDateTime(r.created_at)} · {r.user_name}</div></td>
+                  <td><b>{r.return_no}</b><div className="text-xs text-slate-500">{formatDateTime(r.created_at)} · {r.user_name}</div></td>
                   <td className="text-sm">
                     {r.items.map((i, k) => <div key={k}>{i.product_name} × {i.quantity} {i.unit}</div>)}
-                    {r.exchange_sale_id && <div className="text-xs">🔄 {tr("newBill")}: <Link className="underline text-brand-700" href={`/bills/${r.exchange_sale_id}`}>{r.exchange_bill_no}</Link></div>}
+                    {r.exchange_sale_id && <div className="text-xs"><Icon name="refresh" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("newBill")}: <Link className="link" href={`/bills/${r.exchange_sale_id}`}>{r.exchange_bill_no}</Link></div>}
                   </td>
                   <td className="text-end"><Rs v={r.total} /></td>
                   <td className="text-end"><Rs v={r.udhaar_adjusted} /></td>
-                  <td className="text-end"><Rs v={r.refund_amount} />{r.refund_method && <div className="text-xs text-gray-500">{methodLabel(tr, r.refund_method)}</div>}</td>
+                  <td className="text-end"><Rs v={r.refund_amount} />{r.refund_method && <div className="text-xs text-slate-500">{methodLabel(tr, r.refund_method)}</div>}</td>
                   <td className="text-sm">{r.reason}</td>
                 </tr>
               ))}
@@ -93,7 +94,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
       {sale.status === "cancelled" && (
         <div className="card bg-red-50 border-red-200">
           <b>{tr("cancelReason")}</b> {sale.cancel_reason}<br />
-          <span className="text-sm text-gray-600">{sale.cancelled_by_name} · {sale.cancelled_at && formatDateTime(sale.cancelled_at)}</span>
+          <span className="text-sm text-slate-600">{sale.cancelled_by_name} · {sale.cancelled_at && formatDateTime(sale.cancelled_at)}</span>
         </div>
       )}
       {sale.status === "completed" && can(user.role, "sale.cancel") && <CancelBill saleId={sale.id} />}

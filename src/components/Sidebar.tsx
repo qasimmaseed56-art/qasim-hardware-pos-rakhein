@@ -6,9 +6,10 @@ import { useState } from "react";
 import { logoutAction, setLanguageAction } from "@/app/actions";
 import { LANGS } from "@/lib/i18n";
 import { useT } from "./I18n";
+import { Icon, type IconName } from "./Icon";
 
 /** `group` starts a new labelled block in the menu (the label is shown once, above its first item). */
-export type NavItem = { href: string; label: string; icon: string; soon?: boolean; group?: string };
+export type NavItem = { href: string; label: string; icon: IconName; soon?: boolean; group?: string };
 
 export default function Sidebar({ items, userName, role, lang }: { items: NavItem[]; userName: string; role: string; lang: string }) {
   const pathname = usePathname();
@@ -29,56 +30,79 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
     return pathname.startsWith(href) && !all.some((o) => o.href.startsWith(href + "?") && queryMatches(o.href));
   };
 
-  const link = (it: NavItem) => (
-    <Link
-      key={it.href}
-      href={it.href}
-      onClick={() => setOpen(false)}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[1.02rem] font-medium ${
-        isActive(it.href) ? "bg-brand-600 text-white" : "text-gray-200 hover:bg-white/10"
-      }`}
-    >
-      <span className="text-xl w-7 text-center" aria-hidden>{it.icon}</span>
-      <span className="flex-1">{it.label}</span>
-      {it.soon && <span className="text-[0.65rem] rounded bg-white/15 px-1.5 py-0.5">{tr("soon")}</span>}
-    </Link>
-  );
+  const link = (it: NavItem) => {
+    const active = isActive(it.href);
+    return (
+      <Link
+        key={it.href}
+        href={it.href}
+        onClick={() => setOpen(false)}
+        aria-current={active ? "page" : undefined}
+        className={`group flex items-center gap-3 rounded-lg px-3 py-[0.4rem] text-[0.88rem] font-medium transition-colors ${
+          active ? "bg-white/[0.09] text-white" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
+        }`}
+      >
+        <Icon name={it.icon} className={`size-[1.15rem] ${active ? "text-brand-200" : "text-slate-500 group-hover:text-slate-300"}`} />
+        <span className="flex-1 truncate">{it.label}</span>
+        {it.soon && <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-slate-300">{tr("soon")}</span>}
+      </Link>
+    );
+  };
+
+  const initials = userName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
   return (
     <>
-      <div className="no-print md:hidden flex items-center justify-between bg-slate-900 text-white px-4 py-3">
-        <span className="font-bold">{tr("shopName")}</span>
-        <button className="btn bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>☰ {tr("menu")}</button>
+      <div className="no-print sticky top-0 z-40 flex items-center justify-between bg-slate-950 px-4 py-3 text-white md:hidden">
+        <span className="font-semibold">{tr("shopName")}</span>
+        <button className="btn-ghost !text-slate-200 hover:!bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>
+          <Icon name={open ? "x" : "menu"} className="size-5" /> {tr("menu")}
+        </button>
       </div>
       <aside
-        className={`no-print ${open ? "block" : "hidden"} md:flex md:flex-col fixed md:sticky top-0 z-30 h-screen w-72 shrink-0 bg-slate-900 text-white p-3 overflow-y-auto`}
+        className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-screen w-64 shrink-0 border-e border-white/5 bg-slate-950 text-white`}
       >
-        <div className="px-3 py-3 mb-2">
-          <div className="text-lg font-bold leading-tight">{tr("shopName")}</div>
-          <div className="text-xs text-gray-400">{tr("shopSub")}</div>
+        <div className="flex items-center gap-3 px-5 pt-5 pb-4">
+          <span className="grid size-9 place-items-center rounded-lg bg-brand-600 text-white shadow-sm"><Icon name="store" className="size-5" /></span>
+          <div className="min-w-0">
+            <div className="truncate text-[0.95rem] font-semibold leading-tight">{tr("shopName")}</div>
+            <div className="truncate text-[0.72rem] text-slate-400">{tr("shopTagline")}</div>
+          </div>
         </div>
-        <nav className="flex flex-col gap-0.5">
+        <nav className="flex-1 overflow-y-auto px-3 pb-4">
           {items.map((it, i) => (
             <div key={it.href}>
               {it.group && it.group !== items[i - 1]?.group && (
-                <div className={`px-3 pb-1 text-[0.7rem] font-semibold uppercase tracking-wide text-gray-400 ${i ? "mt-3 pt-3 border-t border-white/10" : ""}`}>{it.group}</div>
+                <div className="px-3 pt-4 pb-1 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-slate-500">{it.group}</div>
               )}
               {link(it)}
             </div>
           ))}
         </nav>
-        <div className="mt-auto pt-4 border-t border-white/10 px-2 text-sm">
-          <div className="font-semibold">{userName}</div>
-          <div className="text-gray-400 mb-2">{role}</div>
-          <select
-            className="w-full rounded bg-white/10 px-2 py-1.5 mb-2"
-            value={lang}
-            onChange={(e) => setLanguageAction(e.target.value)}
-            aria-label="Language / زبان"
-          >
-            {LANGS.map((l) => <option key={l.id} value={l.id} className="text-black">{l.label}</option>)}
-          </select>
-          <form action={logoutAction} onSubmit={() => { if ("caches" in window) void caches.delete("qh-pos-v1"); }}><button className="w-full rounded bg-white/10 px-2 py-1.5 hover:bg-white/20">{tr("logout")}</button></form>
+        <div className="border-t border-white/[0.07] p-3">
+          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+            <span className="grid size-9 place-items-center rounded-full bg-slate-800 text-xs font-semibold text-slate-200 ring-1 ring-white/10">{initials}</span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">{userName}</div>
+              <div className="truncate text-xs text-slate-400">{role}</div>
+            </div>
+            <form action={logoutAction} onSubmit={() => { if ("caches" in window) void caches.delete("qh-pos-v1"); }}>
+              <button className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white" title={tr("logout")} aria-label={tr("logout")}>
+                <Icon name="logout" className="size-4" />
+              </button>
+            </form>
+          </div>
+          <label className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-slate-400 hover:bg-white/[0.05]">
+            <Icon name="globe" className="size-4" />
+            <select
+              className="w-full cursor-pointer bg-transparent text-sm text-slate-300 outline-none"
+              value={lang}
+              onChange={(e) => setLanguageAction(e.target.value)}
+              aria-label="Language / زبان"
+            >
+              {LANGS.map((l) => <option key={l.id} value={l.id} className="text-black">{l.label}</option>)}
+            </select>
+          </label>
         </div>
       </aside>
     </>

@@ -8,6 +8,7 @@ import { methodLabel } from "@/lib/i18n";
 import { formatRs, lineTotal } from "@/lib/money";
 import { rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
+import { Icon } from "@/components/Icon";
 
 type Item = { id: number; name: string; unit: string; sold: number; returnable: number; unitValue: number };
 type Product = { id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; unit: string; price: number; qty: number };
@@ -76,7 +77,7 @@ export default function ReturnClient({
   if (done) {
     return (
       <div className="card text-center space-y-3 max-w-lg mx-auto">
-        <div className="text-5xl">✅</div>
+        <div className="text-5xl"><Icon name="checkCircle" className="me-1.5 inline size-[1.05em] align-[-0.15em]" /></div>
         <div className="text-xl font-bold">{done}</div>
         <Link className="btn-primary inline-block" href={`/bills/${saleId}`}>{tr("back")}</Link>
       </div>
@@ -88,7 +89,7 @@ export default function ReturnClient({
     <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
       <div className="space-y-4">
         <div className="card !p-0 overflow-x-auto">
-          <h2 className="font-bold p-4 pb-2">{tr("returnPick")} <span className="text-gray-500 font-normal">· {customerName}</span></h2>
+          <h2 className="section-title px-5 pt-4 pb-3">{tr("returnPick")} <span className="text-slate-500 font-normal">· {customerName}</span></h2>
           <table className="table">
             <thead><tr><th>{tr("product")}</th><th className="text-end">{tr("sold")}</th><th className="text-end">{tr("alreadyReturned")}</th><th className="text-end">{tr("price")}</th><th className="text-end">{tr("returnQty")}</th></tr></thead>
             <tbody>
@@ -115,7 +116,7 @@ export default function ReturnClient({
         <div className="card space-y-3">
           <label className="flex items-center gap-2 font-semibold">
             <input type="checkbox" className="w-5 h-5" checked={exchangeOn} onChange={(e) => setExchangeOn(e.target.checked)} />
-            🔄 {tr("exchangeAdd")}
+            <Icon name="refresh" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("exchangeAdd")}
           </label>
           {exchangeOn && (
             <>
@@ -125,8 +126,8 @@ export default function ReturnClient({
                   <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow">
                     {results.map((p) => (
                       <li key={p.id}>
-                        <button className="w-full text-start px-3 py-2 hover:bg-gray-50 flex justify-between" onClick={() => addNew(p)}>
-                          <span>{p.name} <span className="text-xs text-gray-500">{p.code}{p.size ? ` · ${p.size}` : ""}</span></span>
+                        <button className="w-full text-start px-3 py-2 hover:bg-slate-50 flex justify-between" onClick={() => addNew(p)}>
+                          <span>{p.name} <span className="text-xs text-slate-500">{p.code}{p.size ? ` · ${p.size}` : ""}</span></span>
                           <span className="font-semibold" dir="ltr">{formatRs(p.price)}</span>
                         </button>
                       </li>
@@ -134,7 +135,7 @@ export default function ReturnClient({
                   </ul>
                 )}
               </div>
-              <ul className="divide-y">
+              <ul className="divide-y divide-slate-100">
                 {newLines.map((l) => {
                   const p = byId.get(l.productId)!;
                   return (
@@ -143,7 +144,7 @@ export default function ReturnClient({
                       <input className="input !w-20 !py-1 text-center" inputMode="decimal" value={l.qty}
                         onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setNewLines((ls) => ls.map((x) => (x.productId === l.productId ? { ...x, qty: v } : x)).filter((x) => x.qty > 0)); }} />
                       <span className="w-24 text-end font-semibold" dir="ltr">{formatRs(lineTotal(p.price, l.qty))}</span>
-                      <button className="text-red-600" onClick={() => setNewLines((ls) => ls.filter((x) => x.productId !== l.productId))}>✕</button>
+                      <button className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setNewLines((ls) => ls.filter((x) => x.productId !== l.productId))}><Icon name="x" className="size-4" /></button>
                     </li>
                   );
                 })}
@@ -195,7 +196,7 @@ export default function ReturnClient({
           disabled={pending || !picked.length || !reason.trim() || (exchangeOn && !newLines.length)}
           onClick={save}
         >
-          {pending ? tr("saving") : exchangeOn ? `🔄 ${tr("saveExchange")}` : `↩️ ${tr("saveReturn")}`}
+          {pending ? tr("saving") : exchangeOn ? <><Icon name="refresh" className="size-4" />{tr("saveExchange")}</> : <><Icon name="undo" className="size-4" />{tr("saveReturn")}</>}
         </button>
       </div>
     </div>

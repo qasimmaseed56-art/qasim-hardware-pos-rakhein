@@ -10,6 +10,7 @@ import { makeT, type LabelKey } from "@/lib/i18n";
 import { Badge, Rs } from "@/components/ui";
 import ProductForm from "../ProductForm";
 import { ActiveToggle, AdjustStockForm } from "./ProductActions";
+import { Icon } from "@/components/Icon";
 
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/products/[id]">) {
@@ -28,12 +29,12 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{p.name}</h1>
+        <h1 className="page-title !mb-0">{p.name}</h1>
         {!p.active && <Badge color="red">{tr("inactive")}</Badge>}
-        <Badge color={SECTION_META[p.section].badge}>{SECTION_META[p.section].icon} {tr(SECTION_META[p.section].label)}</Badge>
+        <Badge color={SECTION_META[p.section].badge}><Icon name={SECTION_META[p.section].icon} className="size-3.5" />{tr(SECTION_META[p.section].label)}</Badge>
         {p.is_dummy ? <Badge>{tr("dummy")}</Badge> : null}
         {manage && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
-        {manage && !edit && <a href={`?edit=1`} className="btn-light">✏️ {tr("edit")}</a>}
+        {manage && !edit && <a href={`?edit=1`} className="btn-light"><Icon name="edit" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("edit")}</a>}
       </div>
 
       {edit && manage ? (
@@ -82,15 +83,15 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         <div className="grid sm:grid-cols-2 gap-4">
           {can(user.role, "stock.adjust") && <AdjustStockForm productId={p.id} />}
           <div className="card">
-            <h2 className="font-bold mb-2">{tr("onOffTitle")}</h2>
-            <p className="text-sm text-gray-600 mb-3">{tr("onOffInfo")}</p>
+            <h2 className="section-title mb-3">{tr("onOffTitle")}</h2>
+            <p className="text-sm text-slate-600 mb-3">{tr("onOffInfo")}</p>
             <ActiveToggle id={p.id} active={!!p.active} />
           </div>
         </div>
       )}
 
       <div className="card !p-0 overflow-x-auto">
-        <h2 className="font-bold p-4 pb-2">{tr("stockHistory")}</h2>
+        <h2 className="section-title px-5 pt-4 pb-3">{tr("stockHistory")}</h2>
         <table className="table">
           <thead><tr><th>{tr("date")}</th><th>{tr("type")}</th><th className="text-end">+/−</th><th className="text-end">{tr("balance")}</th><th>{tr("refReason")}</th><th>{tr("user")}</th></tr></thead>
           <tbody>
@@ -112,5 +113,5 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
-  return <div><div className="text-sm text-gray-500">{label}</div><div className="font-semibold">{value}</div></div>;
+  return <div><div className="text-sm text-slate-500">{label}</div><div className="font-semibold">{value}</div></div>;
 }

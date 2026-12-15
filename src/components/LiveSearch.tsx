@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 /** Search box that updates the list as you type (no need to press Search). */
-export default function LiveSearch({ placeholder, param = "q", className = "input !w-80" }: { placeholder: string; param?: string; className?: string }) {
+export default function LiveSearch({ placeholder, param = "q", className = "input-search !w-80" }: { placeholder: string; param?: string; className?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -27,7 +27,7 @@ export default function LiveSearch({ placeholder, param = "q", className = "inpu
   return (
     <div className="relative">
       <input name={param} value={value} onChange={(e) => onChange(e.target.value)} autoFocus autoComplete="off" className={className} placeholder={placeholder} />
-      {pending && <span className="absolute end-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">…</span>}
+      {pending && <span className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">…</span>}
     </div>
   );
 }

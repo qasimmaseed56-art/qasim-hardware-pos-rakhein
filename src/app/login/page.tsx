@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
+import { Icon } from "@/components/Icon";
 import LoginForm from "./LoginForm";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
@@ -10,12 +11,23 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const tr = makeT(lang);
   const restored = (await searchParams).restored === "1";
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" dir={lang === "ur" ? "rtl" : "ltr"}>
-      <div className="card w-full max-w-sm">
-        <h1 className="text-xl font-bold">{tr("shopName")} {tr("shopSub")}</h1>
-        <p className="text-gray-500 mb-5">{tr("loginTitle")}</p>
-        {restored && <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-green-800 text-sm">✓ {tr("restoredLogin")}</div>}
-        <LoginForm labels={{ username: tr("username"), password: tr("password"), login: tr("login") }} />
+    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-brand-50),transparent_60%)] p-4"
+      dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
+      <div className="w-full max-w-[380px]">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <span className="grid size-12 place-items-center rounded-xl bg-brand-600 text-white shadow-raised"><Icon name="store" className="size-6" /></span>
+          <h1 className="mt-4 text-xl font-semibold tracking-tight text-slate-900">{tr("shopName")} {tr("shopSub")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{tr("shopTagline")}</p>
+        </div>
+        <div className="card !p-7 shadow-raised">
+          <h2 className="mb-5 text-base font-semibold text-slate-900">{tr("loginTitle")}</h2>
+          {restored && (
+            <div className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              <Icon name="checkCircle" className="mt-0.5 size-4" />{tr("restoredLogin")}
+            </div>
+          )}
+          <LoginForm labels={{ username: tr("username"), password: tr("password"), login: tr("login") }} />
+        </div>
       </div>
     </div>
   );

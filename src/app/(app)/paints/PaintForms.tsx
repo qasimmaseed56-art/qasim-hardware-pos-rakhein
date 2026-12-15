@@ -4,6 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import { deleteFormulaAction, saveFormulaAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 /** Add or update a tinting formula. The same brand + shade + pack size replaces the old formula. */
 export function FormulaForm({ packSizes, initial }: { packSizes: string[]; initial: { brand?: string; shadeCode?: string; shadeName?: string } }) {
@@ -11,7 +12,7 @@ export function FormulaForm({ packSizes, initial }: { packSizes: string[]; initi
   const tr = useT();
   return (
     <form action={action} className="card space-y-3" key={state?.ok ? state.data : "form"}>
-      <h2 className="font-bold">➕ {tr("saveFormula")}</h2>
+      <h2 className="section-title"><Icon name="plus" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("saveFormula")}</h2>
       <div className="grid sm:grid-cols-3 gap-3">
         <div><label className="label">{tr("brand")}</label><input name="brand" className="input" defaultValue={initial.brand ?? ""} /></div>
         <div><label className="label">{tr("shadeCode")}</label><input name="shadeCode" className="input" defaultValue={initial.shadeCode ?? ""} /></div>
@@ -29,7 +30,7 @@ export function FormulaForm({ packSizes, initial }: { packSizes: string[]; initi
       </div>
       <input name="notes" className="input" placeholder={tr("notes")} />
       <ErrorBox error={state && !state.ok ? state.error : null} />
-      {state?.ok && <div className="text-green-700 font-semibold">✓ {tr("formulaSaved")}</div>}
+      {state?.ok && <div className="text-green-700 font-semibold"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("formulaSaved")}</div>}
       <button className="btn-primary" disabled={pending}>{pending ? tr("saving") : tr("save")}</button>
     </form>
   );

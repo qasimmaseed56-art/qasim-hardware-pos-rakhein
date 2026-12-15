@@ -28,8 +28,8 @@ export default async function ReturnPage({ params }: PageProps<"/bills/[id]/retu
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold me-auto">{tr("custReturnTitle", { bill: sale.bill_no })}</h1>
-        <Link className="underline text-brand-700" href={`/bills/${sale.id}`}>{tr("back")}</Link>
+        <h1 className="page-title !mb-0 me-auto">{tr("custReturnTitle", { bill: sale.bill_no })}</h1>
+        <Link className="link" href={`/bills/${sale.id}`}>{tr("back")}</Link>
       </div>
       <ReturnClient
         saleId={sale.id}

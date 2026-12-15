@@ -5,6 +5,7 @@ import { closeDayAction, reopenDayAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { formatRs } from "@/lib/money";
 import { ErrorBox } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 export default function DayCloseForm() {
   const [state, action, pending] = useActionState(closeDayAction, null);
@@ -32,7 +33,7 @@ export function ReopenDay({ date }: { date: string }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  if (!open) return <button className="btn-light" onClick={() => setOpen(true)}>🔓 {tr("reopenDay")}</button>;
+  if (!open) return <button className="btn-light" onClick={() => setOpen(true)}><Icon name="unlock" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("reopenDay")}</button>;
   return (
     <div className="flex flex-wrap gap-2 items-center">
       <input className="input !w-64" autoFocus placeholder={tr("reopenReason")} value={reason} onChange={(e) => setReason(e.target.value)} />

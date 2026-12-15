@@ -13,7 +13,7 @@ export function PaySupplierForm({ supplierId, payable }: { supplierId: number; p
   const [state, action, pending] = useActionState(paySupplierAction, null);
   return (
     <form action={action} className="card space-y-3">
-      <h2 className="font-bold">{tr("paySupplierTitle")}</h2>
+      <h2 className="section-title">{tr("paySupplierTitle")}</h2>
       <input type="hidden" name="supplierId" value={supplierId} />
       <div className="flex gap-2">
         <input name="amount" className="input" inputMode="decimal" placeholder={tr("amountMax", { max: formatRs(payable) })} required />
@@ -38,8 +38,8 @@ export function ReturnForm({ supplierId, products }: { supplierId: number; produ
   const [pending, start] = useTransition();
   return (
     <div className="card space-y-3">
-      <h2 className="font-bold">{tr("returnTitle")}</h2>
-      <p className="text-sm text-gray-600">{tr("returnInfo")}</p>
+      <h2 className="section-title">{tr("returnTitle")}</h2>
+      <p className="text-sm text-slate-600">{tr("returnInfo")}</p>
       <ItemPicker products={products} lines={lines} setLines={setLines} />
       <input className="input" placeholder={tr("reasonRequired")} value={reason} onChange={(e) => setReason(e.target.value)} />
       <ErrorBox error={error} />

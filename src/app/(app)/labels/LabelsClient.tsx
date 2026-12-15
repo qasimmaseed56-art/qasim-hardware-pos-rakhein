@@ -5,6 +5,7 @@ import { useT } from "@/components/I18n";
 import { code128Svg } from "@/lib/barcode";
 import { formatRs } from "@/lib/money";
 import { rankProducts } from "@/lib/search";
+import { Icon } from "@/components/Icon";
 
 type P = { id: number; name: string; code: string; price: number };
 
@@ -43,7 +44,7 @@ export default function LabelsClient({ products, initialId }: { products: P[]; i
                 <tr key={p.id}>
                   <td>{p.name} <span className="text-sm text-gray-500">{p.code}</span></td>
                   <td><input className="input !w-24 !py-1" type="number" min={0} max={500} value={n} onChange={(e) => setCounts((c) => ({ ...c, [p.id]: Math.max(0, Math.min(500, Number(e.target.value) || 0)) }))} /></td>
-                  <td><button className="text-red-600" aria-label={tr("remove")} onClick={() => setCounts((c) => ({ ...c, [p.id]: 0 }))}>✕</button></td>
+                  <td><button className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setCounts((c) => ({ ...c, [p.id]: 0 }))}><Icon name="x" className="size-4" /></button></td>
                 </tr>
               ))}
             </tbody>

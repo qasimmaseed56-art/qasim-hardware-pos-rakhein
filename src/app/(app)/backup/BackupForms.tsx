@@ -7,6 +7,7 @@ import {
 } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 export function BackupNow() {
   const tr = useT();
@@ -23,8 +24,8 @@ export function BackupNow() {
           ok: true,
           text: !d ? tr("backupDoneLocal") : d.error ? tr("backupDoneDriveLater") : tr("backupDoneDrive"),
         });
-      })}>{pending ? tr("backupMaking") : `💾 ${tr("backupNow")}`}</button>
-      {msg && <div className={`text-sm ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.ok ? "✓ " : ""}{msg.text}</div>}
+      })}>{pending ? tr("backupMaking") : <><Icon name="database" className="size-4" />{tr("backupNow")}</>}</button>
+      {msg && <div className={`text-sm ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.text}</div>}
     </div>
   );
 }
@@ -37,8 +38,8 @@ export function SendNow({ n }: { n: number }) {
     <>
       <button className="btn-light" disabled={pending} onClick={() => start(async () => {
         const r = await sendBackupsNowAction();
-        setMsg(!r.ok ? r.error : r.data.error ? `⚠ ${r.data.error}` : `✓ ${tr("backupDoneDrive")}`);
-      })}>{pending ? tr("saving") : `☁️ ${tr("sendNow")} (${n})`}</button>
+        setMsg(!r.ok ? r.error : r.data.error ? r.data.error : tr("backupDoneDrive"));
+      })}>{pending ? tr("saving") : <><Icon name="cloud" className="size-4" />{tr("sendNow")} ({n})</>}</button>
       {msg && <span className="text-sm">{msg}</span>}
     </>
   );
@@ -63,15 +64,15 @@ export function BackupSettingsForm({ auto, time }: { auto: boolean; time: string
   const [state, action, pending] = useActionState(saveBackupSettingsAction, null);
   return (
     <form action={action} className="card space-y-3">
-      <h2 className="font-bold">⏰ {tr("autoBackup")}</h2>
+      <h2 className="section-title"><Icon name="clock" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("autoBackup")}</h2>
       <label className="flex items-center gap-2"><input type="checkbox" name="auto" value="1" defaultChecked={auto} /> {tr("autoBackupOn")}</label>
       <div>
         <label className="label" htmlFor="bk-time">{tr("autoBackupTime")}</label>
         <input id="bk-time" type="time" name="time" className="input !w-40" defaultValue={time} required />
       </div>
-      <p className="text-xs text-gray-500">{tr("autoBackupHint")}</p>
+      <p className="text-xs text-slate-500">{tr("autoBackupHint")}</p>
       <ErrorBox error={state && !state.ok ? state.error : null} />
-      {state?.ok && <div className="text-green-700 text-sm">✓ {tr("saved")}</div>}
+      {state?.ok && <div className="text-green-700 text-sm"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("saved")}</div>}
       <button className="btn-primary" disabled={pending}>{pending ? tr("saving") : tr("save")}</button>
     </form>
   );
@@ -85,7 +86,7 @@ export function RestoreButton({ backupId, driveFileId, label }: { backupId?: num
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  if (!open) return <button className="text-sm text-amber-800 underline" onClick={() => setOpen(true)}>♻️ {tr("restore")}</button>;
+  if (!open) return <button className="text-sm text-amber-800 underline" onClick={() => setOpen(true)}><Icon name="refresh" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("restore")}</button>;
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2 min-w-64 text-sm">
       <div className="font-semibold text-amber-900">{tr("restoreConfirm", { label })}</div>
@@ -113,7 +114,7 @@ export function DriveRestoreList() {
   return (
     <div className="card space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-bold me-auto">☁️ {tr("driveBackups")}</h2>
+        <h2 className="section-title me-auto"><Icon name="cloud" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("driveBackups")}</h2>
         <button className="btn-light" disabled={pending} onClick={() => start(async () => {
           setError(null);
           const r = await listDriveBackupsAction();
@@ -128,13 +129,13 @@ export function DriveRestoreList() {
               {files.map((f) => (
                 <tr key={f.id}>
                   <td dir="ltr">{f.name}</td>
-                  <td className="text-sm text-gray-500">{f.size ? `${(Number(f.size) / 1048576).toFixed(1)} MB` : ""}</td>
+                  <td className="text-sm text-slate-500">{f.size ? `${(Number(f.size) / 1048576).toFixed(1)} MB` : ""}</td>
                   <td><RestoreButton driveFileId={f.id} label={f.name} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
-        ) : <p className="text-gray-500">{tr("noBackups")}</p>
+        ) : <p className="text-slate-500">{tr("noBackups")}</p>
       )}
     </div>
   );

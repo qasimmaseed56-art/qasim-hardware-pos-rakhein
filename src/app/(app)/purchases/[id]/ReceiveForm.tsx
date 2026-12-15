@@ -28,7 +28,7 @@ export default function ReceiveForm({ purchaseId, products, initialLines }: { pu
   return (
     <div className="card space-y-4 border-amber-300">
       <h2 className="font-bold text-lg">{tr("receiveGoods")}</h2>
-      <p className="text-sm text-gray-600">{tr("receiveInfo")}</p>
+      <p className="text-sm text-slate-600">{tr("receiveInfo")}</p>
       <ItemPicker products={products} lines={lines} setLines={setLines} pricing transport={transportPaisa(tAmount)} />
       <TransportFields amount={tAmount} setAmount={setTAmount} paidBy={tPaidBy} setPaidBy={setTPaidBy} method={tMethod}
         setMethod={(m) => setTMethod(m as PaymentMethod)} methods={METHODS} methodName={(m) => methodLabel(tr, m as PaymentMethod)} goodsTotal={linesTotal(lines)} />

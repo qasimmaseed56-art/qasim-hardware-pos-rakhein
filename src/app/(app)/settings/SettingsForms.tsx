@@ -10,7 +10,7 @@ export function NewUserForm() {
   const [state, action, pending] = useActionState(createUserAction, null);
   return (
     <form action={action} className="card space-y-3">
-      <h2 className="font-bold">{tr("newUser")}</h2>
+      <h2 className="section-title">{tr("newUser")}</h2>
       <input name="name" className="input" placeholder={tr("name")} required />
       <input name="username" className="input" placeholder={tr("username")} required autoComplete="off" />
       <input name="password" type="password" className="input" placeholder={tr("pwMin")} required autoComplete="new-password" />
@@ -27,7 +27,7 @@ export function ChangePasswordForm() {
   const [state, action, pending] = useActionState(changePasswordAction, null);
   return (
     <form action={action} className="card space-y-3">
-      <h2 className="font-bold">{tr("changePw")}</h2>
+      <h2 className="section-title">{tr("changePw")}</h2>
       <input name="current" type="password" className="input" placeholder={tr("oldPw")} required autoComplete="current-password" />
       <input name="next" type="password" className="input" placeholder={tr("newPw")} required autoComplete="new-password" />
       <input name="confirm" type="password" className="input" placeholder={tr("newPw2")} required autoComplete="new-password" />
@@ -60,7 +60,7 @@ export function RemoveDummyData({ count }: { count: number }) {
   const [pending, start] = useTransition();
   return (
     <div className="card border-amber-300 space-y-3">
-      <h2 className="font-bold">{tr("dummyTitle")}</h2>
+      <h2 className="section-title">{tr("dummyTitle")}</h2>
       <p>{tr("dummyInfo", { n: count })}</p>
       {msg && <div className="text-green-700">{msg}</div>}
       {!confirm ? (
