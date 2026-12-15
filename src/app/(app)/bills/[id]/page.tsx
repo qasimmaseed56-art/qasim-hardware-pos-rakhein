@@ -11,6 +11,8 @@ import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import CancelBill from "./CancelBill";
 import { Icon } from "@/components/Icon";
+import ShareBill from "@/components/ShareBill";
+import { billText } from "@/lib/share";
 
 export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
   const user = await requireUser("sale.view");
@@ -25,10 +27,21 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
         <h1 className="page-title !mb-0">{tr("bill")} {sale.bill_no}</h1>
         <Badge color={SECTION_META[parseSection(sale.section, "A")].badge}><Icon name={SECTION_META[parseSection(sale.section, "A")].icon} className="size-3.5" />{tr(SECTION_META[parseSection(sale.section, "A")].label)}</Badge>
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
-        <a className="btn-light ms-auto" href={`/receipt/${sale.id}`} target="_blank">{tr("receiptReprint")}</a>
+        <Link className="btn-ghost ms-auto" href="/bills"><Icon name="file" className="size-4" />{tr("billsAll")}</Link>
         {sale.status === "completed" && can(user.role, "sale.return") && (
           <Link className="btn-primary" href={`/bills/${sale.id}/return`}><Icon name="undo" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("returnExchange")}</Link>
         )}
+      </div>
+      {/* Send or print this bill */}
+      <div className="card flex flex-wrap items-center gap-3 !py-3">
+        <span className="me-auto text-sm font-medium text-slate-700">{tr("sendThisBill")}</span>
+        <ShareBill phone={sale.customer_phone} receiptHref={`/receipt/${sale.id}`} text={billText({
+          bill_no: sale.bill_no, date: formatDateTime(sale.created_at), customer_name: sale.customer_name,
+          total: sale.total, discount: sale.discount, paid: sale.paid_amount + sale.credit_paid,
+          remaining: sale.status === "completed" ? sale.credit_amount - sale.credit_paid : 0, due_date: sale.due_date,
+          cancelled: sale.status === "cancelled",
+          items: sale.items.map((i) => ({ name: i.product_name, qty: i.quantity, unit: i.unit, total: i.line_total })),
+        })} />
       </div>
       <div className="card grid sm:grid-cols-3 gap-3 text-sm">
         <div><div className="text-slate-500">{tr("date")}</div>{formatDateTime(sale.created_at)}</div>

@@ -124,3 +124,22 @@ export function seedIfEmpty(db: DB) {
   });
   tx();
 }
+
+export const DEFAULT_CASHIER = { username: "cashier", password: "cashier123", name: "Cashier" };
+
+/**
+ * Owner's decision (15 Dec 2026): the shop has a separate Cashier login next to the Owner's.
+ * Once per database, if there is no Cashier yet, one is made with the default password
+ * (or CASHIER_USERNAME / CASHIER_PASSWORD). The Owner is reminded to change it.
+ * If the Owner later turns the Cashier off, it is not made again.
+ */
+export function ensureDefaultCashier(db: DB) {
+  if (db.prepare("SELECT 1 FROM app_settings WHERE key = 'migr_default_cashier'").get()) return;
+  const hasCashier = db.prepare("SELECT 1 FROM users WHERE role = 'cashier'").get();
+  const username = process.env.CASHIER_USERNAME ?? DEFAULT_CASHIER.username;
+  if (!hasCashier && !db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) {
+    db.prepare("INSERT INTO users(name, username, password_hash, role, created_at) VALUES (?,?,?,?,?)")
+      .run(DEFAULT_CASHIER.name, username, bcrypt.hashSync(process.env.CASHIER_PASSWORD ?? DEFAULT_CASHIER.password, 10), "cashier", new Date().toISOString());
+  }
+  db.prepare("INSERT INTO app_settings(key, value, updated_at) VALUES ('migr_default_cashier', '1', ?)").run(new Date().toISOString());
+}

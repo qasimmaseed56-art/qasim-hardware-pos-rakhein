@@ -78,3 +78,24 @@ export function listFailedLogins(db: DB, actor: Actor, limit = 30): LoginAttempt
   return db.prepare("SELECT id, created_at, username, success FROM login_attempts WHERE success = 0 ORDER BY id DESC LIMIT ?")
     .all(limit) as LoginAttempt[];
 }
+
+/** Owner sets a new password for another login (e.g. the Cashier forgot it). The person is logged out everywhere. */
+export function setUserPassword(db: DB, actor: Actor, userId: number, next: string) {
+  assertCan(actor.role, "user.manage");
+  if ((next ?? "").length < 6) throw new UserError("Naya password kam az kam 6 huroof ka ho.");
+  const target = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
+  if (!target) throw new UserError("User nahi mila.");
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(bcrypt.hashSync(next, 10), userId);
+  if (userId !== actor.id) db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  audit(db, { userId: actor.id, action: "user.set_password", target: `user:${userId}` });
+}
+
+/** Active logins that still use the starting password (owner123 / cashier123), so the Owner can be reminded. */
+export function usersWithDefaultPassword(db: DB, actor: Actor): { id: number; name: string; username: string; role: Role }[] {
+  assertCan(actor.role, "user.manage");
+  const rows = db.prepare("SELECT id, name, username, role, password_hash FROM users WHERE active = 1").all() as
+    { id: number; name: string; username: string; role: Role; password_hash: string }[];
+  const defaults = ["owner123", "cashier123"];
+  return rows.filter((u) => defaults.some((p) => bcrypt.compareSync(p, u.password_hash)))
+    .map(({ id, name, username, role }) => ({ id, name, username, role }));
+}

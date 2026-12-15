@@ -67,6 +67,9 @@ export default function PosClient({
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [discount, setDiscount] = useState(fromQuote?.discount ? String(fromQuote.discount / 100) : "");
   const [pays, setPays] = useState<PayRow[]>([{ method: "cash", amount: "" }]);
+  // Owner's request (15 Dec 2026): pick how the customer paid — full, part now (rest goes to the khata), or all udhaar.
+  const [payMode, setPayMode] = useState<"full" | "partial" | "credit">("full");
+  const paidInputRef = useRef<HTMLInputElement>(null);
   // Udhaar pay-back days: any number the owner chooses (1-365), with quick buttons.
   const [dueDaysText, setDueDaysText] = useState("15");
   const dueDays = Number(dueDaysText);
@@ -104,7 +107,7 @@ export default function PosClient({
   const total = Math.max(0, subtotal - discountPaisa);
   // A single empty cash row means "customer pays the full amount in cash".
   const payPaisa = pays.map((p) => {
-    if (p.amount.trim() === "") return pays.length === 1 ? total : 0;
+    if (p.amount.trim() === "") return pays.length === 1 && payMode === "full" ? total : 0;
     try { return toPaisa(p.amount); } catch { return 0; }
   });
   const received = payPaisa.reduce((a, b) => a + b, 0);
@@ -157,7 +160,7 @@ export default function PosClient({
   }
 
   function reset() {
-    setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
+    setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]); setPayMode("full");
     setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
     if (fromQuote) router.replace(saleHref(section));
@@ -221,6 +224,7 @@ export default function PosClient({
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
+    if (payMode === "partial" && pays.every((p) => p.amount.trim() === "")) { paidInputRef.current?.focus(); return setError(tr("paidNowMissing")); }
     if (credit > 0 && !customer) { goToCustomer(); return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) })); }
     if (credit > 0 && !customer?.phone?.trim()) { goToCustomer(); return setError(tr("needPhoneForCredit")); }
     if (credit > 0 && !dueDaysOk) return setError(tr("dueDaysInvalid"));
@@ -282,9 +286,15 @@ export default function PosClient({
         <div className="text-lg">{done.offline ? tr("tempBillNo") : tr("billNo")}: <b>{done.billNo}</b></div>
         <div className="text-lg">{tr("total")}: <b>{formatRs(done.total)}</b></div>
         {done.change > 0 && <div className="text-2xl font-bold text-green-700">{tr("giveChange", { amt: formatRs(done.change) })}</div>}
-        {done.credit > 0 && <div className="text-lg text-amber-700">{tr("udhaarAmt", { amt: formatRs(done.credit) })}</div>}
+        {done.credit > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <div>{tr("paidNowAmt")}: <b dir="ltr">{formatRs(done.total - done.credit)}</b></div>
+            <div className="text-lg">{tr("restToKhata")}: <b dir="ltr">{formatRs(done.credit)}</b></div>
+          </div>
+        )}
         <div className="flex gap-3 justify-center pt-2">
           {done.saleId && <a className="btn-light" href={`/receipt/${done.saleId}`} target="_blank"><Icon name="printer" className="size-4" />{tr("printReceipt")}</a>}
+          {done.saleId && <a className="btn-light" href={`/bills/${done.saleId}`}><Icon name="link" className="size-4" />{tr("shareBill")}</a>}
           <button className="btn-primary" onClick={reset} autoFocus>{tr("nextBill")}</button>
         </div>
       </div>
@@ -522,33 +532,74 @@ export default function PosClient({
           <input id="discount" className="input" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
         </div>
 
-        {/* Payment */}
+        {/* Payment: full / part now (rest to khata) / all udhaar */}
         <div>
-          <label className="label">{tr("payment")}</label>
-          <div className="space-y-2">
-            {pays.map((p, i) => (
-              <div key={i} className="flex gap-2">
-                <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
-                  {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
-                </select>
-                <input
-                  className="input"
-                  inputMode="decimal"
-                  placeholder={pays.length === 1 ? tr("fullAmount", { amt: formatRs(total) }) : tr("amount")}
-                  value={p.amount}
-                  onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
-                />
-                {pays.length > 1 && <button className="grid w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}><Icon name="x" className="size-4" /></button>}
-              </div>
+          <label className="label">{tr("payHow")}</label>
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("payHow")}>
+            {([
+              ["full", "payFull", "banknote"],
+              ["partial", "payPartial", "coins"],
+              ["credit", "payCredit", "book"],
+            ] as const).map(([m, label, icon]) => (
+              <button key={m} type="button" role="radio" aria-checked={payMode === m}
+                className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-[0.82rem] font-semibold transition ${payMode === m
+                  ? m === "full" ? "border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-100"
+                    : "border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                onClick={() => {
+                  setPayMode(m);
+                  if (m === "full") setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]);
+                  if (m === "partial") { setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]); setTimeout(() => paidInputRef.current?.focus(), 0); }
+                  if (m === "credit") { setPays([{ method: "cash", amount: "0" }]); if (!customer?.phone?.trim()) goToCustomer(); }
+                }}>
+                <Icon name={icon} className="size-[1.1rem]" />{tr(label)}
+              </button>
             ))}
           </div>
-          <div className="flex gap-4 mt-2 text-sm">
-            <button className="link" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
-            <button className="font-medium text-amber-700 hover:underline" onClick={() => { setPays([{ method: "cash", amount: "0" }]); if (!customer?.phone?.trim()) goToCustomer(); }}>{tr("fullCredit")}</button>
-          </div>
+          {payMode !== "credit" && (
+            <div className="mt-3 space-y-2">
+              {payMode === "partial" && <div className="text-sm font-medium text-slate-700">{tr("paidNowQ")}</div>}
+              {pays.map((p, i) => (
+                <div key={i} className="flex gap-2">
+                  <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
+                    {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
+                  </select>
+                  <input
+                    ref={i === 0 ? paidInputRef : undefined}
+                    className="input"
+                    inputMode="decimal"
+                    placeholder={pays.length === 1 && payMode === "full" ? tr("fullAmount", { amt: formatRs(total) }) : tr("amount")}
+                    value={p.amount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: v } : x)));
+                      // Typing less than the total in "full" means part payment.
+                      if (payMode === "full" && pays.length === 1) { try { if (v.trim() && toPaisa(v) < total) setPayMode("partial"); } catch { /* not a number yet */ } }
+                    }}
+                  />
+                  {pays.length > 1 && <button className="grid w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}><Icon name="x" className="size-4" /></button>}
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {payMode === "partial" && pays.length === 1 && total > 0 && (
+                  <button className="font-medium text-amber-700 hover:underline" onClick={() => setPays([{ ...pays[0], amount: String(Math.floor(total / 2) / 100) }])}>
+                    {tr("payHalf", { amt: formatRs(Math.floor(total / 2)) })}
+                  </button>
+                )}
+                <button className="link" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
+              </div>
+            </div>
+          )}
+          {payMode === "partial" && lines.length > 0 && credit === 0 && received >= total && (
+            <div className="mt-2 text-sm text-emerald-700">{tr("partialIsFull")}</div>
+          )}
           {credit > 0 && (
             <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3">
-              <div className="font-semibold text-amber-800">{tr("udhaarAmt", { amt: formatRs(credit) })}</div>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div><div className="text-slate-500">{tr("paidNowAmt")}</div><div className="font-semibold text-slate-900" dir="ltr">{formatRs(received)}</div></div>
+                <div><div className="text-slate-500">{tr("restToKhata")}</div><div className="font-semibold text-amber-800" dir="ltr">{formatRs(credit)}</div></div>
+              </div>
+              {customer && customer.phone?.trim() && <div className="mt-1.5 text-xs text-amber-800">{tr("khataWillOpen", { name: customer.name })}</div>}
               <div className="flex flex-wrap gap-2 mt-2 items-center">
                 <span className="text-sm">{tr("returnBy")}</span>
                 <input className={`input !w-20 !py-1 text-center ${dueDaysOk ? "" : "!border-red-500"}`} inputMode="numeric" value={dueDaysText}

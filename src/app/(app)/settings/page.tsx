@@ -4,7 +4,7 @@ import { makeT } from "@/lib/i18n";
 import { listFailedLogins, listUsers } from "@/lib/services/users";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
-import { ChangePasswordForm, NewUserForm, RemoveDummyData, UserToggle } from "./SettingsForms";
+import { ChangePasswordForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
   const user = await requireUser("settings.manage");
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
                 <td>{u.name}</td><td>{u.username}</td>
                 <td><Badge color={u.role === "owner" ? "blue" : "gray"}>{tr(u.role)}</Badge></td>
                 <td>{u.active ? <Badge color="green">{tr("active")}</Badge> : <Badge color="red">{tr("inactive")}</Badge>}</td>
-                <td>{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</td>
+                <td><div className="flex flex-wrap items-center gap-3">{u.id !== user.id && <SetPasswordButton id={u.id} name={u.name} />}{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</div></td>
               </tr>
             ))}
           </tbody>

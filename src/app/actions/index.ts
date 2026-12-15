@@ -22,7 +22,7 @@ import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/ser
 import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
-import { changePassword, checkOwnPassword, createUser, setUserActive, verifyLogin } from "@/lib/services/users";
+import { changePassword, checkOwnPassword, createUser, setUserActive, setUserPassword, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
@@ -378,6 +378,14 @@ export async function setUserActiveAction(userId: number, active: boolean) {
   const user = await requireUser();
   const r = await run(() => setUserActive(getDb(), user, userId, active));
   revalidatePath("/settings");
+  return r;
+}
+
+/** Owner sets a new password for another login (e.g. the Cashier's). */
+export async function setUserPasswordAction(userId: number, password: string) {
+  const user = await requireUser();
+  const r = await run(() => setUserPassword(getDb(), user, Number(userId), String(password ?? "")));
+  revalidatePath("/", "layout");
   return r;
 }
 
