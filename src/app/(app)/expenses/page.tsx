@@ -14,12 +14,14 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const sp = await searchParams;
   const today = localDate();
   const period = typeof sp.period === "string" ? sp.period : "day";
-  const from = period === "month" ? today.slice(0, 8) + "01" : period === "week" ? addDays(today, -6) : today;
+  const custom = typeof sp.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.from);
+  const from = custom ? (sp.from as string) : period === "month" ? today.slice(0, 8) + "01" : period === "week" ? addDays(today, -6) : today;
+  const to = custom && typeof sp.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.to) ? sp.to : today;
   const db = getDb();
-  const rows = listExpenses(db, user, from, today);
-  const totals = expenseTotals(db, from, today);
+  const rows = listExpenses(db, user, from, to);
+  const totals = expenseTotals(db, from, to);
   const tab = (p: string, label: string) => (
-    <Link href={`?period=${p}`} className={`btn ${period === p ? "bg-brand-600 text-white" : "bg-white border"}`}>{label}</Link>
+    <Link href={`?period=${p}`} className={`btn ${period === p && !custom ? "bg-brand-600 text-white" : "bg-white border"}`}>{label}</Link>
   );
   return (
     <div className="max-w-5xl space-y-4">
@@ -27,6 +29,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         <h1 className="page-title me-auto">💸 {tr("expenses")}</h1>
         {tab("day", tr("today"))}{tab("week", tr("last7"))}{tab("month", tr("thisMonth"))}
       </div>
+      {custom && <p className="text-gray-600">{tr("rangeText", { from, to })}</p>}
       <div className="grid md:grid-cols-[360px_1fr] gap-4">
         <AddExpenseForm categories={[...EXPENSE_CATEGORIES]} />
         <div className="card">
