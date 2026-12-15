@@ -10,7 +10,7 @@ export function AdjustStockForm({ productId }: { productId: number }) {
   const tr = useT();
   return (
     <form action={action} className="card space-y-3">
-      <h2 className="font-bold">{tr("adjustTitle")}</h2>
+      <h2 className="section-title">{tr("adjustTitle")}</h2>
       <input type="hidden" name="productId" value={productId} />
       <div className="flex gap-2">
         <select name="direction" className="input !w-40"><option value="add">{tr("increase")}</option><option value="remove">{tr("decrease")}</option></select>

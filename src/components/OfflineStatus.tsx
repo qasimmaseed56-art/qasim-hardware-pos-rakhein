@@ -57,12 +57,12 @@ export default function OfflineStatus() {
   if (online && !queue.length) return null;
   const errors = queue.filter((q) => q.lastError);
   return (
-    <div className={`no-print mb-4 rounded-lg px-4 py-3 border ${online ? "bg-amber-50 border-amber-300" : "bg-red-50 border-red-300"}`}>
+    <div className={`no-print mb-5 rounded-xl px-4 py-3 border text-sm ${online ? "bg-amber-50 border-amber-200 text-amber-900" : "bg-red-50 border-red-200 text-red-900"}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="font-semibold">{online ? "🟢 " + tr("online") : "🔴 " + tr("offline")}</span>
+        <span className="inline-flex items-center gap-2 font-semibold"><span className={`size-2 rounded-full ${online ? "bg-emerald-500" : "bg-red-500"}`} />{online ? tr("online") : tr("offline")}</span>
         {queue.length > 0 && <span>{tr("unsynced", { n: queue.length })}</span>}
         {queue.length > 0 && online && (
-          <button className="btn-light !py-1 ms-auto" disabled={syncing} onClick={() => void sync()}>{syncing ? "..." : tr("syncNow")}</button>
+          <button className="btn-light btn-sm ms-auto" disabled={syncing} onClick={() => void sync()}>{syncing ? "..." : tr("syncNow")}</button>
         )}
       </div>
       {errors.length > 0 && (

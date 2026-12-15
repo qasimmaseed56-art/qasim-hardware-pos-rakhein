@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { unlockScreenAction, logoutAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
+import { Icon } from "@/components/Icon";
 
 const KEY = "qh_locked";
 
@@ -59,18 +60,18 @@ export default function IdleLock({ minutes, userName }: { minutes: number; userN
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-gray-900/95 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <form onSubmit={unlock} className="card w-full max-w-sm space-y-4 text-center">
-        <div className="text-5xl" aria-hidden>🔒</div>
-        <h2 className="text-2xl font-bold">{tr("screenLocked")}</h2>
-        <p className="text-gray-600">{tr("screenLockedHint", { name: userName })}</p>
+    <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <form onSubmit={unlock} className="card !p-8 w-full max-w-sm space-y-4 text-center shadow-raised">
+        <span className="mx-auto grid size-14 place-items-center rounded-full bg-slate-100 text-slate-600" aria-hidden><Icon name="lock" className="size-6" /></span>
+        <h2 className="text-xl font-semibold">{tr("screenLocked")}</h2>
+        <p className="text-sm text-slate-500">{tr("screenLockedHint", { name: userName })}</p>
         <input
           type="password" autoFocus className="input text-center text-xl" autoComplete="current-password"
           placeholder={tr("password")} value={password} onChange={(e) => setPassword(e.target.value)}
         />
-        {error && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-red-800">{error}</div>}
-        <button className="btn-primary w-full text-lg" disabled={pending || !password}>{pending ? "..." : tr("unlock")}</button>
-        <button type="button" className="text-sm text-gray-500 underline"
+        {error && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-800">{error}</div>}
+        <button className="btn-primary w-full !py-2.5" disabled={pending || !password}>{pending ? "..." : tr("unlock")}</button>
+        <button type="button" className="text-sm font-medium text-slate-500 hover:text-slate-800 hover:underline"
           onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } void logoutAction(); }}>
           {tr("otherUserLogin")}
         </button>

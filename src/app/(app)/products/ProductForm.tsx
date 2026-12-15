@@ -5,6 +5,7 @@ import { saveProductAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, type Section } from "@/lib/sections";
+import { Icon } from "@/components/Icon";
 
 export type ProductFormValues = {
   id?: number; name: string; code: string; barcode: string; brand: string; size: string; category: string; unit: string;
@@ -34,11 +35,11 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
       {/* New SRS section 2: every product belongs to one billing section. */}
       <div className="sm:col-span-2">
         <label className="label">{tr("section")}</label>
-        <div className="flex flex-wrap gap-2">
+        <div className="seg">
           {SECTIONS.map((s) => (
-            <label key={s} className={`btn cursor-pointer ${section === s ? SECTION_META[s].button : "bg-white border"}`}>
+            <label key={s} className="seg-item">
               <input type="radio" name="section" value={s} checked={section === s} onChange={() => setSection(s)} className="sr-only" />
-              {SECTION_META[s].icon} {tr(SECTION_META[s].label)}
+              <Icon name={SECTION_META[s].icon} className={`size-4 ${SECTION_META[s].accent}`} />{tr(SECTION_META[s].label)}
             </label>
           ))}
         </div>
@@ -59,24 +60,24 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
       </div>
       <div><label className="label">{tr("pfPurchase")}</label><input name="purchasePrice" className="input" inputMode="decimal" required value={buy} onChange={(e) => setBuy(e.target.value)} /></div>
       <div><label className="label">{tr("pfSale")}</label><input name="salePrice" className="input" inputMode="decimal" required value={sell} onChange={(e) => setSell(e.target.value)} />
-        {belowCost && <div className="text-sm font-semibold text-red-700 mt-1">⚠ {tr("belowCostSale")}</div>}
+        {belowCost && <div className="text-sm font-semibold text-red-700 mt-1"><Icon name="alert" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("belowCostSale")}</div>}
       </div>
       {/* FR-25: special rates, used on the bill automatically for that type of customer. Empty = normal sale price. */}
       <fieldset className="sm:col-span-2 grid gap-3 sm:grid-cols-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-        <legend className="px-1 font-semibold text-blue-900">★ {tr("specialRates")}</legend>
+        <legend className="px-1 font-semibold text-blue-900"><Icon name="star" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("specialRates")}</legend>
         {([["rateContractor", "rate_contractor"], ["rateShopkeeper", "rate_shopkeeper"], ["rateRegular", "rate_regular"]] as const).map(([name, label]) => (
           <div key={name}>
             <label className="label">{tr(label)}</label>
             <input name={name} className="input" inputMode="decimal" defaultValue={v?.[name] ?? ""} placeholder={sell || "—"} />
           </div>
         ))}
-        <p className="sm:col-span-3 text-xs text-gray-600">{tr("specialRatesHint")}</p>
+        <p className="sm:col-span-3 text-xs text-slate-600">{tr("specialRatesHint")}</p>
       </fieldset>
       {!v?.id && <div><label className="label">{tr("openingStock")}</label><input name="openingQty" className="input" inputMode="decimal" defaultValue="0" /></div>}
       <div><label className="label">{tr("reorderLevel")}</label><input name="reorderLevel" className="input" inputMode="decimal" defaultValue={v?.reorderLevel ?? "0"} /></div>
       {section === "paint" && (
-        <fieldset className="sm:col-span-2 grid gap-4 sm:grid-cols-2 rounded-lg border border-fuchsia-200 bg-fuchsia-50/50 p-3">
-          <legend className="px-1 font-semibold text-fuchsia-800">🎨 {tr("paintDetails")}</legend>
+        <fieldset className="sm:col-span-2 grid gap-4 sm:grid-cols-2 rounded-lg border border-rose-200 bg-rose-50/50 p-3">
+          <legend className="px-1 font-semibold text-rose-800"><Icon name="palette" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("paintDetails")}</legend>
           <div>
             <label className="label">{tr("paintType")}</label>
             <select name="paintType" className="input" defaultValue={v?.paintType ?? ""}>
@@ -103,7 +104,7 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
           <div><label className="label">{tr("base")}</label><input name="base" className="input" defaultValue={v?.base} placeholder="White base" /></div>
           <div><label className="label">{tr("batchNo")}</label><input name="batchNo" className="input" defaultValue={v?.batchNo} dir="ltr" /></div>
           <div><label className="label">{tr("expiry")}</label><input type="date" name="expiryDate" className="input" defaultValue={v?.expiryDate} /></div>
-          <p className="sm:col-span-2 text-xs text-gray-600">{tr("paintDetailsHint")}</p>
+          <p className="sm:col-span-2 text-xs text-slate-600">{tr("paintDetailsHint")}</p>
         </fieldset>
       )}
       <div className="sm:col-span-2"><label className="label">{tr("photoLink")}</label><input name="photoUrl" className="input" defaultValue={v?.photoUrl} placeholder="https://..." dir="ltr" /></div>

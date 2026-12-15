@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createCustomerAction, updateCustomerAction } from "@/app/actions";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
+import { Icon } from "@/components/Icon";
 
 export const CUSTOMER_TYPE_IDS = ["regular", "contractor", "shopkeeper", "walkin"] as const;
 
@@ -21,7 +22,7 @@ export default function NewCustomerForm({ id, initial, title }: { id?: number; i
   const set = (k: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => { setSaved(false); setV({ ...v, [k]: e.target.value }); };
   return (
     <div className="card space-y-3 self-start">
-      <h2 className="font-bold">{title ?? tr("newCustomerTitle")}</h2>
+      <h2 className="section-title">{title ?? tr("newCustomerTitle")}</h2>
       <input className="input" placeholder={tr("name")} value={v.name} onChange={set("name")} />
       <input className="input" placeholder={tr("phone")} value={v.phone} onChange={set("phone")} />
       <input className="input" placeholder={tr("address")} value={v.address} onChange={set("address")} />
@@ -45,7 +46,7 @@ export default function NewCustomerForm({ id, initial, title }: { id?: number; i
         const r = await createCustomerAction(v);
         if (!r.ok) return setError(r.error);
         router.push(`/customers/${r.data}`);
-      })}>{saved ? "✓ " + tr("save") : tr("save")}</button>
+      })}>{saved ? <><Icon name="check" className="size-4" />{tr("save")}</> : tr("save")}</button>
     </div>
   );
 }

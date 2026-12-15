@@ -12,7 +12,7 @@ export default async function LabelsPage({ searchParams }: PageProps<"/labels">)
   return (
     <div className="max-w-6xl">
       <h1 className="page-title no-print">{tr("labelsTitle")}</h1>
-      <p className="text-gray-600 mb-4 no-print">{tr("labelsInfo")}</p>
+      <p className="text-slate-600 mb-4 no-print">{tr("labelsInfo")}</p>
       <LabelsClient products={products} initialId={Number(sp.product) || null} />
     </div>
   );

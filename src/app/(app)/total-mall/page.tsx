@@ -13,9 +13,9 @@ export default async function TotalMallPage() {
     <div className="max-w-4xl space-y-4">
       <h1 className="page-title">{tr("tmTitle")}</h1>
       <div className="card bg-brand-50 border-brand-100">
-        <div className="text-gray-600">{tr("tmTotal")}</div>
+        <div className="text-slate-600">{tr("tmTotal")}</div>
         <div className="text-4xl font-bold"><Rs v={total} /></div>
-        <p className="text-sm text-gray-600 mt-2">{tr("tmNote")}</p>
+        <p className="text-sm text-slate-600 mt-2">{tr("tmNote")}</p>
       </div>
       <div className="card !p-0 overflow-x-auto">
         <table className="table">

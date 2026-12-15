@@ -18,7 +18,7 @@ export default async function SettingsPage() {
       <h1 className="page-title">{tr("settings")}</h1>
 
       <div className="card !p-0 overflow-x-auto">
-        <h2 className="font-bold p-4 pb-2">{tr("users")}</h2>
+        <h2 className="section-title px-5 pt-4 pb-3">{tr("users")}</h2>
         <table className="table">
           <thead><tr><th>{tr("name")}</th><th>{tr("username")}</th><th>{tr("role")}</th><th>{tr("status")}</th><th></th></tr></thead>
           <tbody>
@@ -32,7 +32,7 @@ export default async function SettingsPage() {
             ))}
           </tbody>
         </table>
-        <p className="text-sm text-gray-500 px-4 pb-4">{tr("cashierRules")}</p>
+        <p className="text-sm text-slate-500 px-4 pb-4">{tr("cashierRules")}</p>
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
@@ -41,7 +41,7 @@ export default async function SettingsPage() {
       </div>
 
       <div className="card !p-0 overflow-x-auto">
-        <h2 className="font-bold p-4 pb-2">{tr("failedLogins")}</h2>
+        <h2 className="section-title px-5 pt-4 pb-3">{tr("failedLogins")}</h2>
         {failed.length ? (
           <table className="table">
             <thead><tr><th>{tr("date")}</th><th>{tr("username2")}</th></tr></thead>
@@ -49,7 +49,7 @@ export default async function SettingsPage() {
               {failed.map((f) => <tr key={f.id}><td>{formatDateTime(f.created_at)}</td><td dir="ltr">{f.username}</td></tr>)}
             </tbody>
           </table>
-        ) : <p className="px-4 pb-4 text-gray-500">{tr("failedLoginsNone")}</p>}
+        ) : <p className="px-4 pb-4 text-slate-500">{tr("failedLoginsNone")}</p>}
       </div>
 
       {dummy > 0 && <RemoveDummyData count={dummy} />}

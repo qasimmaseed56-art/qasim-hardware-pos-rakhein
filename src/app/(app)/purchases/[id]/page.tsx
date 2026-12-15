@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import { pickProducts } from "../data";
 import ReceiveForm from "./ReceiveForm";
+import { Icon } from "@/components/Icon";
 
 export default async function PurchasePage({ params }: PageProps<"/purchases/[id]">) {
   const user = await requireUser("purchase.manage");
@@ -18,15 +19,15 @@ export default async function PurchasePage({ params }: PageProps<"/purchases/[id
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{p.purchase_no}</h1>
+        <h1 className="page-title !mb-0">{p.purchase_no}</h1>
         {p.status === "received" ? <Badge color="green">{tr("receivedStatus")}</Badge> : p.status === "ordered" ? <Badge color="amber">{tr("ordered")}</Badge> : <Badge color="red">{tr("cancelled")}</Badge>}
       </div>
       <div className="card grid sm:grid-cols-4 gap-3 text-sm">
-        <div><div className="text-gray-500">{tr("supplier")}</div><Link className="underline text-brand-700" href={`/purchases/suppliers/${p.supplier_id}`}>{p.supplier_name}</Link></div>
-        <div><div className="text-gray-500">{tr("orderDate")}</div>{p.order_date}</div>
-        <div><div className="text-gray-500">{tr("receivedDate")}</div>{p.received_date ?? "-"} {p.received_by_name && `· ${p.received_by_name}`}</div>
-        <div><div className="text-gray-500">{tr("invoiceNo")}</div>{p.invoice_no ?? "-"}</div>
-        {p.notes && <div className="sm:col-span-4"><div className="text-gray-500">{tr("notes")}</div>{p.notes}</div>}
+        <div><div className="text-slate-500">{tr("supplier")}</div><Link className="link" href={`/purchases/suppliers/${p.supplier_id}`}>{p.supplier_name}</Link></div>
+        <div><div className="text-slate-500">{tr("orderDate")}</div>{p.order_date}</div>
+        <div><div className="text-slate-500">{tr("receivedDate")}</div>{p.received_date ?? "-"} {p.received_by_name && `· ${p.received_by_name}`}</div>
+        <div><div className="text-slate-500">{tr("invoiceNo")}</div>{p.invoice_no ?? "-"}</div>
+        {p.notes && <div className="sm:col-span-4"><div className="text-slate-500">{tr("notes")}</div>{p.notes}</div>}
       </div>
 
       {p.status === "ordered" ? (
@@ -56,8 +57,8 @@ export default async function PurchasePage({ params }: PageProps<"/purchases/[id
             </tbody>
           </table>
           {p.transport_cost > 0 && (
-            <div className="px-4 pt-3 text-end text-sm text-gray-700">
-              🚚 {tr("transportCost")}: <Rs v={p.transport_cost} /> ·{" "}
+            <div className="px-4 pt-3 text-end text-sm text-slate-700">
+              <Icon name="truck" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("transportCost")}: <Rs v={p.transport_cost} /> ·{" "}
               {p.transport_paid_by === "supplier" ? tr("transportBySupplier") : `${tr("transportByShop")} (${methodLabel(tr, p.transport_method ?? "cash")})`}
             </div>
           )}
@@ -67,7 +68,7 @@ export default async function PurchasePage({ params }: PageProps<"/purchases/[id
 
       {p.payments.length > 0 && (
         <div className="card">
-          <h2 className="font-bold mb-2">{tr("payment")}</h2>
+          <h2 className="section-title mb-3">{tr("payment")}</h2>
           {p.payments.map((x, i) => <div key={i} className="flex justify-between"><span>{formatDateTime(x.created_at)} · {methodLabel(tr, x.method)}</span><Rs v={x.amount} /></div>)}
         </div>
       )}

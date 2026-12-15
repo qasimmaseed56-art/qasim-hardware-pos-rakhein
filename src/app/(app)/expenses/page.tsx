@@ -21,19 +21,19 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const rows = listExpenses(db, user, from, to);
   const totals = expenseTotals(db, from, to);
   const tab = (p: string, label: string) => (
-    <Link href={`?period=${p}`} className={`btn ${period === p && !custom ? "bg-brand-600 text-white" : "bg-white border"}`}>{label}</Link>
+    <Link href={`?period=${p}`} className="seg-item" data-active={period === p && !custom}>{label}</Link>
   );
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="page-title me-auto">💸 {tr("expenses")}</h1>
-        {tab("day", tr("today"))}{tab("week", tr("last7"))}{tab("month", tr("thisMonth"))}
+        <h1 className="page-title !mb-0 me-auto">{tr("expenses")}</h1>
+        <div className="seg">{tab("day", tr("today"))}{tab("week", tr("last7"))}{tab("month", tr("thisMonth"))}</div>
       </div>
-      {custom && <p className="text-gray-600">{tr("rangeText", { from, to })}</p>}
+      {custom && <p className="text-slate-600">{tr("rangeText", { from, to })}</p>}
       <div className="grid md:grid-cols-[360px_1fr] gap-4">
         <AddExpenseForm categories={[...EXPENSE_CATEGORIES]} />
         <div className="card">
-          <div className="text-gray-500">{tr("expensesTotal")} ({from} – {today})</div>
+          <div className="text-slate-500">{tr("expensesTotal")} ({from} – {today})</div>
           <div className="text-3xl font-bold"><Rs v={totals.total} /></div>
           <div className="mt-3 grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
             {EXPENSE_CATEGORIES.filter((c) => totals.byCategory[c]).map((c) => (
@@ -48,7 +48,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
           <tbody>
             {rows.map((e) => (
               <tr key={e.id} className={e.status === "cancelled" ? "opacity-60" : ""}>
-                <td>{formatDateTime(e.created_at)}<div className="text-xs text-gray-500">{e.user_name}</div></td>
+                <td>{formatDateTime(e.created_at)}<div className="text-xs text-slate-500">{e.user_name}</div></td>
                 <td>{tr(`ex_${e.category}`)}</td>
                 <td className="text-sm">{e.note}{e.status === "cancelled" && <div className="text-xs text-red-700">{tr("cancelled")}: {e.cancel_reason}</div>}</td>
                 <td className="text-sm">{methodLabel(tr, e.method)}</td>
@@ -56,7 +56,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
                 <td>{e.status === "active" ? (e.local_date === today && <CancelExpense id={e.id} />) : <Badge color="red">{tr("cancelled")}</Badge>}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={6} className="text-gray-500">{tr("noExpenses")}</td></tr>}
+            {!rows.length && <tr><td colSpan={6} className="text-slate-500">{tr("noExpenses")}</td></tr>}
           </tbody>
         </table>
       </div>

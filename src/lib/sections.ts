@@ -1,3 +1,4 @@
+import type { IconName } from "@/components/Icon";
 // The shop's three parts (owner's decision, 15 Dec 2026): each has its own products, bill, stock and reports.
 // "A" is the old code for Hardware & Sanitary and is kept so older bills and backups still match.
 export const SECTIONS = ["A", "electric", "paint"] as const;
@@ -13,20 +14,21 @@ export function parseSection<T extends Section | undefined>(v: unknown, fallback
 }
 
 export const SECTION_META: Record<Section, {
-  icon: string; label: "sectionA" | "sectionElectric" | "sectionPaint"; sale: "sectionAShort" | "sectionElectricSale" | "sectionPaintSale";
-  printName: string; excelName: string; hero: string; button: string; badge: "blue" | "amber" | "green";
+  icon: IconName; label: "sectionA" | "sectionElectric" | "sectionPaint"; sale: "sectionAShort" | "sectionElectricSale" | "sectionPaintSale";
+  /** chip: soft icon background; accent: icon colour; solid: strong colour for the main button. */
+  printName: string; excelName: string; chip: string; accent: string; solid: string; badge: "blue" | "amber" | "red";
 }> = {
   A: {
-    icon: "🔧", label: "sectionA", sale: "sectionAShort", printName: "HARDWARE / SANITARY", excelName: "Hardware & Sanitary",
-    hero: "bg-brand-600 border-brand-600", button: "bg-brand-600 text-white", badge: "blue",
+    icon: "wrench", label: "sectionA", sale: "sectionAShort", printName: "HARDWARE / SANITARY", excelName: "Hardware & Sanitary",
+    chip: "bg-brand-50 text-brand-700 ring-brand-100", accent: "text-brand-600", solid: "bg-slate-900 hover:bg-slate-800", badge: "blue",
   },
   electric: {
-    icon: "💡", label: "sectionElectric", sale: "sectionElectricSale", printName: "ELECTRIC", excelName: "Electric",
-    hero: "bg-gradient-to-r from-amber-500 to-yellow-500 border-amber-500", button: "bg-amber-500 text-white", badge: "green",
+    icon: "zap", label: "sectionElectric", sale: "sectionElectricSale", printName: "ELECTRIC", excelName: "Electric",
+    chip: "bg-amber-50 text-amber-700 ring-amber-100", accent: "text-amber-500", solid: "bg-slate-900 hover:bg-slate-800", badge: "amber",
   },
   paint: {
-    icon: "🎨", label: "sectionPaint", sale: "sectionPaintSale", printName: "PAINTS", excelName: "Paints",
-    hero: "bg-gradient-to-r from-fuchsia-700 to-orange-500 border-fuchsia-700", button: "bg-fuchsia-700 text-white", badge: "amber",
+    icon: "paint", label: "sectionPaint", sale: "sectionPaintSale", printName: "PAINTS", excelName: "Paints",
+    chip: "bg-rose-50 text-rose-700 ring-rose-100", accent: "text-rose-500", solid: "bg-slate-900 hover:bg-slate-800", badge: "red",
   },
 };
 

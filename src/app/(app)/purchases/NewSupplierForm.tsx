@@ -16,7 +16,7 @@ export default function NewSupplierForm() {
   const [pending, start] = useTransition();
   return (
     <div className="card space-y-3 self-start">
-      <h2 className="font-bold">{tr("newSupplier")}</h2>
+      <h2 className="section-title">{tr("newSupplier")}</h2>
       <input className="input" placeholder={tr("name")} value={name} onChange={(e) => setName(e.target.value)} />
       <input className="input" placeholder={tr("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
       <input className="input" placeholder={tr("note")} value={notes} onChange={(e) => setNotes(e.target.value)} />

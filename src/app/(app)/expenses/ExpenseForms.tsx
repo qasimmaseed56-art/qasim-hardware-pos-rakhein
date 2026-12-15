@@ -5,6 +5,7 @@ import { addExpenseAction, cancelExpenseAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { ErrorBox } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 const METHODS = ["cash", "bank", "easypaisa", "jazzcash", "card"];
 
@@ -13,7 +14,7 @@ export function AddExpenseForm({ categories }: { categories: string[] }) {
   const tr = useT();
   return (
     <form action={action} className="card space-y-3 self-start" key={state?.ok ? state.data : "form"}>
-      <h2 className="font-bold">➕ {tr("addExpense")}</h2>
+      <h2 className="section-title"><Icon name="plus" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("addExpense")}</h2>
       <div>
         <label className="label">{tr("expenseCategory")}</label>
         <select name="category" className="input" defaultValue="tea">
@@ -32,7 +33,7 @@ export function AddExpenseForm({ categories }: { categories: string[] }) {
       </div>
       <input name="note" className="input" placeholder={tr("expenseNote")} />
       <ErrorBox error={state && !state.ok ? state.error : null} />
-      {state?.ok && <div className="text-green-700 font-semibold">✓ {tr("expenseSaved")}</div>}
+      {state?.ok && <div className="text-green-700 font-semibold"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("expenseSaved")}</div>}
       <button className="btn-primary w-full" disabled={pending}>{pending ? tr("saving") : tr("save")}</button>
     </form>
   );

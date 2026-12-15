@@ -11,7 +11,7 @@ export default function LoginForm({ labels }: { labels: { username: string; pass
       <div><label className="label" htmlFor="username">{labels.username}</label><input id="username" name="username" className="input" autoFocus required autoComplete="username" /></div>
       <div><label className="label" htmlFor="password">{labels.password}</label><input id="password" name="password" type="password" className="input" required autoComplete="current-password" /></div>
       {state && !state.ok && <ErrorBox error={state.error} />}
-      <button className="btn-primary w-full" disabled={pending}>{pending ? "..." : labels.login}</button>
+      <button className="btn-primary w-full !py-2.5" disabled={pending}>{pending ? "..." : labels.login}</button>
     </form>
   );
 }

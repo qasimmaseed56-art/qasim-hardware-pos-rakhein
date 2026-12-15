@@ -9,7 +9,7 @@ export default async function ImportPage() {
   return (
     <div className="max-w-6xl space-y-4">
       <h1 className="page-title">{tr("importTitle")}</h1>
-      <div className="card space-y-2 text-gray-700">
+      <div className="card space-y-2 text-slate-700">
         <p>{tr("import1")}</p>
         <p>{tr("import2")}</p>
         <p>{tr("import3")}</p>

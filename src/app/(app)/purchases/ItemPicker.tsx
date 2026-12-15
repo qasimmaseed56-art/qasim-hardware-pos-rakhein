@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useT } from "@/components/I18n";
 import { formatRs, landedCosts, lineTotal, suggestSalePrice, toPaisa } from "@/lib/money";
 import { rankProducts } from "@/lib/search";
+import { Icon } from "@/components/Icon";
 
 export type PickProduct = { id: number; name: string; code: string; unit: string; cost: number; sale: number; qty: number };
 /** newSale: FR-15, the new sale price typed while buying (empty = keep the old sale price). */
@@ -66,15 +67,15 @@ export default function ItemPicker({ products, lines, setLines, pricing = false,
           <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow max-h-72 overflow-y-auto">
             {results.map((p) => (
               <li key={p.id}>
-                <button type="button" className="w-full text-start px-3 py-2 hover:bg-gray-50" onClick={() => add(p)}>
-                  {p.name} <span className="text-gray-500 text-sm">{p.code} · {tr("stock")}: {p.qty}</span>
+                <button type="button" className="w-full text-start px-3 py-2 hover:bg-slate-50" onClick={() => add(p)}>
+                  {p.name} <span className="text-slate-500 text-sm">{p.code} · {tr("stock")}: {p.qty}</span>
                 </button>
               </li>
             ))}
           </ul>
         )}
       </div>
-      {!lines.length && <p className="text-gray-500 text-sm">{tr("addItemsHint")}</p>}
+      {!lines.length && <p className="text-slate-500 text-sm">{tr("addItemsHint")}</p>}
       {lines.length > 0 && (
         <div className="overflow-x-auto">
           <table className="table">
@@ -91,11 +92,11 @@ export default function ItemPicker({ products, lines, setLines, pricing = false,
                 return (
                   <tr key={l.productId}>
                     <td>{l.name}</td>
-                    <td><input className="input !w-24 !py-1" inputMode="decimal" value={l.qty} onChange={(e) => upd(l.productId, "qty", e.target.value)} /> <span className="text-xs text-gray-500">{l.unit}</span></td>
+                    <td><input className="input !w-24 !py-1" inputMode="decimal" value={l.qty} onChange={(e) => upd(l.productId, "qty", e.target.value)} /> <span className="text-xs text-slate-500">{l.unit}</span></td>
                     <td><input className="input !w-32 !py-1" inputMode="decimal" value={l.cost} onChange={(e) => upd(l.productId, "cost", e.target.value)} /></td>
                     <td className="text-end" dir="ltr">{c >= 0 && qn > 0 ? formatRs(lineTotal(c, qn)) : "-"}</td>
                     {pricing && <PriceCells line={l} product={byId.get(l.productId)} landed={landed.get(l.productId)} onChange={(v) => upd(l.productId, "newSale", v)} />}
-                    <td><button type="button" className="text-red-600" aria-label={tr("remove")} onClick={() => setLines((ls) => ls.filter((x) => x.productId !== l.productId))}>✕</button></td>
+                    <td><button type="button" className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setLines((ls) => ls.filter((x) => x.productId !== l.productId))}><Icon name="x" className="size-4" /></button></td>
                   </tr>
                 );
               })}
@@ -124,11 +125,11 @@ function PriceCells({ line, product, landed, onChange }: { line: PickLine; produ
         <input className={`input !w-28 !py-1 ${newSale === -1 ? "!border-red-500" : ""}`} inputMode="decimal" placeholder={tr("keepPrice")}
           value={line.newSale ?? ""} onChange={(e) => onChange(e.target.value)} aria-label={tr("newSalePrice")} />
         {suggestion != null && suggestion !== product.sale && (
-          <button type="button" className="block text-xs text-brand-700 underline mt-1" onClick={() => onChange(String(suggestion / 100))}>
+          <button type="button" className="block text-xs link mt-1" onClick={() => onChange(String(suggestion / 100))}>
             {tr("suggested")}: <span dir="ltr">{formatRs(suggestion)}</span>
           </button>
         )}
-        {margin != null && <div className={`text-xs mt-1 ${loss ? "text-red-700 font-bold" : "text-gray-500"}`}>{loss ? tr("belowCost") : `${tr("margin")}: ${margin}%`}</div>}
+        {margin != null && <div className={`text-xs mt-1 ${loss ? "text-red-700 font-bold" : "text-slate-500"}`}>{loss ? tr("belowCost") : `${tr("margin")}: ${margin}%`}</div>}
       </td>
     </>
   );
@@ -145,7 +146,7 @@ export function TransportFields({ amount, setAmount, paidBy, setPaidBy, method, 
   const has = transportPaisa(amount) > 0;
   return (
     <fieldset className="rounded-lg border p-3 space-y-2">
-      <legend className="px-1 font-semibold">🚚 {tr("transportCost")}</legend>
+      <legend className="px-1 font-semibold"><Icon name="truck" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("transportCost")}</legend>
       <div className="flex flex-wrap gap-3 items-center">
         <input className={`input !w-40 ${transportPaisa(amount) === -1 ? "!border-red-500" : ""}`} inputMode="decimal" placeholder="0" value={amount}
           onChange={(e) => setAmount(e.target.value)} aria-label={tr("transportCost")} />
@@ -157,7 +158,7 @@ export function TransportFields({ amount, setAmount, paidBy, setPaidBy, method, 
           </select>
         )}
       </div>
-      <p className="text-xs text-gray-500">{has ? tr(paidBy === "supplier" ? "transportSupplierHint" : "transportShopHint") : tr("transportHint")}</p>
+      <p className="text-xs text-slate-500">{has ? tr(paidBy === "supplier" ? "transportSupplierHint" : "transportShopHint") : tr("transportHint")}</p>
       {has && paidBy === "supplier" && (
         <div className="text-end font-bold">{tr("supplierBillTotal")}: <span dir="ltr">{formatRs(goodsTotal + transportPaisa(amount))}</span></div>
       )}
