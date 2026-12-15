@@ -87,8 +87,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
 
     const walkIn = walkInCustomerId(db);
     const customerId = input.customerId ?? walkIn;
-    const customer = db.prepare("SELECT id, is_walkin, customer_type FROM customers WHERE id = ?").get(customerId) as
-      { id: number; is_walkin: number; customer_type: string | null } | undefined;
+    const customer = db.prepare("SELECT id, is_walkin, customer_type, phone FROM customers WHERE id = ?").get(customerId) as
+      { id: number; is_walkin: number; customer_type: string | null; phone: string | null } | undefined;
     if (!customer) throw new UserError("Customer nahi mila.");
     // FR-22: an open quotation keeps its quoted prices when it becomes the bill.
     let quoted: Map<number, number> | null = null;
@@ -149,8 +149,10 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     let dueDate: string | null = null;
     if (credit > 0) {
       if (customer.is_walkin) throw new UserError("Udhaar ke liye customer chunna zaroori hai.");
+      // Owner's rule (Dec 2026): no udhaar without a way to contact the customer. A bill made offline already happened, so it is kept.
+      if (!offline && !customer.phone?.trim()) throw new UserError("Udhaar ke liye customer ka phone number zaroori hai.");
       const days = input.dueDays ?? 0;
-      if (!Number.isInteger(days) || days < 0 || days > 365) throw new UserError("Due date sahi nahi hai.");
+      if (!Number.isInteger(days) || days < 0 || days > 365) throw new UserError("Udhaar wapsi ke din 1 se 365 tak likhein.");
       dueDate = addDays(today, days);
     }
 

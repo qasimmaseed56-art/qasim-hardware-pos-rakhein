@@ -60,7 +60,7 @@ describe("customer return (SRS FR-28)", () => {
   it("first reduces the bill's udhaar, then refunds the rest; shows in the khata statement", () => {
     const { db, cashier, product } = setup();
     const pid = product("R3", 100, 200, 10);
-    const cust = createCustomer(db, cashier, { name: "Ali" });
+    const cust = createCustomer(db, cashier, { name: "Ali", phone: "03005550063" });
     // 3 x 200 = 600; paid 200 cash, 400 udhaar
     const s = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 3 }], discount: 0, customerId: cust, payments: [{ method: "cash", amount: 20000 }], dueDays: 7 });
     const id = returnableItems(db, cashier, s.saleId).items[0].id;
@@ -149,7 +149,7 @@ describe("day closing summary and lock (SRS WF-01..03)", () => {
   it("summarises the day, then locks it; the Owner can reopen with a reason", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("D1", 100, 200, 10);
-    const cust = createCustomer(db, cashier, { name: "Bilal" });
+    const cust = createCustomer(db, cashier, { name: "Bilal", phone: "03005550152" });
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: cust, payments: [{ method: "cash", amount: 10000 }], dueDays: 7 });
     receiveCustomerPayment(db, cashier, { customerId: cust, amount: 5000, method: "cash" });
     addExpense(db, cashier, { category: "tea", amount: 2000 });

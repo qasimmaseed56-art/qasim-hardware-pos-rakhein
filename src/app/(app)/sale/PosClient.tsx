@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { completeSaleAction, createCustomerAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
+import { completeSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
@@ -64,13 +64,24 @@ export default function PosClient({
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [discount, setDiscount] = useState(fromQuote?.discount ? String(fromQuote.discount / 100) : "");
   const [pays, setPays] = useState<PayRow[]>([{ method: "cash", amount: "" }]);
-  const [dueDays, setDueDays] = useState(15);
+  // Udhaar pay-back days: any number the owner chooses (1-365), with quick buttons.
+  const [dueDaysText, setDueDaysText] = useState("15");
+  const dueDays = Number(dueDaysText);
+  const dueDaysOk = Number.isInteger(dueDays) && dueDays >= 1 && dueDays <= 365;
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
   const [done, setDone] = useState<{ saleId: number | null; billNo: string; change: number; credit: number; total: number; offline?: boolean } | null>(null);
   const [txnId, setTxnId] = useState(newTxnId);
   const [pending, startTransition] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
+  const customerBoxRef = useRef<HTMLDivElement>(null);
+  const [flashCustomer, setFlashCustomer] = useState(false);
+  /** Owner's rule: udhaar only to a saved customer with a phone number. Takes the cashier up to the customer box. */
+  const goToCustomer = () => {
+    setFlashCustomer(true);
+    customerBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => customerBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus(), 350);
+  };
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
@@ -144,7 +155,7 @@ export default function PosClient({
 
   function reset() {
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]);
-    setDueDays(15); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
+    setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
     if (fromQuote) router.replace(section === "paint" ? "/sale?section=paint" : "/sale");
     setTimeout(() => searchRef.current?.focus(), 0);
@@ -207,7 +218,9 @@ export default function PosClient({
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
-    if (credit > 0 && !customer) return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) }));
+    if (credit > 0 && !customer) { goToCustomer(); return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) })); }
+    if (credit > 0 && !customer?.phone?.trim()) { goToCustomer(); return setError(tr("needPhoneForCredit")); }
+    if (credit > 0 && !dueDaysOk) return setError(tr("dueDaysInvalid"));
     const input = {
       clientTxnId: txnId,
       items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
@@ -437,8 +450,9 @@ export default function PosClient({
         </div>
 
         {/* Customer */}
-        <div>
+        <div ref={customerBoxRef} className={credit > 0 && (!customer || !customer.phone?.trim()) ? `rounded-lg p-2 -m-2 border-2 ${flashCustomer ? "border-red-500 bg-red-50" : "border-amber-300"}` : ""}>
           <label className="label">{tr("customer")}</label>
+          {credit > 0 && !customer && <div className="mb-2 text-sm font-semibold text-red-700">⚠ {tr("creditNeedsCustomer")}</div>}
           {customer ? (
             <div className="flex items-center justify-between rounded-lg bg-brand-50 px-3 py-2">
               <div>
@@ -447,7 +461,11 @@ export default function PosClient({
               </div>
               <button className="text-sm text-brand-700 underline" onClick={() => setCustomerId(null)}>{tr("change")}</button>
             </div>
-          ) : (
+          ) : null}
+          {customer && credit > 0 && !customer.phone?.trim() && (
+            <AddPhone customerId={customer.id} onSaved={(phone) => { setCustomers((cs) => cs.map((c) => (c.id === customer.id ? { ...c, phone } : c))); setFlashCustomer(false); setError(null); }} />
+          )}
+          {!customer && (
             <div className="relative">
               <input className="input" placeholder={tr("walkinSearch")} value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
               {filteredCustomers.length > 0 && (
@@ -467,9 +485,10 @@ export default function PosClient({
               )}
               {showNewCustomer && (
                 <NewCustomer
+                  requirePhone={credit > 0}
                   initialName={customerQuery}
                   onCancel={() => setShowNewCustomer(false)}
-                  onCreated={(c) => { setCustomers((cs) => [...cs, c]); setCustomerId(c.id); setShowNewCustomer(false); setCustomerQuery(""); }}
+                  onCreated={(c) => { setCustomers((cs) => [...cs, c]); setCustomerId(c.id); setShowNewCustomer(false); setCustomerQuery(""); setFlashCustomer(false); setError(null); }}
                 />
               )}
             </div>
@@ -512,18 +531,23 @@ export default function PosClient({
           </div>
           <div className="flex gap-3 mt-2 text-sm">
             <button className="text-brand-700 underline" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
-            <button className="text-amber-700 underline" onClick={() => setPays([{ method: "cash", amount: "0" }])}>{tr("fullCredit")}</button>
+            <button className="text-amber-700 underline" onClick={() => { setPays([{ method: "cash", amount: "0" }]); if (!customer?.phone?.trim()) goToCustomer(); }}>{tr("fullCredit")}</button>
           </div>
           {credit > 0 && (
             <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
               <div className="font-semibold text-amber-800">{tr("udhaarAmt", { amt: formatRs(credit) })}</div>
-              <div className="flex gap-2 mt-2 items-center">
+              <div className="flex flex-wrap gap-2 mt-2 items-center">
                 <span className="text-sm">{tr("returnBy")}</span>
-                {[7, 15, 30].map((d) => (
-                  <button key={d} className={`btn !py-1 !px-3 ${dueDays === d ? "bg-amber-600 text-white" : "bg-white border"}`} onClick={() => setDueDays(d)}>{tr("days", { n: d })}</button>
+                <input className={`input !w-20 !py-1 text-center ${dueDaysOk ? "" : "!border-red-500"}`} inputMode="numeric" value={dueDaysText}
+                  onChange={(e) => setDueDaysText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))} aria-label={tr("returnBy")} />
+                <span className="text-sm">{tr("daysWord")}</span>
+                {[1, 7, 15, 30].map((d) => (
+                  <button key={d} className={`btn !py-1 !px-2 text-sm ${dueDays === d ? "bg-amber-600 text-white" : "bg-white border"}`} onClick={() => setDueDaysText(String(d))}>{tr("days", { n: d })}</button>
                 ))}
               </div>
-              {!customer && <div className="text-sm text-red-700 mt-1">{tr("needCustomerForCredit")}</div>}
+              {dueDaysOk && <div className="text-xs text-gray-600 mt-1">{tr("dueOn", { date: dueDateLabel(dueDays) })}</div>}
+              {!customer && <button className="text-sm text-red-700 underline mt-1" onClick={goToCustomer}>⚠ {tr("needCustomerForCredit")}</button>}
+              {customer && !customer.phone?.trim() && <button className="text-sm text-red-700 underline mt-1" onClick={goToCustomer}>⚠ {tr("needPhoneForCredit")}</button>}
             </div>
           )}
         </div>
@@ -649,7 +673,7 @@ function Row({ label, value, big, green }: { label: string; value: string; big?:
   );
 }
 
-function NewCustomer({ initialName, onCreated, onCancel }: { initialName: string; onCreated: (c: Customer) => void; onCancel: () => void }) {
+function NewCustomer({ initialName, onCreated, onCancel, requirePhone = false }: { initialName: string; onCreated: (c: Customer) => void; onCancel: () => void; requirePhone?: boolean }) {
   const [name, setName] = useState(initialName);
   const [phone, setPhone] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -658,10 +682,12 @@ function NewCustomer({ initialName, onCreated, onCancel }: { initialName: string
   return (
     <div className="mt-2 rounded-lg border p-3 space-y-2">
       <input className="input" placeholder={tr("name")} value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="input" placeholder={tr("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
+      <input className="input" placeholder={requirePhone ? `${tr("phone")} *` : tr("phone")} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {requirePhone && <div className="text-xs text-gray-600">{tr("phoneNeededHint")}</div>}
       {err && <div className="text-sm text-red-700">{err}</div>}
       <div className="flex gap-2">
         <button className="btn-primary !py-1.5" disabled={pending} onClick={() => start(async () => {
+          if (requirePhone && phone.replace(/\D/g, "").length < 7) return setErr(tr("needPhoneForCredit"));
           const r = await createCustomerAction({ name, phone });
           if (r.ok) onCreated({ id: r.data, name, phone, balance: 0 }); else setErr(r.error);
         })}>{tr("save")}</button>
@@ -669,4 +695,31 @@ function NewCustomer({ initialName, onCreated, onCancel }: { initialName: string
       </div>
     </div>
   );
+}
+
+/** Udhaar to a saved customer who has no phone number: add it right here, then the bill can be completed. */
+function AddPhone({ customerId, onSaved }: { customerId: number; onSaved: (phone: string) => void }) {
+  const tr = useT();
+  const [phone, setPhone] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="mt-2 rounded-lg border border-red-300 bg-red-50 p-2 space-y-2">
+      <div className="text-sm font-semibold text-red-700">⚠ {tr("needPhoneForCredit")}</div>
+      <div className="flex gap-2">
+        <input className="input" inputMode="tel" placeholder={`${tr("phone")} *`} value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <button className="btn-primary !py-1.5" disabled={pending} onClick={() => start(async () => {
+          const r = await setCustomerPhoneAction(customerId, phone);
+          if (r.ok) onSaved(phone.trim()); else setErr(r.error);
+        })}>{tr("save")}</button>
+      </div>
+      {err && <div className="text-sm text-red-700">{err}</div>}
+    </div>
+  );
+}
+
+function dueDateLabel(days: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }

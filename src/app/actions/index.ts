@@ -10,7 +10,7 @@ import { toPaisa } from "@/lib/money";
 import { PermissionError } from "@/lib/permissions";
 import { UserError } from "@/lib/services/actor";
 import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
-import { createCustomer, receiveCustomerPayment, updateCustomer } from "@/lib/services/customers";
+import { createCustomer, receiveCustomerPayment, setCustomerPhone, updateCustomer } from "@/lib/services/customers";
 import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
 import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
 import { closeDay, reopenDay } from "@/lib/services/reports";
@@ -132,6 +132,13 @@ export async function createCustomerAction(input: { name: string; phone?: string
 export async function updateCustomerAction(id: number, input: { name: string; phone?: string; notes?: string; address?: string; customerType?: string }) {
   const user = await requireUser();
   const r = await run(() => updateCustomer(getDb(), user, id, input));
+  if (r.ok) revalidatePath("/customers", "layout");
+  return r;
+}
+
+export async function setCustomerPhoneAction(id: number, phone: string) {
+  const user = await requireUser();
+  const r = await run(() => setCustomerPhone(getDb(), user, id, phone));
   if (r.ok) revalidatePath("/customers", "layout");
   return r;
 }

@@ -208,7 +208,7 @@ describe("Dashboard cards and alerts (FR-01..03)", () => {
   it("shows section sales, drawer cash, udhaar, low stock and payables to the Owner", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("D1", 50, 100, 1); // reorder level 2 → low
-    const cust = createCustomer(db, owner, { name: "Test Udhaar" });
+    const cust = createCustomer(db, owner, { name: "Test Udhaar", phone: "03005550211" });
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: cust, payments: cash(4000), dueDays: 0 });
     const sid = createSupplier(db, owner, { name: "Test Supplier D" });
     createPurchase(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 1, unitCost: 5000 }], receiveNow: true });
@@ -227,5 +227,43 @@ describe("Dashboard cards and alerts (FR-01..03)", () => {
     const d = dashboardData(db, cashier);
     expect(d.payables).toBeNull();
     expect(d.sales).not.toBeNull();
+  });
+});
+
+describe("Udhaar rules (owner's request, Dec 2026)", () => {
+  it("needs a saved customer with a phone number; adding the phone makes it work", async () => {
+    const { db, owner, cashier, product } = setup();
+    const { setCustomerPhone } = await import("@/lib/services/customers");
+    const pid = product("U1", 50, 100, 10);
+    const sale = (customerId: number | null, dueDays = 3) =>
+      completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId, payments: cash(0), dueDays });
+    expect(() => sale(null)).toThrow("Udhaar ke liye customer chunna zaroori hai.");
+    const noPhone = createCustomer(db, owner, { name: "No Phone" });
+    expect(() => sale(noPhone)).toThrow("Udhaar ke liye customer ka phone number zaroori hai.");
+    expect(() => setCustomerPhone(db, cashier, noPhone, "12")).toThrow("Phone number sahi likhein.");
+    setCustomerPhone(db, cashier, noPhone, "0300-7654321");
+    const r = sale(noPhone, 2);
+    expect(r.credit).toBe(10000);
+    const due = (db.prepare("SELECT due_date FROM sales WHERE id = ?").get(r.saleId) as { due_date: string }).due_date;
+    const want = new Date(localDate() + "T00:00:00Z"); want.setUTCDate(want.getUTCDate() + 2);
+    expect(due).toBe(want.toISOString().slice(0, 10));
+  });
+
+  it("accepts any pay-back days from 1 to 365", () => {
+    const { db, owner, cashier, product } = setup();
+    const pid = product("U2", 50, 100, 10);
+    const c = createCustomer(db, owner, { name: "Days Test", phone: "03009998887" });
+    const sale = (dueDays: number) =>
+      completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: c, payments: cash(0), dueDays });
+    expect(sale(1).credit).toBe(10000);
+    expect(sale(45).credit).toBe(10000);
+    expect(() => sale(400)).toThrow("Udhaar wapsi ke din 1 se 365 tak likhein.");
+    expect(() => sale(2.5)).toThrow("Udhaar wapsi ke din 1 se 365 tak likhein.");
+  });
+
+  it("a cash bill still works for a walk-in", () => {
+    const { db, cashier, product } = setup();
+    const pid = product("U3", 50, 100, 10);
+    expect(completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: cash(10000) }).credit).toBe(0);
   });
 });
