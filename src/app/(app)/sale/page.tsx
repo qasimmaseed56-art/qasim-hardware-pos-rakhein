@@ -1,3 +1,4 @@
+import { parseSection } from "@/lib/sections";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
@@ -11,7 +12,7 @@ import { UserError } from "@/lib/services/actor";
 import { translateMessage } from "@/lib/messages";
 import PosClient, { type PosProduct } from "./PosClient";
 
-// New SRS section 2: /sale = Sanitary / Hardware / Electric, /sale?section=paint = Paints (separate bill and theme).
+// Three bills, each with its own products and colour: /sale = Hardware & Sanitary, ?section=electric, ?section=paint.
 export default async function SalePage({ searchParams }: PageProps<"/sale">) {
   const user = await requireUser("sale.create");
   const db = getDb();
@@ -22,7 +23,7 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
   if (typeof sp.quote === "string" && sp.quote) {
     try { fromQuote = quotationForBill(db, user, Number(sp.quote)); } catch (e) { if (e instanceof UserError) quoteError = e.message; else throw e; }
   }
-  const section = fromQuote ? fromQuote.section : sp.section === "paint" ? "paint" : "A";
+  const section = fromQuote ? fromQuote.section : parseSection(sp.section, "A");
   const rates = allRates(db);
   const formulas = section === "paint" ? listFormulas(db, user) : [];
   // Purchase price is sent to the browser only for the bill's profit panel, and only when the role may see it.

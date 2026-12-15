@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { ELECTRIC_CATEGORY_SQL } from "./sections";
 import type { DB } from "./db";
 
 // Starter data. Every product and customer here is marked is_dummy = 1 so it can be
@@ -43,6 +44,11 @@ const DUMMY_PRODUCTS: [string, string, string, string, number, number, number, n
   ["PNT-EML-4", "Enamel Paint White (4 litre)", "Paint", "piece", 4100, 5000, 12, 3],
   ["PNT-PRM", "Wall Primer (4 litre)", "Paint", "piece", 2300, 2900, 10, 3],
   ["ELC-WIR", "Electric Wire 7/29 (per meter)", "Electrical", "meter", 95, 130, 500, 100],
+  ["ELC-SW1", "Switch 1-Way (white)", "Electrical", "piece", 45, 70, 200, 40],
+  ["ELC-SKT", "Socket 3-Pin 13A", "Electrical", "piece", 110, 160, 120, 25],
+  ["ELC-LED", "LED Bulb 12W", "Electrical", "piece", 230, 320, 80, 20],
+  ["ELC-MCB", "Circuit Breaker 32A", "Electrical", "piece", 520, 700, 30, 8],
+  ["ELC-TPE", "Electric Tape (black)", "Electrical", "piece", 30, 50, 150, 30],
   ["NAL-3", "Steel Nails 3 inch", "Construction Hardware", "kg", 290, 380, 50, 10],
   ["SCR-BOX", "Wood Screws (box of 100)", "Construction Hardware", "box", 180, 260, 40, 10],
   ["CEM-WHT", "White Cement (1 kg)", "Construction Hardware", "kg", 120, 170, 60, 15],
@@ -102,6 +108,7 @@ export function seedIfEmpty(db: DB) {
     }
     // The older dummy "Paint" items belong to the Paints section too.
     db.exec("UPDATE products SET section = 'paint' WHERE is_dummy = 1 AND lower(category) LIKE '%paint%'");
+    db.exec(`UPDATE products SET section = 'electric' WHERE is_dummy = 1 AND section = 'A' AND ${ELECTRIC_CATEGORY_SQL}`);
     const insPaint = db.prepare(
       `INSERT INTO products(name, code, brand, size, category, unit, purchase_price, sale_price, quantity, reorder_level, is_dummy,
                             section, paint_type, shade_name, shade_code, shade_color, finish, created_at, updated_at)

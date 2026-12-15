@@ -1,5 +1,6 @@
 import type { DB } from "../db";
 import { can } from "../permissions";
+import { isSection, type Section } from "../sections";
 import { localDate } from "../time";
 import type { Actor } from "./actor";
 import { dueReminders } from "./customers";
@@ -20,8 +21,8 @@ export function dashboardData(db: DB, actor: Actor, today = localDate()) {
           "SELECT section, COUNT(*) AS bills, COALESCE(SUM(total),0) AS total FROM sales WHERE status='completed' AND local_date = ? GROUP BY section",
         ).all(today) as { section: string; bills: number; total: number }[];
         const get = (s: string) => rows.find((r) => r.section === s) ?? { bills: 0, total: 0 };
-        const a = get("A"); const p = get("paint");
-        return { A: a.total, paint: p.total, total: a.total + p.total, bills: a.bills + p.bills };
+        const a = get("A"); const e = get("electric"); const p = get("paint");
+        return { A: a.total, electric: e.total, paint: p.total, total: a.total + e.total + p.total, bills: a.bills + e.bills + p.bills };
       })()
     : null;
   const cashInDrawer = can(role, "day_close.create") ? expectedCash(db, today) : null;
@@ -44,11 +45,14 @@ export function dashboardData(db: DB, actor: Actor, today = localDate()) {
   // FR-03: low stock (all sections), money owed to suppliers.
   const lowStock = can(role, "product.view")
     ? (() => {
-        const count = (db.prepare("SELECT COUNT(*) AS n FROM products WHERE active = 1 AND quantity <= reorder_level").get() as { n: number }).n;
+        const per = db.prepare("SELECT section, COUNT(*) AS n FROM products WHERE active = 1 AND quantity <= reorder_level GROUP BY section").all() as { section: string; n: number }[];
+        const bySection = { A: 0, electric: 0, paint: 0 } as Record<Section, number>;
+        for (const r of per) if (isSection(r.section)) bySection[r.section] = r.n;
+        const count = per.reduce((a, r) => a + r.n, 0);
         const top = db.prepare(
           "SELECT id, name, unit, quantity, reorder_level FROM products WHERE active = 1 AND quantity <= reorder_level ORDER BY quantity - reorder_level, name LIMIT 5",
         ).all() as { id: number; name: string; unit: string; quantity: number; reorder_level: number }[];
-        return { count, top };
+        return { count, top, bySection };
       })()
     : null;
   const payables = can(role, "purchase.manage")

@@ -1,3 +1,4 @@
+import type { Section } from "../sections";
 import type { DB } from "../db";
 import { audit } from "../db";
 import { assertCan } from "../permissions";
@@ -7,7 +8,7 @@ import type { Actor } from "./actor";
 
 // Product import from CSV (save the Excel template as "CSV UTF-8" before uploading).
 export const IMPORT_COLUMNS = ["code", "name", "category", "unit", "purchase_price", "sale_price", "quantity", "reorder_level", "barcode", "brand", "size",
-  // Paints section (new SRS section 5). If "section" is missing, a category with "paint" in its name goes to Paints.
+  // section: hardware / electric / paint. If missing, a paint category goes to Paints and an electrical one to Electric.
   "section", "shade_name", "shade_code", "shade_color", "finish", "expiry_date"] as const;
 // Columns that may be missing from an older file.
 const OPTIONAL_COLUMNS = new Set<string>(["barcode", "brand", "size", "section", "shade_name", "shade_code", "shade_color", "finish", "expiry_date"]);
@@ -47,7 +48,7 @@ export type ImportRow = {
   line: number; code: string; name: string; category: string; unit: string;
   purchasePrice: number; salePrice: number; quantity: number; reorderLevel: number; barcode: string | null;
   brand: string | null; size: string | null;
-  section: "A" | "paint"; shadeName: string | null; shadeCode: string | null; shadeColor: string | null; finish: string | null; expiryDate: string | null;
+  section: Section; shadeName: string | null; shadeCode: string | null; shadeColor: string | null; finish: string | null; expiryDate: string | null;
   errors: string[];
 };
 
@@ -84,8 +85,10 @@ export function validateImport(db: DB, actor: Actor, csv: string): { rows: Impor
     };
     const sec = get("section").toLowerCase();
     if (sec === "paint" || sec === "paints") r.section = "paint";
-    else if (sec && !["a", "hardware", "sanitary", "electric"].includes(sec)) errors.push(`Section "${get("section")}" sahi nahi hai`);
+    else if (["electric", "electrical", "bijli"].includes(sec)) r.section = "electric";
+    else if (sec && !["a", "hardware", "sanitary"].includes(sec)) errors.push(`Section "${get("section")}" sahi nahi hai`);
     else if (!sec && r.category.toLowerCase().includes("paint")) r.section = "paint";
+    else if (!sec && /electric|bijli|wire|cable|switch|light|bulb/.test(r.category.toLowerCase())) r.section = "electric";
     if (r.section === "paint") {
       r.shadeName = get("shade_name") || null; r.shadeCode = get("shade_code") || null; r.finish = get("finish") || null;
       r.shadeColor = get("shade_color").toLowerCase() || null; r.expiryDate = get("expiry_date") || null;

@@ -5,6 +5,7 @@ import { localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { expenseTotals } from "./expenses";
 import { isDayClosed } from "./daylock";
+import type { Section } from "../sections";
 
 export type SalesSummary = {
   from: string; to: string;
@@ -20,7 +21,7 @@ export type SalesSummary = {
   daily: { date: string; bills: number; netSales: number; profit?: number }[];
 };
 
-export type Section = "A" | "paint";
+export type { Section } from "../sections";
 
 /**
  * Sales report for a date range. With `section` (SRS section 2 + PT-08) only that section's bills,
@@ -144,7 +145,7 @@ export function daySummary(db: DB, date: string) {
 }
 
 /**
- * SRS 2.1 / WF-01: one cash drawer, but day closing shows Section A cash, Paints cash and the total.
+ * SRS 2.1 / WF-01: one cash drawer, but day closing shows cash for Hardware, Electric and Paints, and the total.
  * Udhaar payments are split by the bills they paid; supplier payments and expenses are for the whole shop.
  */
 export function cashBySection(db: DB, date: string) {
@@ -161,9 +162,10 @@ export function cashBySection(db: DB, date: string) {
     return { cash: bill + khata, sale };
   };
   const a = part("A");
+  const electric = part("electric");
   const paint = part("paint");
   const shared = -purchaseCashOut(db, date) - expenseTotals(db, date, date, "cash").total;
-  return { A: a, paint, sharedCash: shared, totalCash: a.cash + paint.cash + shared };
+  return { A: a, electric, paint, sharedCash: shared, totalCash: a.cash + electric.cash + paint.cash + shared };
 }
 
 export function closeDay(db: DB, actor: Actor, input: { countedCash: number; notes?: string; date?: string }) {

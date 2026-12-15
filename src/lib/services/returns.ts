@@ -6,6 +6,7 @@ import { type Actor, UserError } from "./actor";
 import { assertDayOpen } from "./daylock";
 import { round3 } from "./products";
 import { completeSale, PAYMENT_METHODS, type PaymentMethod, type SaleInput, type SaleResult } from "./sales";
+import type { Section } from "../sections";
 
 // SRS FR-28 / FR-29: customer return and exchange, always against the original bill.
 
@@ -156,7 +157,7 @@ export function exchange(db: DB, actor: Actor, input: { ret: ReturnInput; sale: 
   assertCan(actor.role, "sale.return");
   assertCan(actor.role, "sale.create");
   return db.transaction(() => {
-    const original = db.prepare("SELECT customer_id, section FROM sales WHERE id = ?").get(input.ret.saleId) as { customer_id: number; section: "A" | "paint" } | undefined;
+    const original = db.prepare("SELECT customer_id, section FROM sales WHERE id = ?").get(input.ret.saleId) as { customer_id: number; section: Section } | undefined;
     if (!original) throw new UserError("Bill nahi mila.");
     const ret = createReturn(db, actor, input.ret);
     // The new bill belongs to the same section as the original one.

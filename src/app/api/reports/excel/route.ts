@@ -1,3 +1,4 @@
+import { parseSection } from "@/lib/sections";
 import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { audit, getDb } from "@/lib/db";
@@ -15,8 +16,7 @@ export async function GET(req: NextRequest) {
   const today = localDate();
   const from = DATE.test(q.get("from") ?? "") ? q.get("from")! : today;
   const to = DATE.test(q.get("to") ?? "") ? q.get("to")! : today;
-  const s = q.get("section");
-  const section = s === "A" || s === "paint" ? s : undefined;
+  const section = parseSection(q.get("section"), undefined);
   const slow = [30, 60, 90, 180].includes(Number(q.get("slow"))) ? Number(q.get("slow")) : 60;
   const db = getDb();
   const data = reportExcel(db, user, from, to, section, slow);

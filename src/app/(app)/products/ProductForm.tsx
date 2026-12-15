@@ -4,25 +4,26 @@ import { useActionState, useState } from "react";
 import { saveProductAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
+import { SECTION_META, SECTIONS, type Section } from "@/lib/sections";
 
 export type ProductFormValues = {
   id?: number; name: string; code: string; barcode: string; brand: string; size: string; category: string; unit: string;
   purchasePrice: string; salePrice: string; reorderLevel: string; photoUrl: string;
-  section?: "A" | "paint";
+  section?: Section;
   rateContractor?: string; rateShopkeeper?: string; rateRegular?: string;
   paintType?: string; shadeName?: string; shadeCode?: string; shadeColor?: string; finish?: string; base?: string; batchNo?: string; expiryDate?: string;
 };
 
 export default function ProductForm({ initial, categories, units, paintTypes = [], finishes = [], defaultSection = "A" }: {
   initial?: ProductFormValues; categories: string[]; units: string[];
-  paintTypes?: readonly string[]; finishes?: readonly string[]; defaultSection?: "A" | "paint";
+  paintTypes?: readonly string[]; finishes?: readonly string[]; defaultSection?: Section;
 }) {
   const [state, action, pending] = useActionState(saveProductAction, null);
   const tr = useT();
   const v = initial;
   const [buy, setBuy] = useState(v?.purchasePrice ?? "");
   const [sell, setSell] = useState(v?.salePrice ?? "");
-  const [section, setSection] = useState<"A" | "paint">(v?.section ?? defaultSection);
+  const [section, setSection] = useState<Section>(v?.section ?? defaultSection);
   const [color, setColor] = useState(v?.shadeColor || "");
   const n = (x: string) => Number(String(x).replace(/,/g, ""));
   // SRS FR-23: warn when the sale price is below the purchase price.
@@ -34,10 +35,10 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
       <div className="sm:col-span-2">
         <label className="label">{tr("section")}</label>
         <div className="flex flex-wrap gap-2">
-          {(["A", "paint"] as const).map((s) => (
-            <label key={s} className={`btn cursor-pointer ${section === s ? (s === "paint" ? "bg-fuchsia-700 text-white" : "bg-brand-600 text-white") : "bg-white border"}`}>
+          {SECTIONS.map((s) => (
+            <label key={s} className={`btn cursor-pointer ${section === s ? SECTION_META[s].button : "bg-white border"}`}>
               <input type="radio" name="section" value={s} checked={section === s} onChange={() => setSection(s)} className="sr-only" />
-              {s === "paint" ? `🎨 ${tr("sectionPaint")}` : `🔧 ${tr("sectionA")}`}
+              {SECTION_META[s].icon} {tr(SECTION_META[s].label)}
             </label>
           ))}
         </div>

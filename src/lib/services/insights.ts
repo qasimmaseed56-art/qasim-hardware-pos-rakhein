@@ -4,7 +4,8 @@ import { addDays, localDate } from "../time";
 import { buildXlsx, type Cell, type Sheet } from "../xlsx";
 import type { Actor } from "./actor";
 import { shadeSales } from "./paints";
-import { salesSummary, type Section } from "./reports";
+import { salesSummary } from "./reports";
+import { SECTION_META, type Section } from "../sections";
 
 // New SRS step 6 (FR-31..FR-36): more reports. All read-only; purchase cost and profit only with "report.profit".
 
@@ -133,7 +134,7 @@ export function reportSheets(db: DB, actor: Actor, from: string, to: string, sec
   assertCan(actor.role, "report.basic");
   const profit = can(actor.role, "report.profit");
   const r = salesSummary(db, actor, from, to, section);
-  const where = section === "paint" ? "Paints" : section === "A" ? "Sanitary / Hardware / Electric" : "Whole shop";
+  const where = section ? SECTION_META[section].excelName : "Whole shop";
   const summaryRows: Cell[][] = [
     ["From", from], ["To", to], ["Section", where],
     ["Bills", r.bills], ["Cancelled bills", r.cancelledBills],
@@ -181,7 +182,7 @@ export function reportSheets(db: DB, actor: Actor, from: string, to: string, sec
       rows: cashierReport(db, actor, from, to, section).map((c) => [c.name, c.bills, rs(c.net_sales), rs(c.discount), rs(c.udhaar), c.cancelled, rs(c.returns)]),
     });
   }
-  if (section !== "A") {
+  if (!section || section === "paint") {
     const sh = shadeSales(db, actor, from, to);
     sheets.push({
       name: "Paint shades",

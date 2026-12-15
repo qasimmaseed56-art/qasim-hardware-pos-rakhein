@@ -3,12 +3,13 @@ import { audit } from "../db";
 import { assertCan } from "../permissions";
 import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
+import { parseSection, type Section } from "../sections";
 
 // SRS FR-21: hold a bill and continue it later (e.g. the customer goes to bring more items).
 // Nothing is sold and stock does not change until the bill is completed.
 
 export type HeldBillData = {
-  lines: { productId: number; qty: number; mixNote?: string | null }[]; discount: string; customerId: number | null; section?: "A" | "paint";
+  lines: { productId: number; qty: number; mixNote?: string | null }[]; discount: string; customerId: number | null; section?: Section;
 };
 export type HeldBill = { id: number; created_at: string; label: string; customer_name: string | null; items: number; data: HeldBillData };
 
@@ -23,7 +24,7 @@ export function holdBill(db: DB, actor: Actor, input: { label?: string; data: He
   const customerId = input.data.customerId && Number.isInteger(input.data.customerId) ? input.data.customerId : null;
   if (customerId && !db.prepare("SELECT 1 FROM customers WHERE id = ?").get(customerId)) throw new UserError("Customer nahi mila.");
   const label = (input.label ?? "").trim().slice(0, 60);
-  const section = input.data.section === "paint" ? "paint" : "A";
+  const section = parseSection(input.data.section, "A");
   const data: HeldBillData = {
     lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, ...(l.mixNote ? { mixNote: String(l.mixNote).slice(0, 500) } : {}) })),
     discount: String(input.data.discount ?? "").slice(0, 20), customerId, section,
@@ -34,7 +35,7 @@ export function holdBill(db: DB, actor: Actor, input: { label?: string; data: He
   return id;
 }
 
-export function listHeldBills(db: DB, actor: Actor, section?: "A" | "paint"): HeldBill[] {
+export function listHeldBills(db: DB, actor: Actor, section?: Section): HeldBill[] {
   assertCan(actor.role, "sale.create");
   const rows = db.prepare(
     `SELECT h.id, h.created_at, h.label, h.data, c.name AS customer_name

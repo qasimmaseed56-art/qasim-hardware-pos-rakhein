@@ -63,22 +63,22 @@ function shopWithData() {
 }
 
 describe("Excel sheets (new SRS 6.1)", () => {
-  it("writes a valid .xlsx with the eight sheets and the shop's data, in rupees", () => {
+  it("writes a valid .xlsx with the nine sheets and the shop's data, in rupees", () => {
     const { db, owner, cashier } = shopWithData();
     const sheets = shopSheets(db);
     expect(sheets.map((s) => s.name)).toEqual([
-      "Stock - Section A", "Stock - Paints", "Sales", "Purchases", "Customers & Udhaar", "Suppliers & Payables", "Expenses", "Day Closing",
+      "Stock - Hardware & Sanitary", "Stock - Electric", "Stock - Paints", "Sales", "Purchases", "Customers & Udhaar", "Suppliers & Payables", "Expenses", "Day Closing",
     ]);
-    expect(sheets[1].rows.find((r) => r[0] === "P-4")).toEqual(expect.arrayContaining(["Ivory", "1001", "#f3ead2", 2, 3000, 4100]));
+    expect(sheets[2].rows.find((r) => r[0] === "P-4")).toEqual(expect.arrayContaining(["Ivory", "1001", "#f3ead2", 2, 3000, 4100]));
     expect(sheets[0].rows.some((r) => r[0] === "P-4")).toBe(false);
-    const sale = sheets[2].rows.find((r) => r[2] === "Paints")!;
+    const sale = sheets[3].rows.find((r) => r[2] === "Paints")!;
     expect(sale.slice(5, 8)).toEqual([4100, 100, 4000]);
-    expect(sheets[4].rows.find((r) => r[0] === "Ali Udhaar")!.slice(4, 7)).toEqual([200, 200, 0]);
+    expect(sheets[5].rows.find((r) => r[0] === "Ali Udhaar")!.slice(4, 8)).toEqual([200, 200, 0, 0]);
 
     const files = unzip(shopExcel(db, owner));
     expect(files.get("xl/workbook.xml")).toContain('name="Customers &amp; Udhaar"');
-    expect(files.get("xl/worksheets/sheet2.xml")).toContain("Ivory 4L");
-    expect([...files.keys()]).toEqual(expect.arrayContaining(["[Content_Types].xml", "_rels/.rels", "xl/styles.xml", "xl/worksheets/sheet8.xml"]));
+    expect(files.get("xl/worksheets/sheet3.xml")).toContain("Ivory 4L");
+    expect([...files.keys()]).toEqual(expect.arrayContaining(["[Content_Types].xml", "_rels/.rels", "xl/styles.xml", "xl/worksheets/sheet9.xml"]));
     // DT-08: only the Owner downloads the full sheets.
     expect(() => shopExcel(db, cashier)).toThrow(/ijazat/);
   });

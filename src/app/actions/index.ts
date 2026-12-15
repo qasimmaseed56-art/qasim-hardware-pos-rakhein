@@ -1,5 +1,6 @@
 "use server";
 
+import { parseSection } from "@/lib/sections";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -164,7 +165,7 @@ function productInput(form: FormData) {
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
     reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
-    section: (str(form, "section") || "A") as "A" | "paint",
+    section: parseSection(str(form, "section"), "A"),
     rates: {
       contractor: optMoney(form, "rateContractor"), shopkeeper: optMoney(form, "rateShopkeeper"), regular: optMoney(form, "rateRegular"),
     },

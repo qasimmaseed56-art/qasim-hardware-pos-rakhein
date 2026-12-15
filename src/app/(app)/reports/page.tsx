@@ -1,3 +1,4 @@
+import { parseSection, SECTION_META, SECTIONS } from "@/lib/sections";
 import { formatRs } from "@/lib/money";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -29,9 +30,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   if (typeof sp.to === "string" && sp.to) to = sp.to;
   const db = getDb();
   // New SRS section 2: reports for each section separately, or the whole shop.
-  const section = sp.section === "A" || sp.section === "paint" ? sp.section : undefined;
+  const section = parseSection(sp.section, undefined);
   const r = salesSummary(db, user, from, to, section);
-  const shades = section !== "A" ? shadeSales(db, user, from, to) : null;
+  const shades = !section || section === "paint" ? shadeSales(db, user, from, to) : null;
   const secQ = section ? `&section=${section}` : "";
   const showProfit = can(user.role, "report.profit");
   const showPurchases = can(user.role, "purchase.manage");
@@ -59,9 +60,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           <a className="btn-light" href={excelHref} download>📥 {tr("downloadExcel")}</a></div>
       </div>
       <div className="no-print flex flex-wrap gap-2">
-        {([["", `🏪 ${tr("wholeShop")}`], ["A", `🔧 ${tr("sectionA")}`], ["paint", `🎨 ${tr("sectionPaint")}`]] as const).map(([s, label]) => (
-          <Link key={s} href={`?period=${period}${sp.from ? `&from=${from}&to=${to}` : ""}${s ? `&section=${s}` : ""}`}
-            className={`btn ${(section ?? "") === s ? (s === "paint" ? "bg-fuchsia-700 text-white" : "bg-brand-600 text-white") : "bg-white border"}`}>{label}</Link>
+        {([undefined, ...SECTIONS] as const).map((s) => (
+          <Link key={s ?? "all"} href={`?period=${period}${sp.from ? `&from=${from}&to=${to}` : ""}${s ? `&section=${s}` : ""}`}
+            className={`btn ${section === s ? (s ? SECTION_META[s].button : "bg-slate-800 text-white") : "bg-white border"}`}>
+            {s ? `${SECTION_META[s].icon} ${tr(SECTION_META[s].label)}` : `🏪 ${tr("wholeShop")}`}
+          </Link>
         ))}
       </div>
       <form className="no-print flex flex-wrap gap-2 items-center">
@@ -71,7 +74,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <input type="date" name="to" defaultValue={to} className="input !w-44" aria-label={tr("to")} />
         <button className="btn-light">{tr("show")}</button>
       </form>
-      <p className="text-gray-600">{tr("rangeText", { from, to })}{section && ` · ${section === "paint" ? tr("sectionPaint") : tr("sectionA")}`}</p>
+      <p className="text-gray-600">{tr("rangeText", { from, to })}{section && ` · ${tr(SECTION_META[section].label)}`}</p>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label={tr("bills")} value={String(r.bills)} href={bills({ status: "completed" })}
@@ -128,7 +131,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           </table>
         </div>
       </div>
-      {shades && (
+      {shades && (section === "paint" || shades.shades.length > 0) && (
         <div className="grid lg:grid-cols-[2fr_1fr] gap-4">
           <div className="card !p-0 overflow-x-auto">
             <h2 className="font-bold p-4 pb-0">🎨 {tr("topShades")}</h2>

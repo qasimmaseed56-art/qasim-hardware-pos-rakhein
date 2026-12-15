@@ -114,8 +114,7 @@ const EXACT: Record<string, Tr> = {
 // Messages with values inside. $1, $2 are filled from the match.
 const PATTERNS: [RegExp, Tr][] = [
   [/^(.+): stock mein sirf (.+) hai\.$/, ["$1: only $2 in stock.", "$1: اسٹاک میں صرف $2 ہے۔"]],
-  [/^"(.+)" Paints ka item nahi hai\. Ye Sanitary \/ Hardware \/ Electric bill mein banayein\.$/, ['"$1" is not a Paints item. Bill it in Sanitary / Hardware / Electric.', '"$1" پینٹس کا آئٹم نہیں۔ اسے سینیٹری / ہارڈویئر / الیکٹرک بل میں بنائیں۔']],
-  [/^"(.+)" Paints ka item hai\. Ye Paints bill mein banayein\.$/, ['"$1" is a Paints item. Bill it in Paints.', '"$1" پینٹس کا آئٹم ہے۔ اسے پینٹس بل میں بنائیں۔']],
+  [/^"(.+)" (Hardware \/ Sanitary|Electric|Paints) ka item hai\. Ye (?:Hardware \/ Sanitary|Electric|Paints) bill mein banayein\.$/, ['"$1" belongs to $2. Bill it in the $2 bill.', '"$1" $2 کا آئٹم ہے۔ اسے $2 بل میں بنائیں۔']],
   [/^(.+) sahi nahi hai\.$/, ["$1 is not valid.", "$1 درست نہیں۔"]],
   [/^Code "(.+)" kisi aur product ka hai\.$/, ['Code "$1" belongs to another product.', 'کوڈ "$1" کسی اور پروڈکٹ کا ہے۔']],
   [/^Code "(.+)" pehle se maujood hai\.$/, ['Code "$1" already exists.', 'کوڈ "$1" پہلے سے موجود ہے۔']],

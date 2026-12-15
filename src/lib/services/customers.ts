@@ -68,8 +68,9 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
   const bySection = db.prepare(
     `SELECT section, COALESCE(SUM(credit_amount - credit_paid),0) AS amount FROM sales
      WHERE customer_id = ? AND status = 'completed' GROUP BY section`,
-  ).all(customerId) as { section: "A" | "paint"; amount: number }[];
+  ).all(customerId) as { section: string; amount: number }[];
   const balanceA = bySection.find((r) => r.section === "A")?.amount ?? 0;
+  const balanceElectric = bySection.find((r) => r.section === "electric")?.amount ?? 0;
   const balancePaint = bySection.find((r) => r.section === "paint")?.amount ?? 0;
   // SRS PT-04: custom-mixed shades the customer took, for future matching.
   const paintMixes = db.prepare(
@@ -100,7 +101,7 @@ export function customerKhata(db: DB, actor: Actor, customerId: number, today = 
   ).all(customerId, customerId, customerId) as { created_at: string; kind: "bill" | "payment" | "return"; ref: string; notes: string | null; debit: number; credit: number; sale_id: number | null }[];
   let running = 0;
   const statement = ledger.map((l) => ({ ...l, balance: (running += l.debit - l.credit) }));
-  return { customer, openBills, statement, ageing: ageingBuckets(openBills), balanceA, balancePaint, paintMixes };
+  return { customer, openBills, statement, ageing: ageingBuckets(openBills), balanceA, balanceElectric, balancePaint, paintMixes };
 }
 
 export function ageingBuckets(bills: { outstanding: number; age_days: number }[]) {

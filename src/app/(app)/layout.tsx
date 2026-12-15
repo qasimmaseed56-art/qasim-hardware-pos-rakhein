@@ -5,6 +5,7 @@ import IdleLock from "@/components/IdleLock";
 import { requireUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
+import { SECTION_META, SECTIONS, saleHref } from "@/lib/sections";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -12,33 +13,32 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const tr = makeT(lang);
   const may = (p: Parameters<typeof can>[1]) => can(user.role, p);
 
-  // Fixed side menu (spec 3.2). Owner-only items are hidden from Cashier and also blocked on the server.
+  // Side menu in four groups: make a bill (one per section), the shop, accounts, and settings.
+  // Owner-only items are hidden from a Cashier and also blocked on the server.
+  const gBill = tr("menuBilling"), gShop = tr("menuShop"), gAcc = tr("menuAccounts"), gSet = tr("menuSettings");
   const items: NavItem[] = [
     { href: "/", label: tr("dashboard"), icon: "🏠" },
-    { href: "/sale", label: tr("sectionAShort"), icon: "🧾" },
-    { href: "/sale?section=paint", label: tr("sectionPaintSale"), icon: "🖌️" },
-    { href: "/paints", label: tr("paintsHome"), icon: "🎨" },
-    { href: "/products", label: tr("products"), icon: "📦" },
-    { href: "/customers", label: tr("customers"), icon: "👥" },
-    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚" }] : []),
-    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "💸" }] : []),
-    { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊" },
-    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰" }] : []),
-    { href: "/ai", label: tr("ai"), icon: "🤖", soon: true },
-    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "💾" }] : []),
-    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "⚙️" }] : []),
-  ];
-  const extra: NavItem[] = [
-    { href: "/bills", label: tr("bills"), icon: "📄" },
-    { href: "/quotations", label: tr("quotations"), icon: "📝" },
-    { href: "/day-close", label: tr("dayClose"), icon: "🔒" },
-    ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "🏷️" }] : []),
+    ...SECTIONS.map((s) => ({ href: saleHref(s), label: tr(SECTION_META[s].sale), icon: SECTION_META[s].icon, group: gBill })),
+    { href: "/quotations", label: tr("quotations"), icon: "📝", group: gBill },
+    { href: "/products", label: tr("products"), icon: "📦", group: gShop },
+    { href: "/paints", label: tr("paintShadesMenu"), icon: "🌈", group: gShop },
+    { href: "/customers", label: tr("customers"), icon: "👥", group: gShop },
+    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "🚚", group: gShop }] : []),
+    { href: "/bills", label: tr("bills"), icon: "📄", group: gAcc },
+    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "💸", group: gAcc }] : []),
+    { href: "/day-close", label: tr("dayClose"), icon: "🔒", group: gAcc },
+    { href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "📊", group: gAcc },
+    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "💰", group: gAcc }] : []),
+    ...(may("product.manage") ? [{ href: "/labels", label: tr("labels"), icon: "🏷️", group: gSet }] : []),
+    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "💾", group: gSet }] : []),
+    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "⚙️", group: gSet }] : []),
+    { href: "/ai", label: tr("ai"), icon: "🤖", soon: true, group: gSet },
   ];
 
   return (
     <I18nProvider lang={lang}>
       <div className="md:flex min-h-screen" dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
-        <Sidebar items={items} extra={extra} userName={user.name} role={tr(user.role)} lang={lang} />
+        <Sidebar items={items} userName={user.name} role={tr(user.role)} lang={lang} />
         <main className="flex-1 p-4 md:p-6 min-w-0">
           <OfflineStatus />
           {children}

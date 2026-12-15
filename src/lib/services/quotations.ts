@@ -6,12 +6,13 @@ import { addDays, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { rateFor } from "./rates";
+import { isSection, parseSection, wrongSectionMessage, type Section } from "../sections";
 
 // New SRS FR-22: a quotation (estimate) is a price list for a customer. Stock does not change.
 // It can be printed, and turned into a bill in one click; the bill keeps the quoted prices.
 
 export type QuotationInput = {
-  section?: "A" | "paint";
+  section?: Section;
   customerId?: number | null;
   customerName?: string;
   customerPhone?: string;
@@ -22,7 +23,7 @@ export type QuotationInput = {
 };
 
 export type QuotationRow = {
-  id: number; quote_no: string; created_at: string; local_date: string; valid_until: string; section: "A" | "paint";
+  id: number; quote_no: string; created_at: string; local_date: string; valid_until: string; section: Section;
   customer_id: number | null; customer_name: string | null; customer_phone: string | null; subtotal: number; discount: number; total: number;
   notes: string | null; status: "open" | "converted" | "cancelled"; sale_id: number | null; user_id: number;
   user_name: string; bill_no: string | null; expired: boolean; items_count: number;
@@ -33,7 +34,7 @@ export function createQuotation(db: DB, actor: Actor, input: QuotationInput): { 
   assertCan(actor.role, "sale.create");
   if (!input.items?.length) throw new UserError("Bill mein koi item nahi hai.");
   const section = input.section ?? "A";
-  if (section !== "A" && section !== "paint") throw new UserError("Section sahi nahi hai.");
+  if (!isSection(section)) throw new UserError("Section sahi nahi hai.");
   const discount = input.discount ?? 0;
   if (!Number.isInteger(discount) || discount < 0) throw new UserError("Discount sahi nahi hai.");
   const validDays = input.validDays ?? 7;
@@ -59,9 +60,7 @@ export function createQuotation(db: DB, actor: Actor, input: QuotationInput): { 
       const p = db.prepare("SELECT * FROM products WHERE id = ?").get(productId) as ProductRow | undefined;
       if (!p || !p.active) throw new UserError("Bill mein aik product ab available nahi hai.");
       if ((p.section ?? "A") !== section) {
-        throw new UserError(section === "paint"
-          ? `"${p.name}" Paints ka item nahi hai. Ye Sanitary / Hardware / Electric bill mein banayein.`
-          : `"${p.name}" Paints ka item hai. Ye Paints bill mein banayein.`);
+        throw new UserError(wrongSectionMessage(p.name, parseSection(p.section, "A")));
       }
       const price = rateFor(db, p.id, customerType, p.sale_price);
       return { p, qty, price, total: lineTotal(price, qty), note };

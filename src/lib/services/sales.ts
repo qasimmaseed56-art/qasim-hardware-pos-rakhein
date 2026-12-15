@@ -7,6 +7,7 @@ import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { assertDayOpen } from "./daylock";
 import { rateFor } from "./rates";
+import { isSection, parseSection, wrongSectionMessage, type Section } from "../sections";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -14,7 +15,7 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export type SaleInput = {
   clientTxnId: string;                       // unique id made by the browser; repeats are ignored
   items: { productId: number; quantity: number; mixNote?: string | null }[]; // mixNote: custom-mixed paint formula (SRS PT-04)
-  section?: "A" | "paint";                   // which billing screen made the bill (new SRS section 2); default A
+  section?: Section;                         // which billing screen made the bill (Hardware "A", Electric, Paints); default A
   quotationId?: number | null;               // bill made from a quotation (FR-22): its quoted prices are used
   discount: number;                          // paisa
   customerId: number | null;                 // null = walk-in
@@ -59,7 +60,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     if (note && !mixNotes.has(it.productId)) mixNotes.set(it.productId, note);
   }
   const section = input.section ?? "A";
-  if (section !== "A" && section !== "paint") throw new UserError("Section sahi nahi hai.");
+  if (!isSection(section)) throw new UserError("Section sahi nahi hai.");
   const discount = input.discount ?? 0;
   if (!Number.isInteger(discount) || discount < 0) throw new UserError("Discount sahi nahi hai.");
   for (const p of input.payments ?? []) {
@@ -106,11 +107,9 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     for (const [productId, qty] of merged) {
       const p = getProduct.get(productId) as ProductRow | undefined;
       if (!p || (!p.active && !offline)) throw new UserError("Bill mein aik product ab available nahi hai.");
-      // A paint item never goes on a Section A bill, and the other way round (SRS 2.1).
+      // An item is billed only in its own section (Hardware, Electric or Paints).
       if ((p.section ?? "A") !== section) {
-        throw new UserError(section === "paint"
-          ? `"${p.name}" Paints ka item nahi hai. Ye Sanitary / Hardware / Electric bill mein banayein.`
-          : `"${p.name}" Paints ka item hai. Ye Paints bill mein banayein.`);
+        throw new UserError(wrongSectionMessage(p.name, parseSection(p.section, "A")));
       }
       // Price: quoted price (FR-22) > the customer's special rate (FR-25) > normal sale price.
       p.sale_price = quoted?.get(productId) ?? rateFor(db, productId, customer.is_walkin ? null : customer.customer_type, p.sale_price);
@@ -234,7 +233,7 @@ export type SaleView = {
   id: number; bill_no: string; created_at: string; local_date: string; user_name: string;
   customer_id: number; customer_name: string; customer_phone: string | null; is_walkin: number;
   subtotal: number; discount: number; total: number; paid_amount: number; change_given: number;
-  credit_amount: number; credit_paid: number; due_date: string | null; status: string; section: "A" | "paint";
+  credit_amount: number; credit_paid: number; due_date: string | null; status: string; section: Section;
   cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null;
   items: SaleItemView[]; payments: { method: string; amount: number }[];
   profit?: number;
@@ -270,13 +269,13 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
 
 export type SaleListRow = {
   id: number; bill_no: string; created_at: string; customer_name: string; subtotal: number; discount: number;
-  total: number; credit_amount: number; status: string; section: "A" | "paint";
+  total: number; credit_amount: number; status: string; section: Section;
 };
 
 /** Filters for the bills list; the report totals link here so the bills behind a number can be seen (new SRS FR-36). */
 export type SaleListFilter = {
   q?: string; from?: string; to?: string;
-  section?: "A" | "paint"; status?: "completed" | "cancelled";
+  section?: Section; status?: "completed" | "cancelled";
   udhaar?: boolean; discount?: boolean; userId?: number; productId?: number;
 };
 

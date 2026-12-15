@@ -1,3 +1,4 @@
+import { parseSection, SECTION_META } from "@/lib/sections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -21,7 +22,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{tr("bill")} {sale.bill_no}</h1>
-        {sale.section === "paint" ? <Badge color="amber">🎨 {tr("sectionPaint")}</Badge> : <Badge color="blue">🔧 {tr("sectionA")}</Badge>}
+        <Badge color={SECTION_META[parseSection(sale.section, "A")].badge}>{SECTION_META[parseSection(sale.section, "A")].icon} {tr(SECTION_META[parseSection(sale.section, "A")].label)}</Badge>
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
         <a className="btn-light ms-auto" href={`/receipt/${sale.id}`} target="_blank">{tr("receiptReprint")}</a>
         {sale.status === "completed" && can(user.role, "sale.return") && (

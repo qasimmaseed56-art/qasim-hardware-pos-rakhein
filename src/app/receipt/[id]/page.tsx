@@ -1,3 +1,4 @@
+import { parseSection, SECTION_META } from "@/lib/sections";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -25,7 +26,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
         <div className="text-center">
           <div className="text-[15px] font-bold">QASIM HARDWARE</div>
           <div>& SANITARY STORE</div>
-          <div className="font-bold mt-1">{sale.section === "paint" ? "PAINTS" : "SANITARY / HARDWARE / ELECTRIC"}</div>
+          <div className="font-bold mt-1">{SECTION_META[parseSection(sale.section, "A")].printName}</div>
         </div>
         <div className="border-t border-dashed border-black my-2" />
         <div>Bill: {sale.bill_no}</div>

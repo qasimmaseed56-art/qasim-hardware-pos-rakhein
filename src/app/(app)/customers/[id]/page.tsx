@@ -16,7 +16,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   const tr = makeT(user.language);
   const k = customerKhata(getDb(), user, Number((await params).id));
   if (!k || k.customer.is_walkin) notFound();
-  const { customer, openBills, statement, ageing, balanceA, balancePaint, paintMixes } = k;
+  const { customer, openBills, statement, ageing, balanceA, balanceElectric, balancePaint, paintMixes } = k;
   const reminder = tr("reminderText", { name: customer.name, amt: formatRs(customer.balance) });
 
   return (
@@ -33,8 +33,10 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
           <div className="text-sm text-gray-500">{tr("balanceDue")}</div>
           <div className={`text-3xl font-bold ${customer.balance > 0 ? "text-amber-700" : "text-green-700"}`}><Rs v={customer.balance} /></div>
           {/* New SRS section 2: one khata, with each section's share shown. */}
-          {balancePaint > 0 && (
-            <div className="text-xs text-gray-600">🔧 {tr("sectionA")}: <Rs v={balanceA} /> · 🎨 {tr("sectionPaint")}: <Rs v={balancePaint} /></div>
+          {(balancePaint > 0 || balanceElectric > 0) && (
+            <div className="text-xs text-gray-600">
+              🔧 {tr("sectionA")}: <Rs v={balanceA} /> · 💡 {tr("sectionElectric")}: <Rs v={balanceElectric} /> · 🎨 {tr("sectionPaint")}: <Rs v={balancePaint} />
+            </div>
           )}
         </div>
       </div>

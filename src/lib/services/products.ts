@@ -5,10 +5,10 @@ import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { rankProducts } from "../search";
 import { productRates, RATE_TYPES, type RateType, writeRates } from "./rates";
+import { SECTIONS, type Section } from "../sections";
 
-// New SRS section 2: A = Sanitary / Hardware / Electric (together), paint = Paints (separate).
-export const SECTIONS = ["A", "paint"] as const;
-export type Section = (typeof SECTIONS)[number];
+// Sections: A = Hardware & Sanitary, electric = Electric, paint = Paints (see ../sections.ts).
+export { SECTIONS, type Section } from "../sections";
 export const PAINT_TYPES = ["wall paint", "enamel", "primer", "distemper", "wood polish", "thinner", "accessory", "other"] as const;
 export const PAINT_FINISHES = ["matt", "gloss", "semi-gloss", "satin"] as const;
 
