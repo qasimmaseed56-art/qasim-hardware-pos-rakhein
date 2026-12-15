@@ -4,9 +4,9 @@ import { getDb } from "@/lib/db";
 import { makeT, methodLabel } from "@/lib/i18n";
 import { formatRs } from "@/lib/money";
 import { can } from "@/lib/permissions";
-import { dashboardData, monthSoFar, moneyMix, myDay, salesByDay, topItems } from "@/lib/services/dashboard";
+import { dashboardData, monthSoFar, moneyMix, myDay, salesByDay, todayDetails, topItems } from "@/lib/services/dashboard";
 import { usersWithDefaultPassword } from "@/lib/services/users";
-import { BarChart, HBars, SplitBar } from "@/components/Charts";
+import { HBars, HourChart, SplitBar, TrendChart } from "@/components/Charts";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { expiringPaints } from "@/lib/services/paints";
@@ -209,23 +209,35 @@ const shortDay = (ymd: string, lang: string) =>
 /** Owner: sale of the last 14 days, today per section, this month, top items and how money came in. */
 function OwnerCharts({ user, tr, todayBySection }: { user: U; tr: Tr; todayBySection: Record<"A" | "electric" | "paint", number> }) {
   const db = getDb();
-  const days = salesByDay(db, user, 14);
+  // 60 days so the 30-day view can be compared with the 30 days before it.
+  const days = salesByDay(db, user, 60);
   const month = monthSoFar(db, user);
   const top = topItems(db, user, 7, 5);
   const mix = moneyMix(db, user, 7);
+  const t = todayDetails(db, user);
   const last = days.length - 1;
   return (
+    <>
     <div className="mt-5 grid gap-4 lg:grid-cols-3">
-      <ChartCard className="lg:col-span-2" title={tr("chartSales14")} hint={tr("chartHoverHint")}>
-        <BarChart caption={tr("chartSales14")} labelEvery={2} emptyText={tr("chartNoSales")}
-          points={days.map((d, i) => ({
-            key: d.date, label: i === last ? tr("today") : shortDay(d.date, user.language), value: d.sales, highlight: i === last,
-            lines: [tr("billsCount", { n: d.bills }), ...(d.profit !== undefined ? [`${tr("profit")}: ${formatRs(d.profit)}`] : [])],
-          }))} />
+      <ChartCard className="lg:col-span-2" title={tr("chartSalesTrend")} hint={tr("chartHoverHint")}>
+        <TrendChart caption={tr("chartSalesTrend")}
+          days={days.map((d, i) => ({ ...d, label: i === last ? tr("today") : shortDay(d.date, user.language), isToday: i === last }))} />
       </ChartCard>
       <ChartCard title={tr("chartTodaySections")}>
         <SplitBar emptyText={tr("chartNoSalesToday")}
           parts={SECTIONS.map((s) => ({ key: s, label: tr(SECTION_META[s].label), value: todayBySection[s], color: SECTION_COLOR[s] }))} />
+      </ChartCard>
+    </div>
+    <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <ChartCard className="lg:col-span-2" title={tr("todayDetails")} hint={tr("vsYesterday")}>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
+          <DetailStat label={tr("chartMonthSale")} v={<Rs v={t.sales} />} cmp={cmp(t.sales, t.yesterdaySales)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdaySales} /></>} />
+          <DetailStat label={tr("bills")} v={t.bills} cmp={cmp(t.bills, t.yesterdayBills)} sub={<>{tr("yesterday")}: {t.yesterdayBills}</>} />
+          <DetailStat label={tr("avgBill")} v={<Rs v={t.avgBill} />} cmp={cmp(t.avgBill, t.yesterdayAvg)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdayAvg} /></>} />
+          <DetailStat label={tr("discountGiven")} v={<Rs v={t.discount} />} href="/bills?discount=1" />
+          <DetailStat label={tr("chartUdhaarGiven")} v={<Rs v={t.udhaarGiven} />} sub={<>{tr("udhaarCollectedToday")}: <Rs v={t.udhaarCollected} /></>} href="/customers" />
+          <DetailStat label={tr("returnsAndCancels")} v={<Rs v={t.returns} />} sub={tr("returnsCancelsSub", { r: t.returnsCount, c: t.cancelled })} href="/bills?status=cancelled" />
+        </dl>
       </ChartCard>
       <ChartCard title={tr("chartMonth")}>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
@@ -236,6 +248,8 @@ function OwnerCharts({ user, tr, todayBySection }: { user: U; tr: Tr; todayBySec
         </dl>
         <Link href="/reports" className="link mt-4 inline-flex items-center gap-1 text-sm">{tr("chartFullReport")}<Icon name="chevronRight" className="size-4 rtl:rotate-180" /></Link>
       </ChartCard>
+    </div>
+    <div className="mt-4 grid gap-4 lg:grid-cols-3">
       <ChartCard title={tr("chartTopItems")} hint={tr("last7Days")}>
         <HBars emptyText={tr("chartNoSales")}
           rows={top.map((r) => ({ key: String(r.id), label: r.name, value: r.amount, note: `${r.qty} ${r.unit}`, href: `/bills?product=${r.id}` }))} />
@@ -244,8 +258,30 @@ function OwnerCharts({ user, tr, todayBySection }: { user: U; tr: Tr; todayBySec
         <HBars emptyText={tr("chartNoSales")}
           rows={mix.map((m) => ({ key: m.key, label: m.key === "udhaar" ? tr("chartUdhaarGiven") : methodLabel(tr, m.key), value: m.amount, tone: m.key === "udhaar" ? "amber" : "brand" }))} />
       </ChartCard>
+      <ChartCard title={tr("staffToday")}>
+        <HBars emptyText={tr("chartNoSalesToday")}
+          rows={t.byLogin.map((u) => ({ key: String(u.id), label: <>{u.name} <span className="text-xs text-slate-400">· {tr(u.role === "owner" ? "owner" : "cashier")}</span></>, value: u.sales, note: tr("billsCount", { n: u.bills }), href: `/bills?user=${u.id}` }))} />
+      </ChartCard>
     </div>
+    </>
   );
+}
+
+/** % change from yesterday, or null when yesterday was 0. */
+const cmp = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
+
+function DetailStat({ label, v, cmp, sub, href }: { label: string; v: React.ReactNode; cmp?: number | null; sub?: React.ReactNode; href?: string }) {
+  const body = (
+    <>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-1 flex items-baseline gap-2">
+        <span className="text-lg font-bold text-slate-900 tabular-nums">{v}</span>
+        {cmp != null && <span className={`text-xs font-semibold ${cmp >= 0 ? "text-emerald-700" : "text-red-600"}`} dir="ltr">{cmp >= 0 ? "▲" : "▼"} {Math.abs(cmp)}%</span>}
+      </dd>
+      {sub && <dd className="text-xs text-slate-400">{sub}</dd>}
+    </>
+  );
+  return href ? <Link href={href} className="-m-2 block rounded-lg p-2 hover:bg-slate-50">{body}</Link> : <div>{body}</div>;
 }
 
 function MonthStat({ label, v, hint, tone }: { label: string; v: number; hint?: string; tone?: "green" | "red" }) {
@@ -280,7 +316,7 @@ function CashierPanels({ user, tr }: { user: U; tr: Tr }) {
       </div>
       <div className="mt-5 grid gap-4 lg:grid-cols-3">
         <ChartCard className="lg:col-span-2" title={tr("chartMyHours")} hint={tr("chartHoverHint")}>
-          <BarChart caption={tr("chartMyHours")} labelEvery={2} emptyText={tr("chartNoSalesToday")}
+          <HourChart caption={tr("chartMyHours")} emptyText={tr("chartNoSalesToday")}
             points={me.byHour.map((h) => ({ key: String(h.hour), label: hourLabel(h.hour), value: h.sales, highlight: h.hour === nowHour, lines: [tr("billsCount", { n: h.bills })] }))} />
         </ChartCard>
         <ChartCard title={tr("myLatestBills")}>

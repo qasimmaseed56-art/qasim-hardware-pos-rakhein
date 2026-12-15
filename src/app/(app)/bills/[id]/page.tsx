@@ -14,7 +14,7 @@ import { Icon } from "@/components/Icon";
 import ShareBill from "@/components/ShareBill";
 import { billText } from "@/lib/share";
 
-export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
+export default async function BillPage({ params, searchParams }: PageProps<"/bills/[id]">) {
   const user = await requireUser("sale.view");
   const tr = makeT(user.language);
   const sale = getSale(getDb(), user, Number((await params).id));
@@ -28,10 +28,28 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
         <Badge color={SECTION_META[parseSection(sale.section, "A")].badge}><Icon name={SECTION_META[parseSection(sale.section, "A")].icon} className="size-3.5" />{tr(SECTION_META[parseSection(sale.section, "A")].label)}</Badge>
         {sale.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge> : <Badge color="green">{tr("completed")}</Badge>}
         <Link className="btn-ghost ms-auto" href="/bills"><Icon name="file" className="size-4" />{tr("billsAll")}</Link>
+        {sale.status === "completed" && can(user.role, "sale.cancel") && returns.length === 0 && sale.credit_paid === 0 && (
+          <Link className="btn-light" href={`/sale?edit=${sale.id}`}><Icon name="edit" className="size-4" />{tr("editBill")}</Link>
+        )}
         {sale.status === "completed" && can(user.role, "sale.return") && (
           <Link className="btn-primary" href={`/bills/${sale.id}/return`}><Icon name="undo" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("returnExchange")}</Link>
         )}
       </div>
+      {sale.editedFromNo && (await searchParams).edited === "1" && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800">
+          <Icon name="checkCircle" className="size-4" />{tr("billEditedNote", { old: sale.editedFromNo, now: sale.bill_no })}
+        </div>
+      )}
+      {sale.editedFromNo && (
+        <div className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-900">
+          <Icon name="edit" className="size-4" />{tr("editOfBill")} <Link className="font-semibold underline" href={`/bills/${sale.edited_from}`}>{sale.editedFromNo}</Link>
+        </div>
+      )}
+      {sale.replacedBy && (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+          <Icon name="edit" className="size-4" />{tr("billWasEdited")} <Link className="font-semibold underline" href={`/bills/${sale.replacedBy.id}`}>{sale.replacedBy.bill_no}</Link>
+        </div>
+      )}
       {/* Send or print this bill */}
       <div className="card flex flex-wrap items-center gap-3 !py-3">
         <span className="me-auto text-sm font-medium text-slate-700">{tr("sendThisBill")}</span>

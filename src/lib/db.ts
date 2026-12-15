@@ -91,6 +91,8 @@ export function migrate(db: DB) {
   addColumn("sale_items", "mix_note", "TEXT");    // custom-mixed shade: formula and quantity (SRS PT-04)
   // New SRS FR-22 / FR-12: a bill made from a quotation; transport cost on a purchase.
   addColumn("sales", "quotation_id", "INTEGER REFERENCES quotations(id)");
+  // Owner's request (15 Dec 2026): an edited bill is a new bill that replaces the old (cancelled) one.
+  addColumn("sales", "edited_from", "INTEGER REFERENCES sales(id)");
   addColumn("purchases", "transport_cost", "INTEGER NOT NULL DEFAULT 0");
   addColumn("purchases", "transport_paid_by", "TEXT");     // 'supplier' (on the supplier's bill) or 'shop' (paid separately)
   addColumn("purchases", "transport_method", "TEXT");      // how the shop paid it (cash, bank ...)

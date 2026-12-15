@@ -8,6 +8,7 @@ import { listHeldBills } from "@/lib/services/held";
 import { formulaFor, listFormulas } from "@/lib/services/paints";
 import { allRates } from "@/lib/services/rates";
 import { quotationForBill } from "@/lib/services/quotations";
+import { saleForEdit } from "@/lib/services/sales";
 import { UserError } from "@/lib/services/actor";
 import { translateMessage } from "@/lib/messages";
 import PosClient, { type PosProduct } from "./PosClient";
@@ -23,7 +24,12 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
   if (typeof sp.quote === "string" && sp.quote) {
     try { fromQuote = quotationForBill(db, user, Number(sp.quote)); } catch (e) { if (e instanceof UserError) quoteError = e.message; else throw e; }
   }
-  const section = fromQuote ? fromQuote.section : parseSection(sp.section, "A");
+  // Owner's request (15 Dec 2026): /sale?edit=ID opens a saved bill to correct it.
+  let editing: ReturnType<typeof saleForEdit> | null = null;
+  if (typeof sp.edit === "string" && sp.edit && can(user.role, "sale.cancel")) {
+    try { editing = saleForEdit(db, user, Number(sp.edit)); } catch (e) { if (e instanceof UserError) quoteError = e.message; else throw e; }
+  }
+  const section = editing ? editing.section : fromQuote ? fromQuote.section : parseSection(sp.section, "A");
   const rates = allRates(db);
   const formulas = section === "paint" ? listFormulas(db, user) : [];
   // Purchase price is sent to the browser only for the bill's profit panel, and only when the role may see it.
@@ -47,8 +53,9 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
     <>
     {quoteError && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{translateMessage(quoteError, user.language)}</div>}
     <PosClient
-      key={`${section}-${fromQuote?.id ?? ""}`}
+      key={`${section}-${fromQuote?.id ?? ""}-${editing?.id ?? ""}`}
       fromQuote={fromQuote}
+      editing={editing}
       section={section}
       products={products}
       customers={customers}

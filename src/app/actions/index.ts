@@ -10,7 +10,7 @@ import { getDb } from "@/lib/db";
 import { toPaisa } from "@/lib/money";
 import { PermissionError } from "@/lib/permissions";
 import { UserError } from "@/lib/services/actor";
-import { completeSale, cancelSale, type SaleInput } from "@/lib/services/sales";
+import { completeSale, cancelSale, editSale, type SaleInput } from "@/lib/services/sales";
 import { createCustomer, receiveCustomerPayment, setCustomerPhone, updateCustomer } from "@/lib/services/customers";
 import { adjustStock, createProduct, setProductActive, updateProduct } from "@/lib/services/products";
 import { importProducts, removeDummyData, validateImport } from "@/lib/services/importer";
@@ -89,6 +89,15 @@ export async function setLanguageAction(lang: string) {
 export async function completeSaleAction(input: SaleInput) {
   const user = await requireUser();
   const r = await run(() => completeSale(getDb(), user, input));
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+/** Owner edits a saved bill: the old one is cancelled and a corrected new bill replaces it. */
+export async function editSaleAction(saleId: number, input: SaleInput, reason: string) {
+  const user = await requireUser();
+  // editOf is set by the server only.
+  const r = await run(() => editSale(getDb(), user, Number(saleId), { ...input, editOf: null }, String(reason ?? "")));
   if (r.ok) revalidatePath("/", "layout");
   return r;
 }

@@ -123,3 +123,39 @@ describe("Cashier sees only counter work (owner's decision, 15 Dec 2026)", () =>
     expect(listSales(db, owner, {}).map((r) => r.id).sort()).toEqual([mine.saleId, owners.saleId].sort());
   });
 });
+
+describe("Edit bill (owner's request, 15 Dec 2026)", () => {
+  it("replaces the bill: old one cancelled and linked, stock and khata corrected, old prices kept", async () => {
+    const { editSale, getSale, saleForEdit } = await import("@/lib/services/sales");
+    const { db, owner, cashier, product } = setup();
+    const a = product("E1", 300, 500, 10);
+    const b = product("E2", 100, 200, 10);
+    const cid = createCustomer(db, owner, { name: "Ali", phone: "03001234567" });
+    const old = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: a, quantity: 2 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 50000 }], dueDays: 10 });
+    expect(customerKhata(db, owner, cid)!.customer.balance).toBe(50000);
+    // Price goes up after the sale: the item already on the bill keeps Rs 500.
+    db.prepare("UPDATE products SET sale_price = 60000 WHERE id = ?").run(a);
+
+    expect(saleForEdit(db, owner, old.saleId)).toMatchObject({ billNo: old.billNo, customerId: cid, lines: [{ productId: a, qty: 2, price: 50000 }], payments: [{ method: "cash", amount: 50000 }] });
+    expect(() => saleForEdit(db, cashier, old.saleId)).toThrow(/ijazat/);
+    expect(() => editSale(db, owner, old.saleId, { clientTxnId: txn(), items: [], discount: 0, customerId: cid, payments: [] }, "")).toThrow(/wajah/);
+
+    const r = editSale(db, owner, old.saleId, {
+      clientTxnId: txn(), items: [{ productId: a, quantity: 1 }, { productId: b, quantity: 3 }], discount: 0, customerId: cid,
+      payments: [{ method: "cash", amount: 50000 }], dueDays: 10,
+    }, "customer took 1 less tap, 3 elbows more");
+    expect(r.total).toBe(50000 + 3 * 20000);
+    expect(r.credit).toBe(60000);
+    const oldView = getSale(db, owner, old.saleId)!;
+    expect(oldView.status).toBe("cancelled");
+    expect(oldView.cancel_reason).toMatch(/^Edit: /);
+    expect(oldView.replacedBy!.id).toBe(r.saleId);
+    expect(getSale(db, owner, r.saleId)!.editedFromNo).toBe(old.billNo);
+    expect((db.prepare("SELECT quantity FROM products WHERE id = ?").get(a) as { quantity: number }).quantity).toBe(9);
+    expect((db.prepare("SELECT quantity FROM products WHERE id = ?").get(b) as { quantity: number }).quantity).toBe(7);
+    expect(customerKhata(db, owner, cid)!.customer.balance).toBe(60000);
+    expect(listSales(db, owner, {}).find((s) => s.id === old.saleId)!.replaced).toBe(1);
+    // Cannot edit it twice.
+    expect(() => editSale(db, owner, old.saleId, { clientTxnId: txn(), items: [{ productId: a, quantity: 1 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 50000 }] }, "again")).toThrow(/pehle hi/);
+  });
+});
