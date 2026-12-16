@@ -1,4 +1,5 @@
 import { parseSection, SECTION_META } from "@/lib/sections";
+import { SHOP } from "@/lib/shop";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -24,8 +25,9 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
       <PrintButtons printLabel={tr("print")} closeLabel={tr("close")} />
       <div className="receipt mx-auto w-[300px] p-2 font-mono text-[12px] leading-tight text-black">
         <div className="text-center">
-          <div className="text-[15px] font-bold">QASIM HARDWARE</div>
-          <div>& SANITARY STORE</div>
+          <div className="text-[15px] font-bold">{SHOP.name.toUpperCase()}</div>
+          <div>{SHOP.sub.toUpperCase()}</div>
+          <div>Ph: {SHOP.phone}</div>
           <div className="font-bold mt-1">{SECTION_META[parseSection(sale.section, "A")].printName}</div>
         </div>
         <div className="border-t border-dashed border-black my-2" />

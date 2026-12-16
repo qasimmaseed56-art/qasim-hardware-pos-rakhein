@@ -31,6 +31,7 @@ const EXACT: Record<string, Tr> = {
   "Google Drive jura hua nahi hai.": ["Google Drive is not connected.", "گوگل ڈرائیو جڑا ہوا نہیں۔"],
   "Internet nahi hai. Baad mein koshish karein.": ["No internet. Please try later.", "انٹرنیٹ نہیں۔ بعد میں کوشش کریں۔"],
   "Password ghalat hai.": ["Wrong password.", "پاس ورڈ غلط ہے۔"],
+  "Ye purane software ka backup file nahi hai.": ["This is not a backup file of the old store software.", "یہ پرانے سافٹ ویئر کی بیک اپ فائل نہیں۔"],
   "Backup nahi mila.": ["Backup not found.", "بیک اپ نہیں ملا۔"],
   "Backup chunein.": ["Choose a backup.", "بیک اپ چنیں۔"],
   "Ye backup is computer par nahi hai. Google Drive wali list se restore karein.": ["This backup is not on this PC. Restore it from the Google Drive list.", "یہ بیک اپ اس کمپیوٹر پر نہیں۔ گوگل ڈرائیو والی فہرست سے ریسٹور کریں۔"],

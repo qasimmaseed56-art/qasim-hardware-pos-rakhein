@@ -1,7 +1,7 @@
 // Sending a bill to a customer (owner's request, 15 Dec 2026): a plain-text bill for WhatsApp / SMS / copy.
 // Pure functions, used on the server and in the browser.
-
 import { formatRs } from "./money";
+import { SHOP } from "./shop";
 
 /** WhatsApp number from a Pakistani phone: 0300-1234567 / +92 300 1234567 / 3001234567 → 923001234567. Null if it does not look like one. */
 export function waNumber(phone: string | null | undefined): string | null {
@@ -27,7 +27,7 @@ export type ShareBill = {
 };
 
 /** The bill as WhatsApp text (Roman Urdu / English mix that customers read easily). */
-export function billText(b: ShareBill, shop = "Qasim Hardware & Sanitary Store"): string {
+export function billText(b: ShareBill, shop: string = SHOP.full): string {
   const lines = [`*${shop}*`, `Bill: ${b.bill_no}`, `Date: ${b.date}`, `Customer: ${b.customer_name}`];
   if (b.cancelled) lines.push("*(Ye bill cancel ho chuka hai)*");
   if (b.items?.length) {
