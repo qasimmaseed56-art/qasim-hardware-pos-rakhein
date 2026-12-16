@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { completeSale } from "@/lib/services/sales";
+import { getProduct } from "@/lib/services/products";
+import { createCustomer } from "@/lib/services/customers";
+import { createReturn, exchange, returnableItems } from "@/lib/services/returns";
+import { createPurchase, createSupplier, getSupplier, paySupplier, supplierLedger, supplierReturn } from "@/lib/services/purchases";
+import { expectedCash } from "@/lib/services/reports";
+import { localDate } from "@/lib/time";
+import { setup, txn } from "./helpers";
+
+// Bug 1: the same bill line sent twice in one return must not be returned twice.
+describe("customer return: duplicate lines and repeated returns", () => {
+  function udhaarBill() {
+    const t = setup();
+    const pid = t.product("DR", 100, 150, 10);
+    const cust = createCustomer(t.db, t.cashier, { name: "Aslam", phone: "0300" });
+    // 3 x Rs 150 = Rs 450, all on udhaar.
+    const s = completeSale(t.db, t.cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 3 }], discount: 0, customerId: cust, payments: [], dueDays: 7 });
+    const item = returnableItems(t.db, t.cashier, s.saleId).items[0];
+    const credit = () => t.db.prepare("SELECT credit_amount - credit_paid AS left FROM sales WHERE id = ?").get(s.saleId) as { left: number };
+    return { ...t, pid, s, item, credit };
+  }
+
+  it("rejects duplicate lines that together exceed what was sold, and changes nothing", () => {
+    const { db, owner, cashier, pid, s, item, credit } = udhaarBill();
+    expect(getProduct(db, owner, pid)!.quantity).toBe(7);
+    expect(() => createReturn(db, cashier, {
+      saleId: s.saleId, reason: "x",
+      items: [{ saleItemId: item.id, quantity: 2 }, { saleItemId: item.id, quantity: 2 }],
+    })).toThrow(/zyada se zyada 3/);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(7);
+    expect(credit().left).toBe(45000);
+    expect(returnableItems(db, cashier, s.saleId).items[0].returnable).toBe(3);
+  });
+
+  it("merges duplicate lines within the limit into one line: stock and udhaar move once", () => {
+    const { db, owner, cashier, pid, s, item, credit } = udhaarBill();
+    const r = createReturn(db, cashier, {
+      saleId: s.saleId, reason: "x",
+      items: [{ saleItemId: item.id, quantity: 1 }, { saleItemId: item.id, quantity: 1 }],
+    });
+    expect(r).toMatchObject({ total: 30000, udhaarAdjusted: 30000, refund: 0 });
+    expect(getProduct(db, owner, pid)!.quantity).toBe(9);
+    expect(credit().left).toBe(15000);
+    const rows = db.prepare("SELECT quantity, line_total FROM customer_return_items WHERE return_id = ?").all(r.returnId);
+    expect(rows).toEqual([{ quantity: 2, line_total: 30000 }]);
+    // Only 1 left now, even when split over two duplicate lines.
+    expect(() => createReturn(db, cashier, {
+      saleId: s.saleId, reason: "x",
+      items: [{ saleItemId: item.id, quantity: 1 }, { saleItemId: item.id, quantity: 1 }],
+    })).toThrow(/zyada se zyada 1/);
+  });
+
+  it("caps returns across several requests: total never exceeds sold quantity", () => {
+    const { db, owner, cashier, pid, s, item, credit } = udhaarBill();
+    createReturn(db, cashier, { saleId: s.saleId, reason: "a", items: [{ saleItemId: item.id, quantity: 1 }] });
+    createReturn(db, cashier, { saleId: s.saleId, reason: "b", items: [{ saleItemId: item.id, quantity: 1 }, { saleItemId: item.id, quantity: 1 }] });
+    expect(() => createReturn(db, cashier, { saleId: s.saleId, reason: "c", items: [{ saleItemId: item.id, quantity: 1 }] })).toThrow(/zyada se zyada 0/);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(10);
+    expect(credit().left).toBe(0);
+    const sum = db.prepare("SELECT SUM(quantity) AS q, SUM(line_total) AS v FROM customer_return_items").get() as { q: number; v: number };
+    expect(sum).toEqual({ q: 3, v: 45000 });
+  });
+
+  it("duplicate lines on a cash bill refund only once", () => {
+    const { db, owner, cashier, product } = setup();
+    const pid = product("DC", 100, 150, 10);
+    const s = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 30000 }] });
+    const item = returnableItems(db, cashier, s.saleId).items[0];
+    expect(() => createReturn(db, cashier, { saleId: s.saleId, reason: "x", items: [{ saleItemId: item.id, quantity: 2 }, { saleItemId: item.id, quantity: 2 }] })).toThrow();
+    const r = createReturn(db, cashier, { saleId: s.saleId, reason: "x", items: [{ saleItemId: item.id, quantity: 1 }, { saleItemId: item.id, quantity: 1 }] });
+    expect(r.refund).toBe(30000);
+    expect(expectedCash(db, localDate())).toBe(0);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(10);
+  });
+
+  it("exchange with duplicate return lines is rejected as a whole (no new bill either)", () => {
+    const { db, owner, cashier, pid, s, item } = udhaarBill();
+    const before = (db.prepare("SELECT COUNT(*) AS n FROM sales").get() as { n: number }).n;
+    expect(() => exchange(db, cashier, {
+      ret: { saleId: s.saleId, reason: "x", items: [{ saleItemId: item.id, quantity: 3 }, { saleItemId: item.id, quantity: 1 }] },
+      sale: { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 15000 }] },
+    })).toThrow(/zyada se zyada 3/);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM sales").get() as { n: number }).n).toBe(before);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(7);
+  });
+});
+
+// Bug 2: a supplier return is capped by what was bought from that supplier, and payable never goes negative.
+describe("supplier return: capped by purchases, payable never below zero", () => {
+  function bought() {
+    const t = setup();
+    const pid = t.product("SR", 100, 150, 20); // 20 already in stock from opening, not from any supplier
+    const sid = createSupplier(t.db, t.owner, { name: "Pipe Co" });
+    const other = createSupplier(t.db, t.owner, { name: "Other Co" });
+    createPurchase(t.db, t.owner, { supplierId: sid, items: [{ productId: pid, quantity: 5, unitCost: 10000 }], receiveNow: true });
+    return { ...t, pid, sid, other };
+  }
+
+  it("cannot return goods never bought from this supplier", () => {
+    const { db, owner, pid, other } = bought();
+    expect(() => supplierReturn(db, owner, { supplierId: other, items: [{ productId: pid, quantity: 1, unitCost: 10000 }], reason: "x" }))
+      .toThrow(/khareeda hi nahi/);
+    expect(getSupplier(db, owner, other)!.payable).toBe(0);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(25);
+  });
+
+  it("rejects duplicate lines in one request that add up to more than was bought", () => {
+    const { db, owner, pid, sid } = bought();
+    expect(() => supplierReturn(db, owner, {
+      supplierId: sid, reason: "x",
+      items: [{ productId: pid, quantity: 3, unitCost: 10000 }, { productId: pid, quantity: 3, unitCost: 10000 }],
+    })).toThrow(/sirf 5/);
+    expect(getSupplier(db, owner, sid)!.payable).toBe(50000);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(25);
+    // Duplicates within the limit are fine.
+    supplierReturn(db, owner, { supplierId: sid, reason: "x", items: [{ productId: pid, quantity: 2, unitCost: 10000 }, { productId: pid, quantity: 2, unitCost: 10000 }] });
+    expect(getSupplier(db, owner, sid)!.payable).toBe(10000);
+  });
+
+  it("caps returns across several requests", () => {
+    const { db, owner, pid, sid } = bought();
+    supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 2, unitCost: 10000 }], reason: "a" });
+    supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 3, unitCost: 10000 }], reason: "b" });
+    expect(getSupplier(db, owner, sid)!.payable).toBe(0);
+    expect(() => supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 1, unitCost: 10000 }], reason: "c" }))
+      .toThrow(/sara pehle hi wapis/);
+    expect(getSupplier(db, owner, sid)!.payable).toBe(0);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(20);
+  });
+
+  it("caps the value: a higher unit cost than bought is rejected", () => {
+    const { db, owner, pid, sid } = bought();
+    expect(() => supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 1, unitCost: 1000000 }], reason: "x" }))
+      .toThrow(/khareed se zyada/);
+    expect(getSupplier(db, owner, sid)!.payable).toBe(50000);
+  });
+
+  it("a return can never make the payable negative, even after the bill is paid", () => {
+    const { db, owner, pid, sid } = bought();
+    paySupplier(db, owner, { supplierId: sid, amount: 40000, method: "cash" });
+    expect(getSupplier(db, owner, sid)!.payable).toBe(10000);
+    expect(() => supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 2, unitCost: 10000 }], reason: "x" }))
+      .toThrow(/zero se neeche/);
+    expect(getSupplier(db, owner, sid)!.payable).toBe(10000);
+    expect(getProduct(db, owner, pid)!.quantity).toBe(25);
+    supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 1, unitCost: 10000 }], reason: "x" });
+    expect(getSupplier(db, owner, sid)!.payable).toBe(0);
+    expect(supplierLedger(db, owner, sid).every((l) => l.balance >= 0)).toBe(true);
+  });
+
+  it("purchases from two suppliers are capped separately", () => {
+    const { db, owner, pid, sid, other } = bought();
+    createPurchase(db, owner, { supplierId: other, items: [{ productId: pid, quantity: 2, unitCost: 9000 }], receiveNow: true });
+    expect(() => supplierReturn(db, owner, { supplierId: other, items: [{ productId: pid, quantity: 3, unitCost: 9000 }], reason: "x" })).toThrow(/sirf 2/);
+    supplierReturn(db, owner, { supplierId: other, items: [{ productId: pid, quantity: 2, unitCost: 9000 }], reason: "x" });
+    supplierReturn(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 5, unitCost: 10000 }], reason: "x" });
+    expect(getSupplier(db, owner, other)!.payable).toBe(0);
+    expect(getSupplier(db, owner, sid)!.payable).toBe(0);
+  });
+});

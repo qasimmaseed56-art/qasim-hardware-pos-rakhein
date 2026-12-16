@@ -1,7 +1,7 @@
 import type { DB } from "../db";
 import { audit, nextCounter } from "../db";
 import { assertCan } from "../permissions";
-import { landedCosts, lineTotal } from "../money";
+import { formatRs, landedCosts, lineTotal } from "../money";
 import { localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { assertDayOpen } from "./daylock";
@@ -208,6 +208,55 @@ export function paySupplier(
   })();
 }
 
+/**
+ * A supplier return can only send back what was really bought from this supplier:
+ * for each product, quantity and value received from them minus everything already returned to them
+ * (duplicate lines in one request are added together first). The return can also never push the
+ * amount owed to the supplier below zero; if the shop already paid, the money has to be settled outside.
+ */
+function assertSupplierReturnAllowed(db: DB, supplierId: number, lines: ReturnType<typeof validateItems>) {
+  const asked = new Map<number, { name: string; qty: number; value: number }>();
+  for (const l of lines) {
+    const a = asked.get(l.p.id) ?? { name: l.p.name, qty: 0, value: 0 };
+    a.qty = round3(a.qty + l.qty);
+    a.value += l.total;
+    asked.set(l.p.id, a);
+  }
+  // Value bought: the price on the bill, or the landed cost when transport made it higher
+  // (the return screen offers the product's saved cost, which is the landed cost).
+  const bought = db.prepare(
+    `SELECT COALESCE(SUM(i.quantity), 0) AS qty,
+            COALESCE(SUM(MAX(i.line_total, ROUND(i.quantity * COALESCE(i.landed_cost, i.unit_cost)))), 0) AS value
+     FROM purchase_items i JOIN purchases p ON p.id = i.purchase_id
+     WHERE p.supplier_id = ? AND p.status = 'received' AND i.product_id = ?`,
+  );
+  const returned = db.prepare(
+    `SELECT COALESCE(SUM(ri.quantity), 0) AS qty, COALESCE(SUM(ri.line_total), 0) AS value
+     FROM supplier_return_items ri JOIN supplier_returns r ON r.id = ri.return_id
+     WHERE r.supplier_id = ? AND ri.product_id = ?`,
+  );
+  let total = 0;
+  for (const [productId, a] of asked) {
+    const b = bought.get(supplierId, productId) as { qty: number; value: number };
+    const r = returned.get(supplierId, productId) as { qty: number; value: number };
+    const qtyLeft = Math.max(0, round3(b.qty - r.qty));
+    if (a.qty > qtyLeft + 1e-9) {
+      throw new UserError(qtyLeft > 0
+        ? `${a.name}: is supplier ko sirf ${qtyLeft} wapis ho sakte hain (jitna in se khareeda, us se pehle ki wapsi minus).`
+        : `${a.name}: is supplier se khareeda hi nahi gaya, ya sara pehle hi wapis ho chuka hai.`);
+    }
+    const valueLeft = Math.max(0, b.value - r.value);
+    if (a.value > valueLeft) {
+      throw new UserError(`${a.name}: wapsi ki raqam khareed se zyada hai. Zyada se zyada ${formatRs(valueLeft)} ki wapsi ho sakti hai.`);
+    }
+    total += a.value;
+  }
+  const s = db.prepare(`SELECT ${PAYABLE_SQL} AS payable FROM suppliers s WHERE s.id = ?`).get(supplierId) as { payable: number };
+  if (total > s.payable) {
+    throw new UserError(`Wapsi ki raqam supplier ke baqi (${formatRs(Math.max(0, s.payable))}) se zyada hai. Baqi zero se neeche nahi ja sakta.`);
+  }
+}
+
 /** Return goods to a supplier: stock goes down and the amount owed goes down. */
 export function supplierReturn(
   db: DB, actor: Actor,
@@ -218,6 +267,7 @@ export function supplierReturn(
   if (!db.prepare("SELECT 1 FROM suppliers WHERE id = ?").get(input.supplierId)) throw new UserError("Supplier nahi mila.");
   const lines = validateItems(db, input.items);
   return db.transaction(() => {
+    assertSupplierReturnAllowed(db, input.supplierId, lines);
     const now = nowIso();
     const returnNo = "SR-" + String(nextCounter(db, "supplier_return")).padStart(5, "0");
     const total = lines.reduce((s, l) => s + l.total, 0);
