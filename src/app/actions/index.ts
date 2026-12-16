@@ -22,6 +22,7 @@ import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/ser
 import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
+import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import { changePassword, checkOwnPassword, createUser, setUserActive, setUserPassword, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -369,6 +370,20 @@ export async function restoreBackupAction(input: { backupId?: number; driveFileI
     (await cookies()).delete("qh_session");
     revalidatePath("/", "layout");
   }
+  return r;
+}
+
+/** Owner's request (16 Dec 2026): bring in the old store software's backup file. Step 1 shows what is in it. */
+export async function previewOldBackupAction(fileText: string) {
+  await requireUser("backup.manage");
+  return run(() => previewOldBackup(parseOldBackup(fileText)));
+}
+
+/** Step 2: password, safety backup, clear, import. Logins stay, so nobody has to log in again. */
+export async function importOldBackupAction(input: { fileText: string; password: string }) {
+  const user = await requireUser();
+  const r = await run(() => importOldBackup(getDb(), user, input));
+  if (r.ok) revalidatePath("/", "layout");
   return r;
 }
 

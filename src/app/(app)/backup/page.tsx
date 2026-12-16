@@ -6,7 +6,7 @@ import { makeT, type LabelKey } from "@/lib/i18n";
 import { backupDir, backupSettings, driveState, KEEP_LOCAL, listBackups } from "@/lib/services/backup";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
-import { BackupNow, BackupSettingsForm, DisconnectDrive, DriveRestoreList, RestoreButton, SendNow } from "./BackupForms";
+import { BackupNow, BackupSettingsForm, DisconnectDrive, DriveRestoreList, OldSoftwareImport, RestoreButton, SendNow } from "./BackupForms";
 import { Icon } from "@/components/Icon";
 
 const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -112,6 +112,8 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
       </div>
 
       {drive.connected && <DriveRestoreList />}
+
+      <OldSoftwareImport />
 
       <div className="card text-sm text-slate-700 space-y-1">
         <h2 className="section-title"><Icon name="refresh" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("restoreHelpTitle")}</h2>

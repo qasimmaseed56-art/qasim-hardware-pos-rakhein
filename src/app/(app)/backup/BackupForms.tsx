@@ -3,8 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import {
-  backupNowAction, disconnectDriveAction, listDriveBackupsAction, restoreBackupAction, saveBackupSettingsAction, sendBackupsNowAction,
+  backupNowAction, disconnectDriveAction, importOldBackupAction, listDriveBackupsAction, previewOldBackupAction, restoreBackupAction,
+  saveBackupSettingsAction, sendBackupsNowAction,
 } from "@/app/actions";
+import { formatRs } from "@/lib/money";
+import type { OldBackupPreview, OldImportResult } from "@/lib/services/oldimport";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
 import { Icon } from "@/components/Icon";
@@ -136,6 +139,82 @@ export function DriveRestoreList() {
             </tbody>
           </table>
         ) : <p className="text-slate-500">{tr("noBackups")}</p>
+      )}
+    </div>
+  );
+}
+
+/** Owner's request (16 Dec 2026): bring in the old store software's backup file, replacing the current data. */
+export function OldSoftwareImport() {
+  const tr = useT();
+  const router = useRouter();
+  const [fileText, setFileText] = useState<string | null>(null);
+  const [preview, setPreview] = useState<OldBackupPreview | null>(null);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<OldImportResult | null>(null);
+  const [pending, start] = useTransition();
+  const reset = () => { setFileText(null); setPreview(null); setPassword(""); setError(null); };
+  return (
+    <div className="card space-y-3">
+      <h2 className="section-title"><Icon name="upload" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("oldImportTitle")}</h2>
+      <p className="text-sm text-slate-700">{tr("oldImportInfo")}</p>
+      {!done && (
+        <label className="btn-light inline-flex cursor-pointer">
+          {tr("oldImportChoose")}
+          <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            reset();
+            start(async () => {
+              const text = await f.text();
+              const r = await previewOldBackupAction(text);
+              if (!r.ok) return setError(r.error);
+              setFileText(text);
+              setPreview(r.data);
+            });
+          }} />
+        </label>
+      )}
+      <ErrorBox error={error} />
+      {preview && fileText && !done && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm">
+          <div className="font-semibold text-slate-900">{tr("oldImportFound", {
+            shop: preview.shop || "—", date: preview.backupDate ?? "—", products: preview.products, customers: preview.customers,
+            sales: preview.sales, cancelled: preview.cancelledSales, payments: preview.payments, returns: preview.returns,
+            suppliers: preview.suppliers, purchases: preview.purchases, spay: preview.supplierPayments,
+          })}</div>
+          <div className="text-amber-900">{tr("oldImportWarn")}</div>
+          <input type="password" className="input !py-1 !w-64" placeholder={tr("yourPassword")} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="flex gap-2">
+            <button className="btn-danger !py-1 !px-2" disabled={pending || !password} onClick={() => start(async () => {
+              setError(null);
+              const r = await importOldBackupAction({ fileText, password });
+              if (!r.ok) return setError(r.error);
+              setDone(r.data);
+              router.refresh();
+            })}>{pending ? tr("oldImporting") : tr("oldImportYes")}</button>
+            <button className="btn-light !py-1 !px-2" disabled={pending} onClick={reset}>{tr("back")}</button>
+          </div>
+        </div>
+      )}
+      {done && (
+        <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2 text-sm">
+          <div className="font-semibold text-green-800"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("oldImportDone")}</div>
+          {done.customerBalances.length > 0 && (
+            <div><div className="font-semibold">{tr("oldImportKhata")}</div>
+              {done.customerBalances.map((c) => <div key={c.name}>{c.name}: {formatRs(c.balance)}</div>)}</div>
+          )}
+          {done.supplierBalances.length > 0 && (
+            <div><div className="font-semibold">{tr("oldImportPayable")}</div>
+              {done.supplierBalances.map((c) => <div key={c.name}>{c.name}: {formatRs(c.payable)}</div>)}</div>
+          )}
+          {done.skipped.length > 0 && (
+            <div><div className="font-semibold">{tr("oldImportNotes")}</div>
+              {done.skipped.map((x) => <div key={x}>• {x}</div>)}</div>
+          )}
+        </div>
       )}
     </div>
   );

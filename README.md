@@ -111,6 +111,11 @@ Expenses, Day Closing (money in rupees).
 * **Restore**: press *Restore* next to a backup (on this PC or in the Google Drive list) and type your password.
   A copy of the current data is saved first ("Before restore"), so a restore can be undone. Everyone logs in again afterwards.
 * Without the app running (e.g. it does not start): stop it, then `npm run restore -- backups/shop-….db`.
+* **Data from the old store software** (owner's request, 16 Dec 2026): *Backup → Bring in data from the old software*, choose its backup file
+  (`store-backup-….json`), check the counts, type your password and confirm. All products, customers, bills, khata, purchases and suppliers
+  in this software are replaced by the file's data; logins stay. A "Before restore" backup is made first, so *Restore* undoes it.
+  Products keep their stock and prices (all in the Paints section), old bills keep their numbers (`INV-…`, `B-…`), a "previous balance"
+  on an old bill becomes a separate udhaar entry `BAQAYA-…` (udhaar only, not a sale), and supplier invoices/payments give the same supplier balance.
   `npm run backup` still makes a database copy from the command line.
 
 ### Setting up Google Drive (one time, about 10 minutes, on the shop PC)
