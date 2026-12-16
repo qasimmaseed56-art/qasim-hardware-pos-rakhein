@@ -110,6 +110,8 @@ const D = {
   oldBills: ["Bill history", "Purane bills", "پرانے بل"],
   searchPlaceholder: ["Search product by name, code or barcode — or scan", "Product ka naam, code ya barcode likhein — ya scan karein", "پروڈکٹ کا نام، کوڈ یا بارکوڈ لکھیں — یا اسکین کریں"],
   noProduct: ["No product found.", "Koi product nahi mila.", "کوئی پروڈکٹ نہیں ملا۔"],
+  searching: ["Searching…", "Talaash ho rahi hai…", "تلاش ہو رہی ہے…"],
+  showMoreProducts: ["Show more ({shown} of {total})", "Aur dikhayein ({total} mein se {shown})", "مزید دکھائیں ({total} میں سے {shown})"],
   stock: ["Stock", "Stock", "اسٹاک"],
   billItems: ["Current bill · {n} items", "Bill · {n} items", "بل · {n} آئٹم"],
   billEmptyHint: ["No items yet. Search above or click a product to add it.", "Abhi koi item nahi. Upar talaash karein ya product par click karein.", "ابھی کوئی آئٹم نہیں۔ اوپر تلاش کریں یا پروڈکٹ پر کلک کریں۔"],
