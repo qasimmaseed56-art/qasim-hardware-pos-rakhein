@@ -6,7 +6,7 @@ import { localDate } from "@/lib/time";
 import { setup, txn } from "./helpers";
 
 describe("sale and profit (spec 13.1)", () => {
-  it("cost 5000, price 6000, discount 300 → customer pays 5700, owner profit 700, cashier sees no cost", () => {
+  it("cost 5000, price 6000, discount 300 → customer pays 5700, profit 700 for Owner and Cashier", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("A1", 5000, 6000, 10);
     const r = completeSale(db, cashier, {
@@ -20,14 +20,14 @@ describe("sale and profit (spec 13.1)", () => {
     expect(ownerView.profit).toBe(70000);
 
     const cashierView = getSale(db, cashier, r.saleId)!;
-    expect(cashierView.profit).toBeUndefined();
-    expect(cashierView.items[0].cost_price).toBeUndefined();
-    expect(getProduct(db, cashier, pid)!.purchase_price).toBeUndefined();
+    // Owner's decision (16 Dec 2026): the Cashier sees cost and profit too.
+    expect(cashierView.profit).toBe(70000);
+    expect(cashierView.items[0].cost_price).toBeDefined();
+    expect(getProduct(db, cashier, pid)!.purchase_price).toBeDefined();
 
     const today = localDate();
     expect(salesSummary(db, owner, today, today).profit).toBe(70000);
-    // Owner's decision (15 Dec 2026): the Cashier has no reports at all.
-    expect(() => salesSummary(db, cashier, today, today)).toThrow(/ijazat/);
+    expect(salesSummary(db, cashier, today, today).profit).toBe(70000);
   });
 
   it("decreases stock by exactly the sold quantity and records a movement", () => {
@@ -54,13 +54,12 @@ describe("sale and profit (spec 13.1)", () => {
     expect(getProduct(db, owner, pid)!.quantity).toBe(9);
   });
 
-  it("blocks insufficient stock; only Owner can override", () => {
+  it("blocks insufficient stock unless overridden", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("A4", 10, 20, 1);
     const input = { items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: null, payments: [{ method: "cash" as const, amount: 4000 }] };
     expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn() })).toThrow(/Stock kam hai/);
-    expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true })).toThrow(/ijazat/);
-    completeSale(db, owner, { ...input, clientTxnId: txn(), allowNegativeStock: true });
+    completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true });
     expect(getProduct(db, owner, pid)!.quantity).toBe(-1);
   });
 
@@ -110,18 +109,17 @@ describe("sale and profit (spec 13.1)", () => {
 });
 
 describe("stock and Total Mall", () => {
-  it("Total Mall = sum(qty × purchase price), Owner only", () => {
+  it("Total Mall = sum(qty × purchase price)", () => {
     const { db, owner, cashier, product } = setup();
     product("P", 500, 600, 100);
     product("T", 800, 900, 50);
     expect(totalMall(db, owner).total).toBe(9000000); // Rs 90,000
-    expect(() => totalMall(db, cashier)).toThrow(/ijazat/);
+    expect(totalMall(db, cashier).total).toBe(9000000);
   });
 
-  it("manual adjustment is Owner-only and needs a reason", () => {
-    const { db, owner, cashier, product } = setup();
+  it("manual adjustment needs a reason", () => {
+    const { db, owner, product } = setup();
     const pid = product("ADJ", 1, 2, 5);
-    expect(() => adjustStock(db, cashier, pid, 1, "found")).toThrow(/ijazat/);
     expect(() => adjustStock(db, owner, pid, 1, "")).toThrow(/wajah/);
     adjustStock(db, owner, pid, -2, "broken");
     expect(getProduct(db, owner, pid)!.quantity).toBe(3);

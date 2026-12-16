@@ -9,10 +9,9 @@ import { setup } from "./helpers";
 
 describe("purchases and suppliers (spec 5.4)", () => {
   it("order → receive (GRN) increases stock, updates cost and supplier payable", () => {
-    const { db, owner, cashier, product } = setup();
+    const { db, owner, product } = setup();
     const pid = product("PP", 500, 600, 10);
     const sid = createSupplier(db, owner, { name: "Master Pipes" });
-    expect(() => createSupplier(db, cashier, { name: "x" })).toThrow(/ijazat/);
 
     const po = createPurchase(db, owner, { supplierId: sid, items: [{ productId: pid, quantity: 100, unitCost: 52000 }], receiveNow: false });
     expect(getProduct(db, owner, pid)!.quantity).toBe(10); // ordered only

@@ -28,6 +28,10 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
 
 
   const isOwner = user.role === "owner";
+  // What a login sees follows its permissions, not its role name: a Cashier given reports and profit
+  // (owner's decision, 16 Dec 2026) gets the same shop-wide cards and charts as the Owner.
+  const full = can(user.role, "report.profit");
+  const stock = can(user.role, "stock.browse");
   const today = new Date().toLocaleDateString(user.language === "ur" ? "ur-PK" : "en-GB", { timeZone: SHOP_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   // New SRS FR-03: alerts that need action today. Each one opens the screen with the details.
@@ -57,7 +61,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         subtitle={<>{tr("helloName", { name: user.name })} · {today}</>}>
         <Badge color={isOwner ? "blue" : "gray"}><Icon name={isOwner ? "store" : "user"} className="size-3.5" />{tr(user.role)}</Badge>
       </PageHeader>
-      {isOwner && <DefaultPasswordWarning user={user} tr={tr} />}
+      {can(user.role, "user.manage") && <DefaultPasswordWarning user={user} tr={tr} />}
 
       {/* Three separate parts of the shop. The main button opens that section's bill; the links open its stock, bills and report. */}
       <div className="grid gap-4 md:grid-cols-3">
@@ -85,20 +89,20 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
                 </Link>
               )}
               <div className="mt-4 flex flex-wrap gap-1 border-t border-slate-100 px-3 py-2.5">
-                {isOwner && <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />}
+                {stock && <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />}
                 <QuickLink href={`/bills?section=${s}`} icon="file" label={tr("billsShort")} />
                 {d.sales && <QuickLink href={`/reports?section=${s}`} icon="chart" label={tr("reportShort")} />}
-                {isOwner && s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
+                {stock && s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
               </div>
             </div>
           );
         })}
       </div>
 
-      {!isOwner && <CashierPanels user={user} tr={tr} />}
+      {!full && <CashierPanels user={user} tr={tr} />}
 
       {/* New SRS FR-01/FR-02: small cards with today's numbers. Each card opens the screen with the details. */}
-      {isOwner && <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {full && <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {d.sales && (
           <Link href="/reports" className="card transition hover:border-slate-300 hover:shadow-raised">
             <StatTile label={tr("todayTotalSale")} value={<Rs v={d.sales.total} />} hint={tr("billsCount", { n: d.sales.bills })} icon="trendUp" tone="blue" />
@@ -121,7 +125,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         )}
       </div>}
 
-      {isOwner && d.sales && <OwnerCharts user={user} tr={tr} todayBySection={d.sales} />}
+      {full && d.sales && <OwnerCharts user={user} tr={tr} todayBySection={d.sales} />}
 
       {alerts.length > 0 && (
         <section className="mt-8">
