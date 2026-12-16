@@ -26,6 +26,7 @@ import {
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import { changePassword, checkOwnPassword, createUser, setUserActive, setUserPassword, verifyLogin } from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
+import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
@@ -112,6 +113,22 @@ export async function cancelSaleAction(saleId: number, reason: string) {
 }
 
 // ---------- customers ----------
+// ---------- New Sale product search (on the server, so 10,000 products never go to the browser) ----------
+export async function searchPosProductsAction(input: { section: string; q?: string; offset?: number }) {
+  const user = await requireUser("sale.create");
+  return run(() => searchPosProducts(getDb(), user, { section: parseSection(input.section, "A"), q: String(input.q ?? ""), offset: Number(input.offset ?? 0) }));
+}
+
+export async function lookupPosProductAction(section: string, code: string) {
+  const user = await requireUser("sale.create");
+  return run(() => lookupPosProduct(getDb(), user, parseSection(section, "A"), String(code ?? "")));
+}
+
+export async function posProductsByIdsAction(section: string, ids: number[]) {
+  const user = await requireUser("sale.create");
+  return run(() => posProductsByIds(getDb(), user, parseSection(section, "A"), Array.isArray(ids) ? ids.map(Number) : []));
+}
+
 // ---------- held bills (SRS FR-21) ----------
 export async function holdBillAction(input: { label?: string; data: HeldBillData }) {
   const user = await requireUser();

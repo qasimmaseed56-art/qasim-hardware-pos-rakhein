@@ -98,6 +98,9 @@ export function migrate(db: DB) {
   addColumn("purchases", "transport_method", "TEXT");      // how the shop paid it (cash, bank ...)
   addColumn("purchase_items", "landed_cost", "INTEGER");  // unit cost + transport share (what the product's cost became)
   db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
+  // New Sale searches on the server (up to 10,000 products): a scanned barcode / shade code is found by index.
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_barcode_lower ON products(lower(barcode))");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_products_shade_code_lower ON products(lower(shade_code))");
   // SRS FR-05: units used in this trade (existing shops get the new ones too).
   const insUnit = db.prepare("INSERT OR IGNORE INTO units(name) VALUES (?)");
   DEFAULT_UNITS.forEach((u) => insUnit.run(u));

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
-import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction, searchPosProductsAction, lookupPosProductAction, posProductsByIdsAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import { ErrorBox, SectionIcon } from "@/components/ui";
@@ -13,17 +13,9 @@ import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
+import type { PosProduct, PosSearchResult } from "@/lib/services/pos";
 
-export type PosProduct = {
-  id: number; name: string; code: string; barcode: string | null; brand?: string | null; size?: string | null;
-  unit: string; price: number; qty: number;
-  category: string; photo: string | null;
-  cost?: number;   // purchase price, only sent when the profit panel may be shown
-  // Paints section only (new SRS section 4)
-  shadeName?: string | null; shadeCode?: string | null; shadeColor?: string | null; finish?: string | null;
-  formula?: string | null;  // saved tinting formula for this shade/pack, used to prefill the mixing note
-  rates?: Partial<Record<"contractor" | "shopkeeper" | "regular", number>>; // FR-25 special rates
-};
+export type { PosProduct } from "@/lib/services/pos";
 export type FromQuote = {
   id: number; quoteNo: string; customerId: number | null; discount: number; expired: boolean;
   lines: { productId: number; qty: number; price: number; mixNote: string | null }[];
@@ -45,9 +37,9 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  products, customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A", fromQuote = null, editing = null,
+  browse, onBill = [], customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A", fromQuote = null, editing = null,
 }: {
-  products: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
+  browse: PosSearchResult; onBill?: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
   showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null; editing?: EditingBill | null;
 }) {
   const paint = section === "paint";
@@ -107,9 +99,64 @@ export default function PosClient({
     setTimeout(() => customerBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus(), 350);
   };
 
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  // Products are searched on the server (up to 10,000 in the shop). The screen keeps every product it has
+  // been sent (search results, bill lines) so bill lines, prices and the profit panel work as before.
+  const [byId, setById] = useState(() => new Map([...browse.items, ...onBill].map((p) => [p.id, p])));
+  const remember = (list: PosProduct[]) => {
+    if (!list.length) return;
+    setById((m) => { const n = new Map(m); for (const p of list) n.set(p.id, p); return n; });
+  };
+  // Before anything is typed: the first page of products (by name). While typing: the server's answer for `forQuery`.
+  const [browseList, setBrowseList] = useState({ items: browse.items, total: browse.total, hasMore: browse.hasMore });
+  const [found, setFound] = useState<{ forQuery: string; items: PosProduct[]; total: number; hasMore: boolean }>(
+    { forQuery: "", items: [], total: 0, hasMore: false },
+  );
+  const [loadingMore, setLoadingMore] = useState(false);
+  const queryRef = useRef("");
+  const byIdRef = useRef(byId);
+  useEffect(() => { queryRef.current = query; byIdRef.current = byId; });
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return;
+    let stale = false;
+    // A short wait so fast typing (or a barcode scanner) sends one request, not one per letter.
+    const t = setTimeout(async () => {
+      try {
+        const r = await searchPosProductsAction({ section, q });
+        if (stale || !r.ok) return;
+        remember(r.data.items);
+        setFound({ forQuery: q, items: r.data.items, total: r.data.total, hasMore: r.data.hasMore });
+      } catch {
+        // No connection: search the products this screen already has.
+        if (!stale) setFound({ forQuery: q, items: rankProducts([...byIdRef.current.values()], q, 60), total: 0, hasMore: false });
+      }
+    }, 120);
+    return () => { stale = true; clearTimeout(t); };
+  }, [query, section]);
 
-  const results = useMemo(() => (query.trim() ? rankProducts(products, query, 60) : products.slice(0, 40)), [query, products]);
+  const typedQ = query.trim();
+  // Shown now. While the answer for new letters is on its way, the last answer is narrowed down on this screen.
+  const view = !typedQ ? { forQuery: "", ...browseList }
+    : found.forQuery === typedQ ? found
+    : { forQuery: found.forQuery, total: 0, hasMore: false,
+        items: found.forQuery && typedQ.startsWith(found.forQuery)
+          ? found.items.filter((p) => makeMatcher(typedQ)?.(p.name, p.code, p.barcode, p.brand, p.size, p.shadeName, p.shadeCode, p.finish))
+          : [] };
+  const results = view.items;
+  const searching = !!typedQ && found.forQuery !== typedQ;
+
+  async function loadMore() {
+    const forQuery = view.forQuery;
+    setLoadingMore(true);
+    try {
+      const r = await searchPosProductsAction({ section, q: forQuery, offset: view.items.length });
+      if (!r.ok || queryRef.current.trim() !== forQuery) return;
+      remember(r.data.items);
+      const add = <T extends { items: PosProduct[]; hasMore: boolean }>(f: T): T => ({ ...f, items: [...f.items, ...r.data.items], hasMore: r.data.hasMore });
+      if (forQuery) setFound(add); else setBrowseList(add);
+    } catch { /* offline: nothing more to show */ } finally { setLoadingMore(false); }
+  }
+
   // Suggestions shown right under the search box while typing (arrow keys + Enter, or click).
   const suggestions = query.trim() ? results.slice(0, 8) : [];
   const [hi, setHi] = useState(0);
@@ -158,22 +205,40 @@ export default function PosClient({
     if (e.key === "Escape") { setQuery(""); return; }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const q = query.trim().toLowerCase();
+    const typed = query.trim();
+    const q = typed.toLowerCase();
+    if (!q) return;
     // Barcode scanners type the code and press Enter: add an exact match straight away.
-    const exact = products.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
-    // In Paints, an exact shade code with only one pack size is added straight away too.
-    if (!exact && paint) {
-      const sameShade = products.filter((p) => p.shadeCode && p.shadeCode.toLowerCase() === q);
-      if (sameShade.length === 1) return pickProduct(sameShade[0]);
-    }
-    const pick = exact ?? suggestions[hi] ?? null;
-    if (pick) pickProduct(pick);
+    const known = [...byId.values()];
+    const exact = known.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
+    if (exact) return pickProduct(exact);
+    // The cashier moved to a suggestion with the arrow keys: that one.
+    if (hi > 0 && view.forQuery === typed && suggestions[hi]) return pickProduct(suggestions[hi]);
+    // Not on this screen yet: ask the server (exact code / barcode, or in Paints a shade code with one pack size).
+    const shownForThis = view.forQuery === typed ? suggestions[hi] ?? null : null;
+    // Empty the box at once so the next scan starts clean while the server answers.
+    setQuery(""); setHi(0);
+    const notFound = () => { if (!queryRef.current.trim()) setQuery(typed); };
+    void (async () => {
+      try {
+        const r = await lookupPosProductAction(section, typed);
+        if (r.ok && r.data) { remember([r.data]); return pickProduct(r.data, typed); }
+        if (shownForThis) return pickProduct(shownForThis, typed);
+        const s2 = await searchPosProductsAction({ section, q: typed });
+        if (s2.ok && s2.data.items[0]) { remember(s2.data.items); pickProduct(s2.data.items[0], typed); } else notFound();
+      } catch {
+        // No connection: use what this screen already has.
+        const local = (paint ? known.filter((p) => p.shadeCode && p.shadeCode.toLowerCase() === q) : []);
+        const pick = local.length === 1 ? local[0] : shownForThis ?? rankProducts(known, typed, 1)[0];
+        if (pick) pickProduct(pick, typed); else notFound();
+      }
+    })();
   }
 
-  function pickProduct(p: PosProduct) {
+  /** Adds a product and clears the search box (unless the cashier has already typed / scanned something new). */
+  function pickProduct(p: PosProduct, forQuery?: string) {
     add(p);
-    setQuery("");
-    setHi(0);
+    if (forQuery === undefined || queryRef.current.trim() === forQuery) { setQuery(""); setHi(0); }
     searchRef.current?.focus();
   }
 
@@ -219,7 +284,11 @@ export default function PosClient({
     startTransition(async () => {
       const r = await resumeHeldBillAction(id);
       if (!r.ok) return setError(r.error);
-      const kept = r.data.lines.filter((l) => byId.has(l.productId))
+      // The held bill's products may not be on this screen yet: get them from the server.
+      const got = await posProductsByIdsAction(section, r.data.lines.map((l) => l.productId));
+      const have = new Set([...byId.keys(), ...(got.ok ? got.data.map((p) => p.id) : [])]);
+      if (got.ok) remember(got.data);
+      const kept = r.data.lines.filter((l) => have.has(l.productId))
         .map((l) => ({ productId: l.productId, qty: l.qty, ...(l.mixNote ? { mixNote: l.mixNote } : {}) }));
       setLines(kept);
       setDiscount(r.data.discount ?? "");
@@ -397,7 +466,7 @@ export default function PosClient({
                   </button>
                 </li>
               ))}
-              {!suggestions.length && <li className="px-4 py-3 text-slate-500">{tr("noProduct")}</li>}
+              {!suggestions.length && <li className="px-4 py-3 text-slate-500">{searching ? tr("searching") : tr("noProduct")}</li>}
             </ul>
           )}
         </div>
@@ -418,8 +487,15 @@ export default function PosClient({
               </div>
             </button>
           ))}
-          {!results.length && <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{tr("noProduct")}</div>}
+          {!results.length && <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{searching ? tr("searching") : tr("noProduct")}</div>}
         </div>
+        {view.hasMore && view.forQuery === typedQ && (
+          <div className="mt-4 text-center">
+            <button type="button" className="btn-light" disabled={loadingMore} onClick={loadMore}>
+              {tr("showMoreProducts", { shown: view.items.length, total: view.total })}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* On phones the bill is below the product list: a bottom bar jumps to it. */}

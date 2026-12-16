@@ -20,6 +20,7 @@ export default function LiveSearch({ placeholder, param = "q", className = "inpu
     timer.current = setTimeout(() => {
       const next = new URLSearchParams(params.toString());
       if (v.trim()) next.set(param, v); else next.delete(param);
+      next.delete("page"); // a new search starts on its first page
       start(() => router.replace(`${pathname}${next.size ? "?" + next.toString() : ""}`, { scroll: false }));
     }, 250);
   }

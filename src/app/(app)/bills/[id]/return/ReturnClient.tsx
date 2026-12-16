@@ -1,24 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
-import { exchangeAction, returnAction } from "@/app/actions";
+import { useEffect, useState, useTransition } from "react";
+import { exchangeAction, lookupPosProductAction, returnAction, searchPosProductsAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { methodLabel } from "@/lib/i18n";
 import { formatRs, lineTotal } from "@/lib/money";
-import { rankProducts } from "@/lib/search";
+import type { PosProduct } from "@/lib/services/pos";
+import type { Section } from "@/lib/sections";
 import type { PaymentMethod } from "@/lib/services/sales";
 import { Icon } from "@/components/Icon";
 
 type Item = { id: number; name: string; unit: string; sold: number; returnable: number; unitValue: number };
-type Product = { id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; unit: string; price: number; qty: number };
+type Product = PosProduct;
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash"];
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function ReturnClient({
-  saleId, customerName, isWalkin, outstanding, items, products,
-}: { saleId: number; customerName: string; isWalkin: boolean; outstanding: number; items: Item[]; products: Product[] }) {
+  saleId, customerName, isWalkin, outstanding, items, section,
+}: { saleId: number; customerName: string; isWalkin: boolean; outstanding: number; items: Item[]; section: Section }) {
   const tr = useT();
   const [qty, setQty] = useState<Record<number, string>>({});
   const [reason, setReason] = useState("");
@@ -31,7 +32,21 @@ export default function ReturnClient({
   const [done, setDone] = useState<string | null>(null);
   const [txnId] = useState(newTxnId);
   const [pending, start] = useTransition();
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  // Exchange products are searched on the server (all products of this bill's section, not only the first 2,000).
+  const [byId, setById] = useState(() => new Map<number, Product>());
+  const [found, setFound] = useState<{ q: string; items: Product[] }>({ q: "", items: [] });
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return;
+    let stale = false;
+    const t = setTimeout(async () => {
+      try {
+        const r = await searchPosProductsAction({ section, q });
+        if (!stale && r.ok) setFound({ q, items: r.data.items.slice(0, 8) });
+      } catch { /* no connection: keep the last list */ }
+    }, 150);
+    return () => { stale = true; clearTimeout(t); };
+  }, [query, section]);
 
   const picked = items
     .map((i) => ({ item: i, q: Number(qty[i.id] || 0) }))
@@ -42,15 +57,29 @@ export default function ReturnClient({
   const refund = value - udhaarCut;
   const newTotal = newLines.reduce((s, l) => s + lineTotal(byId.get(l.productId)!.price, l.qty), 0);
   const diff = exchangeOn ? newTotal - refund : 0; // > 0: customer pays; < 0: give back
-  const results = query.trim() ? rankProducts(products, query, 8) : [];
+  const results = query.trim() && found.q === query.trim() ? found.items : [];
   const allReturned = items.every((i) => i.returnable <= 0);
 
   function addNew(p: Product) {
+    setById((m) => new Map(m).set(p.id, p));
     setNewLines((ls) => {
       const i = ls.findIndex((l) => l.productId === p.id);
       return i >= 0 ? ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { productId: p.id, qty: 1 }];
     });
     setQuery("");
+  }
+
+  /** Enter (or a barcode scanner): the exact code / barcode, otherwise the first suggestion. */
+  async function onSearchEnter() {
+    const typed = query.trim();
+    if (!typed) return;
+    try {
+      const r = await lookupPosProductAction(section, typed);
+      if (r.ok && r.data) return addNew(r.data);
+      if (found.q === typed && found.items[0]) return addNew(found.items[0]);
+      const s = await searchPosProductsAction({ section, q: typed });
+      if (s.ok && s.data.items[0]) addNew(s.data.items[0]);
+    } catch { /* no connection */ }
   }
 
   function save() {
@@ -121,7 +150,8 @@ export default function ReturnClient({
           {exchangeOn && (
             <>
               <div className="relative">
-                <input className="input" placeholder={tr("searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input className="input" placeholder={tr("searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void onSearchEnter(); } }} />
                 {results.length > 0 && (
                   <ul className="absolute z-10 mt-1 w-full rounded-lg border bg-white shadow">
                     {results.map((p) => (
