@@ -34,12 +34,12 @@ describe("Permission matrix: only Owner and Cashier", () => {
     expect(can("accountant" as never, "sale.create")).toBe(false);
     const ownerOnly: Permission[] = [
       "product.manage", "product.import", "stock.adjust", "purchase.manage", "total_mall.view",
-      "settings.manage", "user.manage", "backup.manage", "day_close.reopen", "sale.cancel",
+      "settings.manage", "user.manage", "backup.manage", "day_close.reopen", "sale.cancel", "label.create", "expense.review",
     ];
     expect([...OWNER_ONLY].sort()).toEqual([...ownerOnly].sort());
     const cashierCan: Permission[] = [
       "sale.create", "sale.edit", "sale.view", "sale.return", "khata.receive_payment", "day_close.create",
-      "stock.browse", "product.view", "product.view_cost", "sale.view_bill_profit", "report.profit",
+      "stock.browse", "product.view", "product.view_cost", "sale.view_bill_profit", "report.profit", "label.print", "expense.manage",
     ];
     for (const p of cashierCan) expect(can("cashier", p)).toBe(true);
   });
@@ -225,5 +225,84 @@ describe("Owner-only screens are blocked on the server, not only hidden", () => 
   ] as const)("%s requires %s", (file, perm) => {
     expect(page(file)).toContain(`requireUser("${perm}")`);
     expect(can("cashier", perm)).toBe(false);
+  });
+});
+
+describe("Follow-up decisions (owner, 16 Dec 2026)", () => {
+  it("labels: the Owner prints a new label, the Cashier can only reprint it, and every print is recorded", async () => {
+    const { labelProducts, listLabelPrints, recordLabelPrint } = await import("@/lib/services/labels");
+    const { db, owner, cashier, product } = setup();
+    const pid = product("LB", 100, 200, 5);
+    const one = { items: [{ productId: pid, copies: 2 }], showPrice: true };
+    // Never printed: a Cashier cannot make the first label.
+    expect(() => recordLabelPrint(db, cashier, one)).toThrow(/sirf Owner/);
+    expect(recordLabelPrint(db, owner, one)).toEqual([{ productId: pid, kind: "new" }]);
+    expect(recordLabelPrint(db, cashier, one)).toEqual([{ productId: pid, kind: "reprint" }]);
+    // Reprint without the price is still the same label.
+    expect(recordLabelPrint(db, cashier, { ...one, showPrice: false })).toEqual([{ productId: pid, kind: "reprint" }]);
+    // New price (or new barcode): a new label, Owner only.
+    db.prepare("UPDATE products SET sale_price = 25000 WHERE id = ?").run(pid);
+    expect(() => recordLabelPrint(db, cashier, one)).toThrow(/sirf Owner/);
+    expect(recordLabelPrint(db, cashier, { ...one, showPrice: false })).toEqual([{ productId: pid, kind: "reprint" }]);
+    db.prepare("UPDATE products SET barcode = '999' WHERE id = ?").run(pid);
+    expect(() => recordLabelPrint(db, cashier, { ...one, showPrice: false })).toThrow(/sirf Owner/);
+    expect(recordLabelPrint(db, owner, one)[0].kind).toBe("new");
+    expect(recordLabelPrint(db, cashier, one)[0].kind).toBe("reprint");
+    const log = listLabelPrints(db, cashier);
+    expect(log.map((r) => [r.user_name, r.kind])).toEqual([
+      ["Cashier", "reprint"], ["Owner", "new"], ["Cashier", "reprint"], ["Cashier", "reprint"], ["Cashier", "reprint"], ["Owner", "new"],
+    ]);
+    expect(labelProducts(db, cashier).find((p) => p.id === pid)!.last).toEqual({ code: "999", price: 25000 });
+  });
+
+  it("expenses: the Cashier must write a reason, and the Owner sees the Cashier's expenses separately", async () => {
+    const { addExpense, cashierExpenses } = await import("@/lib/services/expenses");
+    const { db, owner, cashier } = setup();
+    expect(() => addExpense(db, cashier, { category: "tea", amount: 5000 })).toThrow(/wajah/);
+    expect(() => addExpense(db, cashier, { category: "tea", amount: 5000, note: " " })).toThrow(/wajah/);
+    addExpense(db, cashier, { category: "tea", amount: 5000, note: "tea for a big customer" });
+    addExpense(db, owner, { category: "rent", amount: 100000 }); // the Owner's reason stays optional
+    const today = localDate();
+    const r = cashierExpenses(db, owner, today, today);
+    expect(r.rows.map((e) => [e.user_name, e.note, e.amount])).toEqual([["Cashier", "tea for a big customer", 5000]]);
+    expect(r.total).toBe(5000);
+    expect(() => cashierExpenses(db, cashier, today, today)).toThrow(DENIED);
+  });
+
+  it("zero stock: a sale needs the warning and a reason, and the Owner sees it until the stock is fixed", async () => {
+    const { belowZeroSales } = await import("@/lib/services/sales");
+    const { db, owner, cashier, product } = setup();
+    const pid = product("Z0", 100, 200, 1);
+    const sale = (extra: object) => completeSale(db, cashier, { ...cashSale(pid, 3, 60000), ...extra });
+    expect(() => sale({})).toThrow(/Stock kam hai/); // the warning
+    expect(() => sale({ allowNegativeStock: true })).toThrow(/wajah/);
+    expect(() => sale({ allowNegativeStock: true, negativeStockReason: "  " })).toThrow(/wajah/);
+    const r = sale({ allowNegativeStock: true, negativeStockReason: "new carton not entered yet" });
+    const list = belowZeroSales(db, owner);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ saleId: r.saleId, productId: pid, reason: "new carton not entered yet", user_name: "Cashier", stockNow: -2 });
+    expect(dashboardData(db, owner).belowZero).toBe(1);
+    expect(() => belowZeroSales(db, cashier)).toThrow(DENIED);
+    expect(dashboardData(db, cashier).belowZero).toBeNull();
+    adjustStock(db, owner, pid, 12, "carton counted");
+    expect(belowZeroSales(db, owner)[0].stockNow).toBe(10);
+    expect(dashboardData(db, owner).belowZero).toBe(0);
+  });
+
+  it("the Cashier cannot open Settings, Users or Backup, or reopen a closed day; the Owner can reopen", () => {
+    const { db, owner, cashier } = setup();
+    for (const p of ["settings.manage", "user.manage", "backup.manage", "day_close.reopen"] as const) {
+      expect(can("cashier", p)).toBe(false);
+      expect(can("owner", p)).toBe(true);
+    }
+    const today = localDate();
+    closeDay(db, cashier, { countedCash: 0 });
+    expect(() => reopenDay(db, cashier, today, "mistake")).toThrow(DENIED);
+    reopenDay(db, owner, today, "mistake");
+  });
+
+  it("hides the AI Assistant menu for now", () => {
+    const layout = fs.readFileSync(path.join(__dirname, "..", "src", "app", "(app)", "layout.tsx"), "utf8");
+    expect(layout).not.toContain('href: "/ai"');
   });
 });

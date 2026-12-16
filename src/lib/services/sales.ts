@@ -21,7 +21,9 @@ export type SaleInput = {
   customerId: number | null;                 // null = walk-in
   payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
   dueDays?: number | null;                   // for udhaar
-  allowNegativeStock?: boolean;              // Owner only
+  allowNegativeStock?: boolean;              // after the stock warning (Owner and Cashier)
+  /** Required with allowNegativeStock when stock is short: why the bill is made anyway. The Owner sees these sales. */
+  negativeStockReason?: string | null;
   /**
    * Present when the bill was made while the device had no connection and is being synced now.
    * The sale already happened, so it is recorded with the time and prices shown to the customer,
@@ -132,6 +134,11 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       if (p.quantity < qty) shortages.push({ name: p.name, available: p.quantity, requested: qty });
       lines.push({ p, qty, total: lineTotal(p.sale_price, qty) });
     }
+    // Owner's decision (16 Dec 2026): selling below zero stock needs the warning and a written reason.
+    const negReason = typeof input.negativeStockReason === "string" ? input.negativeStockReason.trim().slice(0, 300) : "";
+    if (shortages.length && !offline && allowNegative && negReason.length < 3) {
+      throw new UserError("Zero stock par bill banane ki wajah likhna zaroori hai.", "NEGATIVE_STOCK_REASON", shortages);
+    }
     if (shortages.length && !allowNegative) {
       const canOverride = can(actor.role, "sale.allow_negative_stock");
       throw new UserError(
@@ -195,7 +202,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       const balance = round3(l.p.quantity - l.qty);
       updQty.run(balance, now, l.p.id);
       insMove.run(l.p.id, now, -l.qty, balance, billNo,
-        balance < 0 ? (offline ? "Offline bill synced with short stock" : "Owner approved negative stock") : offline ? "Offline bill" : null, actor.id);
+        balance < 0 ? (offline ? "Offline bill synced with short stock" : `Sold below zero stock: ${negReason}`) : offline ? "Offline bill" : null, actor.id);
     }
 
     // Record what was actually kept: change is taken out of the cash amount.
@@ -215,7 +222,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     }
 
     if (shortages.length) {
-      audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`, after: shortages });
+      audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`,
+        reason: offline ? undefined : negReason, after: shortages });
     }
     if (offline) {
       audit(db, { userId: actor.id, action: "sale.offline_sync", target: `sale:${saleId}`, after: { createdAt, prices: offline.prices } });
@@ -510,4 +518,38 @@ export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput,
     audit(db, { userId: actor.id, action: "sale.edit", target: `sale:${saleId}`, reason: reason.trim(), before: { billNo: old.bill_no }, after: { billNo: r.billNo, saleId: r.saleId } });
     return r;
   })();
+}
+
+export type BelowZeroRow = {
+  saleId: number; billNo: string; created_at: string; user_name: string; reason: string | null;
+  productId: number; productName: string; requested: number; available: number; stockNow: number;
+};
+
+/**
+ * Bills made below zero stock (after the warning, with a reason), newest first, so the Owner can count and fix the
+ * stock later (owner's decision, 16 Dec 2026). stockNow < 0 means the item still needs a stock correction.
+ */
+export function belowZeroSales(db: DB, actor: Actor, limit = 100): BelowZeroRow[] {
+  assertCan(actor.role, "stock.adjust");
+  const rows = db.prepare(
+    `SELECT a.created_at, a.reason, a.after, a.target, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.action IN ('sale.negative_stock', 'sale.offline_negative_stock') ORDER BY a.id DESC LIMIT ?`,
+  ).all(limit) as { created_at: string; reason: string | null; after: string | null; target: string; user_name: string | null }[];
+  const out: BelowZeroRow[] = [];
+  for (const r of rows) {
+    const saleId = Number(r.target.replace("sale:", ""));
+    const sale = db.prepare("SELECT bill_no FROM sales WHERE id = ?").get(saleId) as { bill_no: string } | undefined;
+    let short: { name: string; available: number; requested: number }[] = [];
+    try { short = JSON.parse(r.after ?? "[]"); } catch { short = []; }
+    for (const sh of short) {
+      const item = db.prepare(
+        "SELECT i.product_id, p.quantity FROM sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = ? AND (p.name = ? OR i.product_name = ?) LIMIT 1",
+      ).get(saleId, sh.name, sh.name) as { product_id: number; quantity: number } | undefined;
+      out.push({
+        saleId, billNo: sale?.bill_no ?? "", created_at: r.created_at, user_name: r.user_name ?? "", reason: r.reason,
+        productId: item?.product_id ?? 0, productName: sh.name, requested: sh.requested, available: sh.available, stockNow: item?.quantity ?? 0,
+      });
+    }
+  }
+  return out;
 }

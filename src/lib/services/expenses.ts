@@ -23,6 +23,8 @@ export function addExpense(db: DB, actor: Actor, input: { category: string; amou
   const method = (input.method || "cash") as PaymentMethod;
   if (!PAYMENT_METHODS.includes(method)) throw new UserError("Payment method sahi nahi hai.");
   if (category === "other" && !input.note?.trim()) throw new UserError("\"Doosra\" kharche ke saath note likhein.");
+  // Owner's decision (16 Dec 2026): a Cashier's expense always needs a written reason; the Owner sees them separately.
+  if (actor.role === "cashier" && (input.note?.trim().length ?? 0) < 3) throw new UserError("Cashier ke kharche ke saath wajah likhna zaroori hai.");
   return db.transaction(() => {
     assertDayOpen(db);
     const id = Number(db.prepare(
@@ -65,4 +67,16 @@ export function expenseTotals(db: DB, from: string, to: string, method?: Payment
   const byCategory: Partial<Record<ExpenseCategory, number>> = {};
   for (const r of rows) byCategory[r.category] = r.amount;
   return { total: rows.reduce((s, r) => s + r.amount, 0), byCategory };
+}
+
+export type CashierExpenseRow = { id: number; created_at: string; category: ExpenseCategory; amount: number; method: PaymentMethod; note: string | null; user_name: string; status: "active" | "cancelled" };
+
+/** The Cashier's expenses in a date range, listed separately for the Owner in the day report (owner's decision, 16 Dec 2026). */
+export function cashierExpenses(db: DB, actor: Actor, from: string, to: string) {
+  assertCan(actor.role, "expense.review");
+  const rows = db.prepare(
+    `SELECT e.id, e.created_at, e.category, e.amount, e.method, e.note, e.status, u.name AS user_name
+     FROM expenses e JOIN users u ON u.id = e.user_id WHERE u.role = 'cashier' AND e.local_date BETWEEN ? AND ? ORDER BY e.id`,
+  ).all(from, to) as CashierExpenseRow[];
+  return { rows, total: rows.filter((r) => r.status === "active").reduce((s, r) => s + r.amount, 0) };
 }

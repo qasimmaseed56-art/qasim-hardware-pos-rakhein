@@ -28,6 +28,12 @@ The software is built from **both** of these documents together (owner's decisio
   * **Cashier cannot**: change purchase or sale price; add / edit / delete / import products; adjust stock; do supplier
     purchases or supplier payments; see Total Mall; open settings, users or backup; permanently delete any bill or
     financial record (no role can — bills are edited or cancelled, never removed).
+  * Follow-up decisions (same day): "money stuck in stock" is Owner only; the Cashier can only **reprint** a barcode
+    label exactly as last printed (a new label, new barcode or new price is Owner only) and every label print is saved;
+    a Cashier's expense needs a written reason and the Owner sees the Cashier's expenses separately on Day Closing; a sale
+    below zero stock needs the warning and a written reason and is listed for the Owner until the stock is fixed; a paid
+    bill shows "Paid" instead of an empty due date; the AI Assistant menu is hidden until the AI is built; the shop name is
+    "Meezan Hardware and Paint Store" everywhere (the Google Drive folder made under the old name keeps being used).
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.

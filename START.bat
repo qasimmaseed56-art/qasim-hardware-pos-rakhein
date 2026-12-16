@@ -1,5 +1,5 @@
 @echo off
-title Qasim Hardware POS
+title Meezan Hardware and Paint Store POS
 cd /d "%~dp0"
 
 where node >nul 2>nul

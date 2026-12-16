@@ -14,7 +14,7 @@ export async function GET() {
   return new Response(new Uint8Array(data), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="qasim-hardware-${localDate()}.xlsx"`,
+      "Content-Disposition": `attachment; filename="meezan-hardware-${localDate()}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

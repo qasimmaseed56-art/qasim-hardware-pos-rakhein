@@ -93,6 +93,7 @@ export default function PosClient({
   const dueDaysOk = Number.isInteger(dueDays) && dueDays >= 1 && dueDays <= 365;
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
+  const [negReason, setNegReason] = useState("");
   const [done, setDone] = useState<{ saleId: number | null; billNo: string; change: number; credit: number; total: number; offline?: boolean } | null>(null);
   const [txnId, setTxnId] = useState(newTxnId);
   const [pending, startTransition] = useTransition();
@@ -178,7 +179,7 @@ export default function PosClient({
 
   function reset() {
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]); setPayMode("full");
-    setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
+    setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setNegReason(""); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
     if (fromQuote || editing) router.replace(saleHref(section));
     setTimeout(() => searchRef.current?.focus(), 0);
@@ -242,6 +243,7 @@ export default function PosClient({
     if (!lines.length) return setError(tr("addProductsFirst"));
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
     if (editing && editReason.trim().length < 3) return setError(tr("editReasonNeeded"));
+    if (allowNegativeStock && negReason.trim().length < 3) return setError(tr("belowZeroReason"));
     if (payMode === "partial" && pays.every((p) => p.amount.trim() === "")) { paidInputRef.current?.focus(); return setError(tr("paidNowMissing")); }
     if (credit > 0 && !customer) { goToCustomer(); return setError(tr("remainingNeedCustomer", { amt: formatRs(credit) })); }
     if (credit > 0 && !customer?.phone?.trim()) { goToCustomer(); return setError(tr("needPhoneForCredit")); }
@@ -256,6 +258,7 @@ export default function PosClient({
       payments: pays.map((p, i) => ({ method: p.method, amount: payPaisa[i] })),
       dueDays: credit > 0 ? dueDays : null,
       allowNegativeStock,
+      negativeStockReason: allowNegativeStock ? negReason.trim() : null,
     };
     // No connection: keep the bill on this device; it is sent automatically later.
     const saveOffline = () => {
@@ -668,7 +671,10 @@ export default function PosClient({
         {stockWarning && (
           <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
             <div>{stockWarning}</div>
-            {canOverrideStock && <button className="btn-danger w-full" disabled={pending} onClick={() => submit(true)}>{tr("overrideStock")}</button>}
+            {canOverrideStock && <>
+              <input className="input !py-1.5" placeholder={tr("belowZeroReason")} aria-label={tr("belowZeroReason")} value={negReason} onChange={(e) => setNegReason(e.target.value)} />
+              <button className="btn-danger w-full" disabled={pending || negReason.trim().length < 3} onClick={() => submit(true)}>{tr("overrideStock")}</button>
+            </>}
           </div>
         )}
         <button className="btn-success w-full !py-3.5 !text-[1.05rem] justify-between" disabled={pending || !lines.length} onClick={() => submit(false)}>

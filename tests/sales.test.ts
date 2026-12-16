@@ -59,7 +59,8 @@ describe("sale and profit (spec 13.1)", () => {
     const pid = product("A4", 10, 20, 1);
     const input = { items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: null, payments: [{ method: "cash" as const, amount: 4000 }] };
     expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn() })).toThrow(/Stock kam hai/);
-    completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true });
+    expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true })).toThrow(/wajah/);
+    completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true, negativeStockReason: "stock came, not entered yet" });
     expect(getProduct(db, owner, pid)!.quantity).toBe(-1);
   });
 

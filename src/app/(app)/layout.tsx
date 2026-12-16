@@ -31,10 +31,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     ...(may("day_close.create") ? [{ href: "/day-close", label: tr("dayClose"), icon: "lock" as const, group: gAcc }] : []),
     ...(may("report.basic") ? [{ href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "chart" as const, group: gAcc }] : []),
     ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "coins" as const, group: gAcc }] : []),
-    ...(may("stock.browse") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, group: gSet }] : []),
+    ...(may("label.print") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, group: gSet }] : []),
     ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "database" as const, group: gSet }] : []),
     ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "settings" as const, group: gSet }] : []),
-    { href: "/ai", label: tr("ai"), icon: "sparkles" as const, soon: true, group: gSet },
+    // AI Assistant menu hidden for now (owner's decision, 16 Dec 2026): the AI comes later (docs/AI-ACTIONS-SPEC.md).
   ];
 
   return (

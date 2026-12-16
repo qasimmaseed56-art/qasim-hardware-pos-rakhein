@@ -5,6 +5,11 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Naya label (pehli dafa, naya barcode ya nayi qeemat) sirf Owner bana sakta hai. Cashier sirf pehle wala label dobara print kar sakta hai.": ["A new label (first label, new barcode or new price) can be printed by the Owner only. A Cashier can only reprint the last label.", "نیا لیبل (پہلی بار، نیا بارکوڈ یا نئی قیمت) صرف مالک بنا سکتا ہے۔ کیشیئر صرف پہلے والا لیبل دوبارہ پرنٹ کر سکتا ہے۔"],
+  "Koi label nahi chuna.": ["No label chosen.", "کوئی لیبل نہیں چنا۔"],
+  "Labels ki tadaad sahi nahi hai.": ["The number of labels is not valid.", "لیبلز کی تعداد درست نہیں۔"],
+  "Cashier ke kharche ke saath wajah likhna zaroori hai.": ["A Cashier must write the reason for an expense.", "کیشیئر کو خرچ کی وجہ لکھنا ضروری ہے۔"],
+  "Zero stock par bill banane ki wajah likhna zaroori hai.": ["Write why the bill is made with stock below zero.", "صفر اسٹاک پر بل بنانے کی وجہ لکھنا ضروری ہے۔"],
   "Quotation nahi mili.": ["Quotation not found.", "کوٹیشن نہیں ملی۔"],
   "Ye quotation pehle hi bill ban chuki hai ya cancel hai.": ["This quotation is already billed or cancelled.", "یہ کوٹیشن پہلے ہی بل بن چکی ہے یا منسوخ ہے۔"],
   "Quotation kitne din chalegi, sahi likhein.": ["Enter how many days the quotation is valid (1 to 90).", "کوٹیشن کتنے دن چلے گی، صحیح لکھیں (1 سے 90)۔"],

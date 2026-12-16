@@ -3,7 +3,9 @@
 // The OAuth client is a "Desktop app" client, so the sign-in must be done on the shop PC at http://localhost.
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-export const DRIVE_FOLDER_NAME = "Qasim Hardware POS Backup";
+export const DRIVE_FOLDER_NAME = "Meezan Hardware and Paint Store Backup";
+/** The folder name used before the shop name was fixed (16 Dec 2026); an existing folder keeps being used. */
+export const OLD_DRIVE_FOLDER_NAME = "Qasim Hardware POS Backup";
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/drive/v3";
@@ -104,10 +106,13 @@ export class Drive {
         if (!j.trashed) return j.id;
       } catch (e) { if (!(e instanceof DriveError) || e.status !== 404) throw e; }
     }
-    const q = `name = '${DRIVE_FOLDER_NAME.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-    const found = await this.call(`${API}/files?${new URLSearchParams({ q, fields: "files(id,name)", spaces: "drive" })}`);
-    const files = ((await found.json()) as { files: DriveFile[] }).files;
-    if (files.length) return files[0].id;
+    // The new name first, then the old one, so backups already on Drive stay in the same folder.
+    for (const name of [DRIVE_FOLDER_NAME, OLD_DRIVE_FOLDER_NAME]) {
+      const q = `name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const found = await this.call(`${API}/files?${new URLSearchParams({ q, fields: "files(id,name)", spaces: "drive" })}`);
+      const files = ((await found.json()) as { files: DriveFile[] }).files;
+      if (files.length) return files[0].id;
+    }
     const res = await this.call(`${API}/files?fields=id`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: "application/vnd.google-apps.folder" }),

@@ -95,7 +95,9 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
           <Fact icon="calendar" label={tr("dateTime")}>{formatDateTime(sale.created_at)}</Fact>
           <Fact icon="user" label={tr("madeBy")}>{sale.user_name}</Fact>
           <Fact icon="clock" label={tr("dueDateLabel")}>
-            {sale.credit_amount > 0 && sale.due_date ? <span dir="ltr">{sale.due_date}</span> : <span className="text-slate-400">—</span>}
+            {/* Owner's request (16 Dec 2026): a fully paid bill says "Paid" here instead of an empty due date. */}
+            {live && remaining === 0 ? <span className="text-emerald-700">{tr("paidWord")}</span>
+              : remaining > 0 && sale.due_date ? <span dir="ltr">{sale.due_date}</span> : <span className="text-slate-400">—</span>}
             {lateDays > 0 && <div className="mt-0.5"><Badge color="red">{tr("overdueBadge", { n: lateDays })}</Badge></div>}
           </Fact>
         </dl>

@@ -7,6 +7,7 @@ import { dueReminders } from "./customers";
 import { listSuppliers, totalPayables } from "./purchases";
 import { bestSelling } from "./insights";
 import { expectedCash, salesSummary } from "./reports";
+import { belowZeroSales } from "./sales";
 
 /**
  * New SRS FR-01..FR-03: the small cards and alerts under the big billing buttons.
@@ -67,7 +68,12 @@ export function dashboardData(db: DB, actor: Actor, today = localDate()) {
     ? (db.prepare("SELECT COUNT(*) AS n FROM quotations WHERE status = 'open' AND valid_until >= ?").get(today) as { n: number }).n
     : null;
 
-  return { sales, cashInDrawer, udhaar, lowStock, payables, openQuotes };
+  // Owner: items sold below zero stock that still need a stock correction.
+  const belowZero = can(role, "stock.adjust")
+    ? new Set(belowZeroSales(db, actor).filter((r) => r.stockNow < 0).map((r) => r.productId)).size
+    : null;
+
+  return { sales, cashInDrawer, udhaar, lowStock, payables, openQuotes, belowZero };
 }
 
 // ---------- Charts on the Owner and Cashier dashboards (owner's request, 15 Dec 2026) ----------

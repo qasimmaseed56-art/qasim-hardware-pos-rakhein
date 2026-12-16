@@ -96,7 +96,7 @@ export const CLEARED_TABLES = [
   "customer_return_items", "customer_returns", "payment_allocations", "payments", "held_bills", "quotation_items",
   "sale_items", "stock_movements", "product_rates", "purchase_items", "supplier_payments", "supplier_return_items",
   "supplier_returns", "purchases", "suppliers", "expenses", "day_closings", "paint_formulas", "quotations", "sales",
-  "products", "categories", "counters",
+  "label_prints", "products", "categories", "counters",
 ] as const;
 /** Tables that are kept: logins, the log, this PC's backups and settings, units. Customers keep only "Walk-in Customer". */
 export const KEPT_TABLES = ["users", "sessions", "audit_log", "login_attempts", "backups", "app_settings", "units", "customers"] as const;

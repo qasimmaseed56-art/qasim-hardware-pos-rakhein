@@ -1,5 +1,5 @@
 @echo off
-title Qasim Hardware POS - Update
+title Meezan Hardware and Paint Store POS - Update
 cd /d "%~dp0"
 
 rem npm can rewrite package-lock.json on this PC; that file must always match the

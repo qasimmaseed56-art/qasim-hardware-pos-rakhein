@@ -81,12 +81,14 @@ Storekeeper or Accountant roles.
 | Give udhaar and receive udhaar (khata) payments | ✅ | ✅ |
 | Customer returns, exchanges and refunds | ✅ | ✅ |
 | Count cash at day closing | ✅ | ✅ |
-| See stock quantity (Products & Stock, Paint shades), print barcode labels | ✅ | ✅ |
+| See stock quantity (Products & Stock, Paint shades) | ✅ | ✅ |
+| Reprint a barcode label exactly as last printed (every print recorded on the Labels page) | ✅ | ✅ |
+| Print a new barcode label (first label, new barcode or new price) | ✅ | ❌ |
 | See profit (bill profit panel, bill page, dashboard, reports) | ✅ | ✅ |
 | See purchase price | ✅ | ✅ (cannot change it) |
 | Edit a saved bill — written reason required; who and when recorded automatically; original bill and full edit history stay visible | ✅ | ✅ |
-| Expenses | ✅ | ✅ |
-| Sell below zero stock (after a warning) | ✅ | ✅ |
+| Expenses (a Cashier must write the reason; the Owner sees the Cashier's expenses separately on Day Closing) | ✅ | ✅ |
+| Sell below zero stock (after the warning, with a written reason; listed for the Owner on Products & Stock and the dashboard until the stock is fixed) | ✅ | ✅ |
 | Change purchase price or sale price, special rates | ✅ | ❌ |
 | Add / edit / deactivate / import products, paint formulas | ✅ | ❌ |
 | Adjust stock | ✅ | ❌ |
@@ -111,13 +113,13 @@ For a completely fresh start (deletes everything!): stop the app, delete the `da
 ## 4. Backup and restore
 
 Open **💾 Backup** in the menu (Owner only). Every backup is two files with the date in the name, kept in `backups/`:
-the **database file** (`shop-….db`, everything, used to restore) and an **Excel file** (`qasim-hardware-….xlsx`, to look at)
+the **database file** (`shop-….db`, everything, used to restore) and an **Excel file** (`meezan-hardware-….xlsx`, to look at)
 with the sheets from the new SRS: Stock – Section A, Stock – Paints, Sales, Purchases, Customers & Udhaar, Suppliers & Payables,
 Expenses, Day Closing (money in rupees).
 
 * **Backup now** and **Download Excel** buttons.
 * **Daily automatic backup** at the time you choose (default 21:30). If the PC was off at that time, it is made as soon as the app runs that day.
-* **Google Drive**: once connected, every backup goes to the folder *Qasim Hardware POS Backup* in your own Drive (shared with nobody;
+* **Google Drive**: once connected, every backup goes to the folder *Meezan Hardware and Paint Store Backup* in your own Drive (a shop that already used *Qasim Hardware POS Backup* keeps that folder) (shared with nobody;
   the app can only see files it made). No internet? Billing goes on; waiting backups are sent by themselves when the internet is back.
   Once a backup is on Drive, only the newest 30 are kept on the PC; Drive keeps all of them.
 * **Restore**: press *Restore* next to a backup (on this PC or in the Google Drive list) and type your password.
@@ -132,9 +134,9 @@ Expenses, Day Closing (money in rupees).
 
 ### Setting up Google Drive (one time, about 10 minutes, on the shop PC)
 
-1. Open <https://console.cloud.google.com/> with the shop owner's Google account and create a project (e.g. "Qasim Hardware POS").
+1. Open <https://console.cloud.google.com/> with the shop owner's Google account and create a project (e.g. "Meezan Hardware POS").
 2. *APIs & Services → Library* → search **Google Drive API** → **Enable**.
-3. *Google Auth platform* (OAuth consent screen): app name "Qasim Hardware POS", user type **External**, your email. Under *Data access* add the scope
+3. *Google Auth platform* (OAuth consent screen): app name "Meezan Hardware POS", user type **External**, your email. Under *Data access* add the scope
    `.../auth/drive.file`. Under *Audience* press **Publish app** (status *In production*). This scope needs no Google review;
    while the app is still "Testing", Google stops the access after 7 days.
 4. *Clients → Create client* → type **Desktop app** → Create. Copy the **Client ID** and **Client secret**.
@@ -144,7 +146,7 @@ Expenses, Day Closing (money in rupees).
    GOOGLE_CLIENT_SECRET=....
    ```
 6. On the shop PC open **http://localhost:3000/backup** → **Connect Google Drive** → choose the account → Allow
-   (Google may say the app is not verified: *Advanced → Go to Qasim Hardware POS*). The page shows "Connected".
+   (Google may say the app is not verified: *Advanced → Go to Meezan Hardware POS*). The page shows "Connected".
 
 **New or repaired computer:** install the app, use the same two lines in `.env.local`, log in with the first password,
 connect the same Google account on the Backup page, press *Show list* under "Backups on Google Drive" and restore the newest one.

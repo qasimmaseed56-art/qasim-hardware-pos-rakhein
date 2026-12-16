@@ -54,7 +54,7 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
   return (
     <>
       <div className="no-print sticky top-0 z-40 flex items-center justify-between bg-slate-950 px-4 py-3 text-white md:hidden">
-        <span className="font-semibold">{tr("shopName")}</span>
+        <span className="font-semibold">{tr("shopName")} {tr("shopSub")}</span>
         <button className="btn-ghost !text-slate-200 hover:!bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>
           <Icon name={open ? "x" : "menu"} className="size-5" /> {tr("menu")}
         </button>
@@ -66,7 +66,7 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
           <span className="grid size-9 place-items-center rounded-lg bg-brand-600 text-white shadow-sm"><Icon name="store" className="size-5" /></span>
           <div className="min-w-0">
             <div className="truncate text-[0.95rem] font-semibold leading-tight">{tr("shopName")}</div>
-            <div className="truncate text-[0.72rem] text-slate-400">{tr("shopTagline")}</div>
+            <div className="truncate text-[0.72rem] text-slate-400">{tr("shopSub")}</div>
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
