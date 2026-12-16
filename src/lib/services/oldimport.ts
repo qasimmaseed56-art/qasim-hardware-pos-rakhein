@@ -95,7 +95,7 @@ export function previewOldBackup(b: OldBackup): OldBackupPreview {
 export const CLEARED_TABLES = [
   "customer_return_items", "customer_returns", "payment_allocations", "payments", "held_bills", "quotation_items",
   "sale_items", "stock_movements", "product_rates", "purchase_items", "supplier_payments", "supplier_return_items",
-  "supplier_returns", "purchases", "suppliers", "expenses", "day_closings", "paint_formulas", "quotations", "sales",
+  "supplier_returns", "supplier_refunds", "purchases", "suppliers", "expenses", "day_closings", "paint_formulas", "quotations", "sales",
   "label_prints", "products", "categories", "counters",
 ] as const;
 /** Tables that are kept: logins, the log, this PC's backups and settings, units. Customers keep only "Walk-in Customer". */

@@ -86,9 +86,11 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <Stat label={tr("udhaarGiven")} value={<Rs v={r.udhaarGiven} />} href={bills({ status: "completed", udhaar: "1" })} />
         <Stat label={tr("udhaarCollected")} value={<Rs v={r.udhaarReceived} />} />
         <Stat label={tr("returnsLabel")} value={<Rs v={r.returns} />} sub={r.returnsCount ? tr("nReturns", { n: r.returnsCount }) : undefined} />
+        <Stat label={tr("salesAfterReturns")} value={<Rs v={r.salesAfterReturns} />} />
         {!section && <Stat label={tr("expensesTotal")} value={<Rs v={r.expenses} />} href={`/expenses?from=${from}&to=${to}`} />}
         {showProfit && <Stat label={tr("goodsCost")} value={<Rs v={r.cost ?? 0} />} />}
         {showProfit && <Stat label={tr("profitAfterReturns")} value={<Rs v={r.profit ?? 0} />} />}
+        {showProfit && r.marginPct != null && <Stat label={tr("marginAfterReturns")} value={`${r.marginPct}%`} />}
         {showProfit && !section && <Stat label={tr("netProfitLabel")} value={<Rs v={r.netProfit ?? 0} />} big green={(r.netProfit ?? 0) >= 0} />}
       </div>
       {section && <p className="text-sm text-slate-500">{tr("sectionReportNote")}</p>}

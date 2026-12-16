@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import { PrintButton } from "../../../customers/[id]/KhataActions";
 import { pickProducts } from "../../data";
-import { PaySupplierForm, ReturnForm } from "./SupplierActions";
+import { PaySupplierForm, ReturnForm, SupplierRefundForm } from "./SupplierActions";
 import { Icon } from "@/components/Icon";
 
 export default async function SupplierPage({ params }: PageProps<"/purchases/suppliers/[id]">) {
@@ -21,7 +21,7 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
   const ledger = supplierLedger(db, user, id);
   const purchases = listPurchases(db, user, { supplierId: id });
   const describe = (l: (typeof ledger)[number]) =>
-    l.kind === "purchase" ? tr("lg_purchase", { ref: l.ref }) : l.kind === "payment" ? tr("lg_payment", { ref: methodLabel(tr, l.ref.split(" - ")[0]) + (l.ref.includes(" - ") ? " - " + l.ref.split(" - ").slice(1).join(" - ") : "") }) : tr("lg_return", { ref: l.ref });
+    l.kind === "purchase" ? tr("lg_purchase", { ref: l.ref }) : l.kind === "payment" ? tr("lg_payment", { ref: methodLabel(tr, l.ref.split(" - ")[0]) + (l.ref.includes(" - ") ? " - " + l.ref.split(" - ").slice(1).join(" - ") : "") }) : l.kind === "refund" ? tr("lg_refund", { ref: methodLabel(tr, l.ref.split(" - ")[0]) + (l.ref.includes(" - ") ? " - " + l.ref.split(" - ").slice(1).join(" - ") : "") }) : tr("lg_return", { ref: l.ref });
 
   return (
     <div className="max-w-5xl space-y-4">
@@ -35,6 +35,12 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
           <div className="text-sm text-slate-500">{tr("payable")}</div>
           <div className={`text-3xl font-bold ${s.payable > 0 ? "text-amber-700" : "text-green-700"}`}><Rs v={s.payable} /></div>
         </div>
+        {s.receivable > 0 && (
+          <div className="text-end" data-testid="receivable">
+            <div className="text-sm text-slate-500">{tr("receivable")}</div>
+            <div className="text-3xl font-bold text-blue-700"><Rs v={s.receivable} /></div>
+          </div>
+        )}
       </div>
       <div className="grid sm:grid-cols-3 gap-3">
         <div className="card !p-3"><div className="text-sm text-slate-500">{tr("totalPurchases")}</div><div className="font-bold"><Rs v={s.total_purchases} /></div></div>
@@ -43,6 +49,7 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
       </div>
       <div className="grid lg:grid-cols-2 gap-4 no-print">
         {s.payable > 0 && <PaySupplierForm supplierId={s.id} payable={s.payable} />}
+        {s.receivable > 0 && <SupplierRefundForm supplierId={s.id} receivable={s.receivable} />}
         <ReturnForm supplierId={s.id} products={pickProducts(db)} />
       </div>
 
@@ -57,7 +64,9 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
                 <td>{l.link_id ? <Link className="link" href={`/purchases/${l.link_id}`}>{describe(l)}</Link> : describe(l)}</td>
                 <td className="text-end">{l.debit ? <Rs v={l.debit} /> : ""}</td>
                 <td className="text-end text-green-700">{l.credit ? <Rs v={l.credit} /> : ""}</td>
-                <td className="text-end font-semibold"><Rs v={l.balance} /></td>
+                <td className="text-end font-semibold">
+                  {l.balance < 0 ? <span className="text-blue-700"><Rs v={-l.balance} /> <span className="text-xs font-normal">({tr("receivable")})</span></span> : <Rs v={l.balance} />}
+                </td>
               </tr>
             ))}
           </tbody>
