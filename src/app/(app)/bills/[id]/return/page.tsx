@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
-import { listProducts } from "@/lib/services/products";
 import { returnableItems } from "@/lib/services/returns";
 import { UserError } from "@/lib/services/actor";
 import ReturnClient from "./ReturnClient";
@@ -22,9 +21,6 @@ export default async function ReturnPage({ params }: PageProps<"/bills/[id]/retu
   const customer = db.prepare("SELECT name, is_walkin FROM customers WHERE id = ?").get(sale.customer_id) as { name: string; is_walkin: number };
   // Exchange items come from the same section as the original bill (new SRS section 2).
   const section = ((db.prepare("SELECT section FROM sales WHERE id = ?").get(id) as { section?: Section } | undefined)?.section) ?? "A";
-  const products = listProducts(db, user, { section }).map((p) => ({
-    id: p.id, name: p.name, code: p.code, barcode: p.barcode, brand: p.brand, size: p.size, unit: p.unit, price: p.sale_price, qty: p.quantity,
-  }));
   return (
     <div className="max-w-5xl space-y-4">
       <div className="flex items-center gap-3">
@@ -37,7 +33,7 @@ export default async function ReturnPage({ params }: PageProps<"/bills/[id]/retu
         isWalkin={!!customer.is_walkin}
         outstanding={sale.credit_amount - sale.credit_paid}
         items={items.map((i) => ({ id: i.id, name: i.product_name, unit: i.unit, sold: i.quantity, returnable: i.returnable, unitValue: i.unitValue }))}
-        products={products}
+        section={section}
       />
     </div>
   );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { completeSale, getSale } from "@/lib/services/sales";
-import { createProduct, getProduct, setProductActive, updateProduct } from "@/lib/services/products";
+import { createProduct, getProduct, listProductsPage, PRODUCT_PAGE_SIZE, setProductActive, updateProduct } from "@/lib/services/products";
+import { createReturn, exchange, returnableItems } from "@/lib/services/returns";
+import { listShades } from "@/lib/services/paints";
 import { lookupPosProduct, POS_BROWSE_SIZE, POS_PAGE_SIZE, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { DB } from "@/lib/db";
 import { setup, txn } from "./helpers";
@@ -132,5 +134,67 @@ describe("New Sale finds every product, not only the first 2,000 (Prompt 3)", ()
     expect(search).toBeLessThan(500);
     expect(scan).toBeLessThan(50);
     console.log(`10,000 products: first search ${first.toFixed(1)} ms, next search ${search.toFixed(1)} ms, barcode scan ${scan.toFixed(2)} ms`);
+  });
+
+  it("Products screen: pages of 100 reach every product, and search finds one beyond 2,000", () => {
+    const { db, owner, cashier } = setup();
+    seedMany(db, 2500);
+    const late = db.prepare("SELECT id FROM products WHERE code = 'SEED-02400'").get() as { id: number };
+    const first = listProductsPage(db, cashier, {});
+    expect(first.items.length).toBe(PRODUCT_PAGE_SIZE);
+    expect(first.total).toBeGreaterThanOrEqual(2500);
+    // Walking all pages lists every product once.
+    const seen = new Set<number>();
+    for (let page = 1; page <= first.pages; page++) for (const p of listProductsPage(db, owner, { page }).items) seen.add(p.id);
+    expect(seen.size).toBe(first.total);
+    expect(seen.has(late.id)).toBe(true);
+    // Search by name, code and barcode, with the section filter too.
+    for (const q of ["seed item 02400", "SEED-02400", "8960000002400"]) {
+      expect(listProductsPage(db, cashier, { q, section: "A" }).items[0].id, q).toBe(late.id);
+    }
+    // A page past the end shows the last page.
+    expect(listProductsPage(db, owner, { page: 9999 }).page).toBe(first.pages);
+  });
+
+  it("Paints screen: shades and accessories beyond 2,000 are listed and searchable", () => {
+    const { db, owner } = setup();
+    const now = new Date().toISOString();
+    const ins = db.prepare(
+      `INSERT INTO products(name, code, category, unit, purchase_price, sale_price, quantity, reorder_level, section, shade_name, shade_code, created_at, updated_at)
+       VALUES (?, ?, 'Paint', 'piece', 100, 200, 5, 1, 'paint', ?, ?, ?, ?)`,
+    );
+    db.transaction(() => {
+      for (let i = 1; i <= 2200; i++) {
+        const k = String(i).padStart(5, "0");
+        ins.run(`Shade Tin ${k}`, `ST-${k}`, `Shade ${k}`, `SC-${k}`, now, now);
+        ins.run(`Brush ${k}`, `BR-${k}`, null, null, now, now);
+      }
+    })();
+    expect(listShades(db, owner).some((s) => s.shade_code === "SC-02150")).toBe(true);
+    const acc = listProductsPage(db, owner, { section: "paint", withoutShade: true, q: "brush 02150" });
+    expect(acc.items.map((p) => p.code)).toEqual(["BR-02150"]);
+    expect(listProductsPage(db, owner, { section: "paint", withoutShade: true }).total).toBe(2200);
+  });
+
+  it("Return screen: a product beyond 2,000 is returned, and one can be given in exchange", () => {
+    const { db, owner, cashier } = setup();
+    seedMany(db, 2500);
+    const a = lookupPosProduct(db, cashier, "A", "SEED-02400")!;
+    const b = lookupPosProduct(db, cashier, "A", "8960000002450")!;
+    const sale = completeSale(db, cashier, {
+      clientTxnId: txn(), section: "A", items: [{ productId: a.id, quantity: 2 }], discount: 0, customerId: null,
+      payments: [{ method: "cash", amount: 30000 }],
+    });
+    const line = returnableItems(db, cashier, sale.saleId).items[0];
+    createReturn(db, cashier, { saleId: sale.saleId, reason: "kharab", items: [{ saleItemId: line.id, quantity: 1 }] });
+    expect(getProduct(db, owner, a.id)!.quantity).toBe(9);
+    // Exchange: the exchange search (same server search as New Sale) finds a product beyond 2,000.
+    expect(searchPosProducts(db, cashier, { section: "A", q: "seed item 02450" }).items[0].id).toBe(b.id);
+    exchange(db, cashier, {
+      ret: { saleId: sale.saleId, reason: "badla", items: [{ saleItemId: line.id, quantity: 1 }] },
+      sale: { clientTxnId: txn(), section: "A", items: [{ productId: b.id, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 15000 }] },
+    });
+    expect(getProduct(db, owner, a.id)!.quantity).toBe(10);
+    expect(getProduct(db, owner, b.id)!.quantity).toBe(9);
   });
 });
