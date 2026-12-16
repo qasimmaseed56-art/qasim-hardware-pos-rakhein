@@ -29,7 +29,7 @@ import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
-  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierReturn,
+  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierRefund, supplierReturn,
   type PurchaseInput, type PurchaseItemInput, type TransportInput,
 } from "@/lib/services/purchases";
 
@@ -477,6 +477,18 @@ export async function paySupplierAction(_prev: ActionResult<{ remaining: number 
     return { remaining: res.remaining };
   });
   if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function supplierRefundAction(_prev: ActionResult<{ remaining: number }> | null, form: FormData): Promise<ActionResult<{ remaining: number }>> {
+  const user = await requireUser();
+  const r = await run(() => {
+    const res = supplierRefund(getDb(), user, {
+      supplierId: num(form, "supplierId"), amount: money(form, "amount"), method: str(form, "method") as PaymentMethod, notes: str(form, "notes"),
+    });
+    return { remaining: res.remaining };
+  });
+  if (r.ok) revalidatePath("/", "layout");
   return r;
 }
 

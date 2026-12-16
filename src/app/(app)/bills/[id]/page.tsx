@@ -234,6 +234,12 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
                 </>
               )}
             </dl>
+            {sale.returned > 0 && (
+              <dl className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-sm" data-testid="after-return">
+                <Row label={tr("returnedGoods")}><span className="text-slate-600">−<Rs v={sale.returned} /></span></Row>
+                <Row label={<b className="text-slate-900">{tr("saleAfterReturn")}</b>}><Rs v={sale.netTotal} className="text-base font-bold text-slate-900" /></Row>
+              </dl>
+            )}
             <div className={`mt-3 flex items-center justify-between rounded-lg px-3 py-2.5 ${remaining > 0 ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`}>
               <span className="font-semibold">{tr("remainingCol")}</span>
               <Rs v={remaining} className="text-lg font-bold" />
@@ -254,8 +260,19 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
               <dl className="space-y-2 text-sm">
                 <Row label={tr("itemsProfit")}><Rs v={itemsProfit} /></Row>
                 {sale.discount > 0 && <Row label={tr("discount")}><span className="text-red-700">−<Rs v={sale.discount} /></span></Row>}
-                <Row label={<b className="text-slate-900">{tr("profitAfterDiscount")}</b>}><Rs v={sale.profit} className={`text-base font-bold ${sale.profit < 0 ? "text-red-700" : "text-emerald-700"}`} /></Row>
-                {sale.total > 0 && <Row label={tr("marginPct")}><span className="tabular-nums">{Math.round((sale.profit / sale.total) * 1000) / 10}%</span></Row>}
+                {sale.returned > 0 ? (
+                  <>
+                    <Row label={tr("profitAfterDiscount")}><Rs v={sale.profit} /></Row>
+                    <Row label={tr("profitOnReturned")}><span className="text-red-700">−<Rs v={sale.returned - (sale.returnedCost ?? 0)} /></span></Row>
+                    <Row label={<b className="text-slate-900">{tr("profitAfterReturns")}</b>}><Rs v={sale.profitAfterReturns ?? 0} className={`text-base font-bold ${(sale.profitAfterReturns ?? 0) < 0 ? "text-red-700" : "text-emerald-700"}`} /></Row>
+                    {sale.marginAfterReturns != null && <Row label={tr("marginPct")}><span className="tabular-nums">{sale.marginAfterReturns}%</span></Row>}
+                  </>
+                ) : (
+                  <>
+                    <Row label={<b className="text-slate-900">{tr("profitAfterDiscount")}</b>}><Rs v={sale.profit} className={`text-base font-bold ${sale.profit < 0 ? "text-red-700" : "text-emerald-700"}`} /></Row>
+                    {sale.total > 0 && <Row label={tr("marginPct")}><span className="tabular-nums">{Math.round((sale.profit / sale.total) * 1000) / 10}%</span></Row>}
+                  </>
+                )}
               </dl>
             </section>
           )}

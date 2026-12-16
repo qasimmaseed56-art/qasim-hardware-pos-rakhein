@@ -86,12 +86,18 @@ export function createReturn(db: DB, actor: Actor, input: ReturnInput): ReturnRe
     const now = nowIso();
     const today = localDate();
 
-    const lines: { item: (typeof items)[number]; qty: number; value: number; cost: number }[] = [];
+    // The same bill line may be sent more than once (double tap, two rows on screen). Merge them
+    // first, so the cap below is checked against the total asked for and nothing is returned twice.
+    const merged = new Map<number, number>();
     for (const w of wanted) {
-      const item = byId.get(w.saleItemId);
-      if (!item) throw new UserError("Ye cheez is bill mein nahi hai.");
+      if (!byId.has(w.saleItemId)) throw new UserError("Ye cheez is bill mein nahi hai.");
       if (!(w.quantity > 0) || !Number.isFinite(w.quantity)) throw new UserError("Quantity sahi nahi hai.");
-      const qty = round3(w.quantity);
+      merged.set(w.saleItemId, round3((merged.get(w.saleItemId) ?? 0) + w.quantity));
+    }
+
+    const lines: { item: (typeof items)[number]; qty: number; value: number; cost: number }[] = [];
+    for (const [saleItemId, qty] of merged) {
+      const item = byId.get(saleItemId)!;
       if (qty > item.returnable + 1e-9) {
         throw new UserError(`${item.product_name}: zyada se zyada ${item.returnable} wapis ho sakte hain.`);
       }
