@@ -261,3 +261,34 @@ describe("return records and exchange stock", () => {
     ]);
   });
 });
+
+// Owner follow-up: after a return the bill and the reports show profit only on what was really kept.
+describe("profit and margin after a customer return", () => {
+  it("bill QH example: 3 pipes Rs 1,200, 2 returned -> sale Rs 400, profit Rs 80, margin 20%", async () => {
+    const { getSale } = await import("@/lib/services/sales");
+    const { salesSummary } = await import("@/lib/services/reports");
+    const { db, owner, cashier, product } = setup();
+    const pid = product("PV", 320, 400, 10);
+    const cust = createCustomer(db, cashier, { name: "Ali", phone: "0300" });
+    const s = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 3 }], discount: 0, customerId: cust, payments: [{ method: "cash", amount: 40000 }], dueDays: 7 });
+    const before = getSale(db, owner, s.saleId)!;
+    expect(before).toMatchObject({ profit: 24000, profitAfterReturns: 24000, returned: 0, netTotal: 120000, marginAfterReturns: 20 });
+    const item = returnableItems(db, cashier, s.saleId).items[0];
+    createReturn(db, cashier, { saleId: s.saleId, items: [{ saleItemId: item.id, quantity: 2 }], reason: "x" });
+    const after = getSale(db, cashier, s.saleId)!;
+    expect(after).toMatchObject({ total: 120000, returned: 80000, netTotal: 40000, returnedCost: 64000, profit: 24000, profitAfterReturns: 8000, marginAfterReturns: 20 });
+    const r = salesSummary(db, owner, localDate(), localDate());
+    expect(r).toMatchObject({ netSales: 120000, returns: 80000, salesAfterReturns: 40000, profit: 8000, marginPct: 20 });
+    expect(r.daily[0].profit).toBe(8000);
+  });
+
+  it("all goods returned: sale and profit go to zero, no margin", async () => {
+    const { getSale } = await import("@/lib/services/sales");
+    const { db, cashier, product } = setup();
+    const pid = product("PZ", 100, 150, 10);
+    const s = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 2 }], discount: 1000, customerId: null, payments: [{ method: "cash", amount: 29000 }] });
+    const item = returnableItems(db, cashier, s.saleId).items[0];
+    createReturn(db, cashier, { saleId: s.saleId, items: [{ saleItemId: item.id, quantity: 2 }], reason: "x" });
+    expect(getSale(db, cashier, s.saleId)).toMatchObject({ netTotal: 0, profitAfterReturns: 0, marginAfterReturns: null });
+  });
+});

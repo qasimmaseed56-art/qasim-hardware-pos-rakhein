@@ -252,7 +252,11 @@ export type SaleView = {
   credit_amount: number; credit_paid: number; due_date: string | null; status: string; section: Section;
   cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null;
   items: SaleItemView[]; payments: { method: string; amount: number }[];
-  profit?: number;
+  profit?: number;                 // profit on the bill as sold (after discount, before any return)
+  /** Goods the customer brought back (value they paid for them) and the sale left after that. */
+  returned: number; netTotal: number;
+  /** Owner/cashier with cost view: cost of goods brought back, profit and margin on what is really sold now. */
+  returnedCost?: number; profitAfterReturns?: number; marginAfterReturns?: number | null;
   /** Bill edits: the old bill this one replaced, and the new bill that replaced this one. */
   edited_from: number | null; editedFromNo?: string | null; replacedBy?: { id: number; bill_no: string } | null;
 };
@@ -280,10 +284,17 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
     return base;
   });
   const payments = db.prepare("SELECT method, amount FROM payments WHERE sale_id = ? AND kind = 'sale'").all(id) as { method: string; amount: number }[];
-  const view: SaleView = { ...s, items, payments };
+  const ret = db.prepare("SELECT COALESCE(SUM(total),0) AS v, COALESCE(SUM(cost_total),0) AS c FROM customer_returns WHERE sale_id = ?").get(id) as { v: number; c: number };
+  const view: SaleView = { ...s, items, payments, returned: ret.v, netTotal: s.total - ret.v };
   view.editedFromNo = s.edited_from ? (db.prepare("SELECT bill_no FROM sales WHERE id = ?").get(s.edited_from) as { bill_no: string } | undefined)?.bill_no ?? null : null;
   view.replacedBy = (db.prepare("SELECT id, bill_no FROM sales WHERE edited_from = ?").get(s.id) as { id: number; bill_no: string } | undefined) ?? null;
-  if (showCost) view.profit = items.reduce((a, i) => a + (i.profit ?? 0), 0) - s.discount;
+  if (showCost) {
+    view.profit = items.reduce((a, i) => a + (i.profit ?? 0), 0) - s.discount;
+    // Goods brought back: their sale value and their cost both come out, so the profit is only on what was kept.
+    view.returnedCost = ret.c;
+    view.profitAfterReturns = view.profit - (ret.v - ret.c);
+    view.marginAfterReturns = view.netTotal > 0 ? Math.round((view.profitAfterReturns / view.netTotal) * 1000) / 10 : null;
+  }
   return view;
 }
 

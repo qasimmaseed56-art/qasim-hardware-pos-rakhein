@@ -14,6 +14,8 @@ export type SalesSummary = {
   receivedByMethod: Record<string, number>;   // money in at sale time + khata payments, minus refunds
   udhaarGiven: number; udhaarReceived: number;
   returns: number; returnsCount: number;      // value of goods customers brought back (SRS FR-28)
+  salesAfterReturns: number;                  // netSales − returns: what was really sold
+  marginPct?: number | null;                  // Owner only. profit ÷ sale after returns, in %
   expenses: number;                           // active expenses (SRS FR-30)
   expensesByCategory: Record<string, number>;
   cost?: number; profit?: number;             // Owner only. profit = sales − returns − (cost − returned cost)
@@ -85,7 +87,7 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string, sec
   const summary: SalesSummary = {
     from, to, bills: agg.bills, cancelledBills: cancelled, subtotal: agg.subtotal, discount: agg.discount,
     netSales: agg.net, receivedByMethod, udhaarGiven: agg.credit, udhaarReceived,
-    returns: ret.total, returnsCount: ret.n, expenses: exp.total, expensesByCategory: exp.byCategory,
+    returns: ret.total, returnsCount: ret.n, salesAfterReturns: agg.net - ret.total, expenses: exp.total, expensesByCategory: exp.byCategory,
     daily: dailyRows.map((d) => (showProfit ? d : { date: d.date, bills: d.bills, netSales: d.netSales })),
   };
   if (showProfit) {
@@ -97,6 +99,7 @@ export function salesSummary(db: DB, actor: Actor, from: string, to: string, sec
     // Final profit = selling price - purchase cost - discount (netSales already has discount removed).
     // Goods brought back are taken out of both the sale and the cost.
     summary.profit = agg.net - ret.total - (cost - ret.cost);
+    summary.marginPct = summary.salesAfterReturns > 0 ? Math.round((summary.profit / summary.salesAfterReturns) * 1000) / 10 : null;
     if (!section) summary.netProfit = summary.profit - exp.total;
   }
   return summary;

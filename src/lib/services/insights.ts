@@ -141,11 +141,11 @@ export function reportSheets(db: DB, actor: Actor, from: string, to: string, sec
     ["Bills", r.bills], ["Cancelled bills", r.cancelledBills],
     ["Gross sales (Rs)", rs(r.subtotal)], ["Discount (Rs)", rs(r.discount)], ["Net sales (Rs)", rs(r.netSales)],
     ["Udhaar given (Rs)", rs(r.udhaarGiven)], ["Udhaar received (Rs)", rs(r.udhaarReceived)],
-    ["Returns (Rs)", rs(r.returns)],
+    ["Returns (Rs)", rs(r.returns)], ["Sale after returns (Rs)", rs(r.salesAfterReturns)],
   ];
   if (!section) summaryRows.push(["Expenses (Rs)", rs(r.expenses)]);
   if (profit) {
-    summaryRows.push(["Cost of goods sold (Rs)", rs(r.cost)], ["Profit after returns (Rs)", rs(r.profit)]);
+    summaryRows.push(["Cost of goods sold (Rs)", rs(r.cost)], ["Profit after returns (Rs)", rs(r.profit)], ["Margin after returns (%)", r.marginPct ?? null]);
     if (!section) summaryRows.push(["Net profit after expenses (Rs)", rs(r.netProfit)]);
   }
   for (const [m, v] of Object.entries(r.receivedByMethod)) summaryRows.push([`Money received: ${m} (Rs)`, rs(v)]);
