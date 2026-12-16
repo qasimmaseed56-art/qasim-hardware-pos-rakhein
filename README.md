@@ -80,6 +80,7 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 | Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
 | Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |
 | Cancel a saved bill (with reason) | ✅ | ❌ |
+| Edit a saved bill (with reason): old bill kept as cancelled, new bill number replaces it, stock and khata corrected | ✅ | ❌ |
 | Sell below zero stock | ✅ (after a warning) | ❌ |
 | Settings and users | ✅ | ❌ |
 

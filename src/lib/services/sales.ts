@@ -2,7 +2,7 @@ import type { DB } from "../db";
 import { audit, nextCounter } from "../db";
 import { assertCan, can } from "../permissions";
 import { lineTotal } from "../money";
-import { addDays, localDate, nowIso } from "../time";
+import { addDays, daysBetween, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { assertDayOpen } from "./daylock";
@@ -28,6 +28,8 @@ export type SaleInput = {
    * even if stock is now short (that is written to the audit log).
    */
   offline?: { createdAt: string; prices: Record<string, number> } | null;
+  /** Set only by editSale: the bill being replaced. Its items keep the price they were sold at. */
+  editOf?: number | null;
 };
 
 export type SaleResult = {
@@ -102,6 +104,12 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
         .map((r) => [r.product_id, r.price]));
     }
 
+    // Editing a bill: items that were on the old bill keep the price they were sold at.
+    const oldPrices = input.editOf
+      ? new Map((db.prepare("SELECT product_id, sale_price FROM sale_items WHERE sale_id = ?").all(input.editOf) as { product_id: number; sale_price: number }[])
+        .map((r) => [r.product_id, r.sale_price]))
+      : null;
+
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
     const shortages: { name: string; available: number; requested: number }[] = [];
     for (const [productId, qty] of merged) {
@@ -112,7 +120,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
         throw new UserError(wrongSectionMessage(p.name, parseSection(p.section, "A")));
       }
       // Price: quoted price (FR-22) > the customer's special rate (FR-25) > normal sale price.
-      p.sale_price = quoted?.get(productId) ?? rateFor(db, productId, customer.is_walkin ? null : customer.customer_type, p.sale_price);
+      p.sale_price = oldPrices?.get(productId) ?? quoted?.get(productId) ?? rateFor(db, productId, customer.is_walkin ? null : customer.customer_type, p.sale_price);
       if (offline) {
         // Use the price the customer was charged on the offline device.
         const price = offline.prices[String(productId)];
@@ -237,6 +245,8 @@ export type SaleView = {
   cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null;
   items: SaleItemView[]; payments: { method: string; amount: number }[];
   profit?: number;
+  /** Bill edits: the old bill this one replaced, and the new bill that replaced this one. */
+  edited_from: number | null; editedFromNo?: string | null; replacedBy?: { id: number; bill_no: string } | null;
 };
 
 export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
@@ -263,6 +273,8 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
   });
   const payments = db.prepare("SELECT method, amount FROM payments WHERE sale_id = ? AND kind = 'sale'").all(id) as { method: string; amount: number }[];
   const view: SaleView = { ...s, items, payments };
+  view.editedFromNo = s.edited_from ? (db.prepare("SELECT bill_no FROM sales WHERE id = ?").get(s.edited_from) as { bill_no: string } | undefined)?.bill_no ?? null : null;
+  view.replacedBy = (db.prepare("SELECT id, bill_no FROM sales WHERE edited_from = ?").get(s.id) as { id: number; bill_no: string } | undefined) ?? null;
   if (showCost) view.profit = items.reduce((a, i) => a + (i.profit ?? 0), 0) - s.discount;
   return view;
 }
@@ -271,6 +283,7 @@ export type SaleListRow = {
   id: number; bill_no: string; created_at: string; customer_name: string; subtotal: number; discount: number;
   total: number; credit_amount: number; status: string; section: Section;
   paid_amount: number; credit_paid: number; due_date: string | null; customer_phone: string | null; user_name: string;
+  replaced: number; // 1 when this (cancelled) bill was edited into a new bill
 };
 
 /** Filters for the bills list; the report totals link here so the bills behind a number can be seen (new SRS FR-36). */
@@ -310,7 +323,8 @@ export function listSales(db: DB, actor: Actor, opts: SaleListFilter = {}): Sale
   }
   return db.prepare(
     `SELECT s.id, s.bill_no, s.created_at, c.name AS customer_name, c.phone AS customer_phone, s.subtotal, s.discount, s.total,
-            s.credit_amount, s.status, s.section, s.paid_amount, s.credit_paid, s.due_date, u.name AS user_name
+            s.credit_amount, s.status, s.section, s.paid_amount, s.credit_paid, s.due_date, u.name AS user_name,
+            EXISTS (SELECT 1 FROM sales n WHERE n.edited_from = s.id) AS replaced
      FROM sales s JOIN customers c ON c.id = s.customer_id JOIN users u ON u.id = s.user_id
      ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.id DESC LIMIT ${SALE_LIST_LIMIT}`,
   ).all(...params) as SaleListRow[];
@@ -360,5 +374,51 @@ export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string)
       ).run(now, today, p.method, p.amount, saleId, s.customer_id, actor.id, `Refund for cancelled bill ${s.bill_no}`);
     }
     audit(db, { userId: actor.id, action: "sale.cancel", target: `sale:${saleId}`, reason: reason.trim(), before: { status: "completed" }, after: { status: "cancelled" } });
+  })();
+}
+
+
+/** What the New Bill screen needs to open a saved bill for editing (Owner). */
+export function saleForEdit(db: DB, actor: Actor, saleId: number, today = localDate()) {
+  assertCan(actor.role, "sale.cancel");
+  const s = db.prepare("SELECT * FROM sales WHERE id = ?").get(saleId) as
+    { id: number; bill_no: string; status: string; section: string; customer_id: number; discount: number; due_date: string | null; credit_paid: number } | undefined;
+  if (!s) throw new UserError("Bill nahi mila.");
+  if (s.status !== "completed") throw new UserError("Cancel hua bill edit nahi ho sakta.");
+  if (s.credit_paid > 0) throw new UserError("Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.");
+  if (db.prepare("SELECT 1 FROM customer_returns WHERE sale_id = ?").get(saleId)) throw new UserError("Is bill par wapsi ho chuki hai, is liye ye edit nahi ho sakta.");
+  const walkIn = walkInCustomerId(db);
+  const items = db.prepare("SELECT product_id, quantity, sale_price, mix_note FROM sale_items WHERE sale_id = ? ORDER BY id").all(saleId) as
+    { product_id: number; quantity: number; sale_price: number; mix_note: string | null }[];
+  const payments = db.prepare("SELECT method, SUM(amount) AS amount FROM payments WHERE sale_id = ? AND kind = 'sale' GROUP BY method").all(saleId) as
+    { method: PaymentMethod; amount: number }[];
+  const left = s.due_date ? daysBetween(today, s.due_date) : 15;
+  return {
+    id: s.id, billNo: s.bill_no, section: parseSection(s.section, "A"),
+    customerId: s.customer_id === walkIn ? null : s.customer_id, discount: s.discount,
+    dueDays: Math.min(365, Math.max(1, left)),
+    lines: items.map((i) => ({ productId: i.product_id, qty: i.quantity, price: i.sale_price, mixNote: i.mix_note })),
+    payments: payments.map((p) => ({ method: p.method, amount: p.amount })), // plain objects for the browser
+  };
+}
+
+/**
+ * Owner edits a saved bill (owner's request, 15 Dec 2026). Nothing is overwritten: in one step the old bill is
+ * cancelled (stock back, its money reversed, reason kept) and a new bill is saved with the corrected items and payment,
+ * linked to the old one. Items that stay keep their old price. Stock, khata and reports all follow the normal rules.
+ */
+export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput, reason: string): SaleResult {
+  assertCan(actor.role, "sale.cancel");
+  if (!reason?.trim()) throw new UserError("Bill edit karne ki wajah likhna zaroori hai.");
+  const dup = db.prepare("SELECT id FROM sales WHERE client_txn_id = ?").get(input.clientTxnId) as { id: number } | undefined;
+  if (dup) return { ...summarize(db, dup.id), duplicate: true };
+  return db.transaction(() => {
+    const old = db.prepare("SELECT bill_no, section FROM sales WHERE id = ?").get(saleId) as { bill_no: string; section: string } | undefined;
+    if (!old) throw new UserError("Bill nahi mila.");
+    cancelSale(db, actor, saleId, `Edit: ${reason.trim()}`);
+    const r = completeSale(db, actor, { ...input, section: parseSection(old.section, "A"), quotationId: null, offline: null, editOf: saleId });
+    db.prepare("UPDATE sales SET edited_from = ? WHERE id = ?").run(saleId, r.saleId);
+    audit(db, { userId: actor.id, action: "sale.edit", target: `sale:${saleId}`, reason: reason.trim(), before: { billNo: old.bill_no }, after: { billNo: r.billNo, saleId: r.saleId } });
+    return r;
   })();
 }

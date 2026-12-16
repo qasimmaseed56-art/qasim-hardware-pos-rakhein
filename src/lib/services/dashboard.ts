@@ -150,3 +150,29 @@ export function myDay(db: DB, actor: Actor, today = localDate()) {
     recent: bills.slice(0, 8),
   };
 }
+
+/** Owner: today's details next to yesterday's (owner's request: "details bhi dalo jo zaroori hon"). */
+export function todayDetails(db: DB, actor: Actor, today = localDate()) {
+  assertCan(actor.role, "report.profit");
+  const yesterday = addDays(today, -1);
+  const day = (d: string) => db.prepare(
+    `SELECT COUNT(*) AS bills, COALESCE(SUM(total),0) AS sales, COALESCE(SUM(discount),0) AS discount, COALESCE(SUM(credit_amount),0) AS udhaar
+     FROM sales WHERE status='completed' AND local_date = ?`,
+  ).get(d) as { bills: number; sales: number; discount: number; udhaar: number };
+  const t = day(today), y = day(yesterday);
+  const collected = (db.prepare("SELECT COALESCE(SUM(amount),0) AS a FROM payments WHERE kind='khata' AND local_date = ?").get(today) as { a: number }).a;
+  const returns = (db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS a FROM customer_returns WHERE local_date = ?").get(today) as { n: number; a: number });
+  // Bills cancelled or edited today (Pakistan time = UTC + 5).
+  const cancelled = (db.prepare("SELECT COUNT(*) AS n FROM sales WHERE status='cancelled' AND date(cancelled_at, '+5 hours') = ?").get(today) as { n: number }).n;
+  const byLogin = db.prepare(
+    `SELECT u.id, u.name, u.role, COUNT(s.id) AS bills, COALESCE(SUM(s.total),0) AS sales
+     FROM users u LEFT JOIN sales s ON s.user_id = u.id AND s.status='completed' AND s.local_date = ?
+     WHERE u.active = 1 GROUP BY u.id ORDER BY sales DESC, u.id`,
+  ).all(today) as { id: number; name: string; role: string; bills: number; sales: number }[];
+  return {
+    sales: t.sales, bills: t.bills, avgBill: t.bills ? Math.round(t.sales / t.bills) : 0,
+    yesterdaySales: y.sales, yesterdayBills: y.bills, yesterdayAvg: y.bills ? Math.round(y.sales / y.bills) : 0,
+    discount: t.discount, udhaarGiven: t.udhaar, udhaarCollected: collected,
+    returns: returns.a, returnsCount: returns.n, cancelled, byLogin,
+  };
+}

@@ -117,7 +117,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
                   <td className="whitespace-nowrap text-end"><Rs v={paid} /></td>
                   <td className="whitespace-nowrap text-end">{remaining > 0 ? <span className="font-semibold text-amber-700"><Rs v={remaining} /></span> : <span className="text-slate-300">—</span>}</td>
                   <td>
-                    {r.status === "cancelled" ? <Badge color="red">{tr("cancelled")}</Badge>
+                    {r.status === "cancelled" ? (r.replaced ? <Badge color="gray">{tr("editedBadge")}</Badge> : <Badge color="red">{tr("cancelled")}</Badge>)
                       : r.credit_amount === 0 ? <Badge color="green">{tr("paid")}</Badge>
                       : remaining === 0 ? <Badge color="green">{tr("udhaarCleared")}</Badge>
                       : r.paid_amount > 0 ? <Badge color="amber">{tr("payPartialShort")}</Badge>
