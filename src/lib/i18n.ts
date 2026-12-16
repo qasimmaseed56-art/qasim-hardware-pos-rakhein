@@ -817,7 +817,7 @@ const D = {
   histCancelled: ["Bill cancelled", "Bill cancel hua", "بل منسوخ ہوا"],
   recordNone: ["Not edited or cancelled.", "Na edit hua, na cancel.", "نہ ترمیم ہوئی، نہ منسوخی۔"],
   receivePaymentBtn: ["Receive payment", "Paise wasool karein", "رقم وصول کریں"],
-  ownerProfitTitle: ["Profit (Owner only)", "Munafa (sirf Owner)", "منافع (صرف مالک)"],
+  notOnReceipt: ["Not printed on the receipt.", "Receipt par print nahi hota.", "رسید پر پرنٹ نہیں ہوتا۔"],
   marginPct: ["Margin", "Margin", "مارجن"],
   itemsProfit: ["Profit on items", "Items pe munafa", "اشیاء پر منافع"],
   // ---------- coming soon ----------

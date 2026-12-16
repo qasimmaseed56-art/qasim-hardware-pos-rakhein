@@ -242,15 +242,15 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
             )}
           </section>
 
-          {/* Owner only: profit. A Cashier never gets cost or profit from the server (getSale leaves them out). */}
+          {/* Profit: only for logins with product.view_cost; getSale leaves cost and profit out for the rest. */}
           {showCost && sale.profit !== undefined && (
             <section className="card">
-              <h2 className="section-title mb-1">{tr("ownerProfitTitle")}</h2>
-              <p className="mb-3 text-xs text-slate-500">{tr("profitPanelHint")}</p>
+              <h2 className="section-title mb-1">{tr("profitPanel")}</h2>
+              <p className="mb-3 text-xs text-slate-500">{tr("notOnReceipt")}</p>
               <dl className="space-y-2 text-sm">
                 <Row label={tr("itemsProfit")}><Rs v={itemsProfit} /></Row>
                 {sale.discount > 0 && <Row label={tr("discount")}><span className="text-red-700">−<Rs v={sale.discount} /></span></Row>}
-                <Row label={<b className="text-slate-900">{tr("finalProfitOwner")}</b>}><Rs v={sale.profit} className={`text-base font-bold ${sale.profit < 0 ? "text-red-700" : "text-emerald-700"}`} /></Row>
+                <Row label={<b className="text-slate-900">{tr("profitAfterDiscount")}</b>}><Rs v={sale.profit} className={`text-base font-bold ${sale.profit < 0 ? "text-red-700" : "text-emerald-700"}`} /></Row>
                 {sale.total > 0 && <Row label={tr("marginPct")}><span className="tabular-nums">{Math.round((sale.profit / sale.total) * 1000) / 10}%</span></Row>}
               </dl>
             </section>
