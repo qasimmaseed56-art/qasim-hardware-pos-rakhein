@@ -202,7 +202,7 @@ describe("Google Drive (DT-04, DT-05, DT-07)", () => {
     const drive = fakeDrive();
     expect(await uploadPending(db, drive.f)).toMatchObject({ uploaded: 2, failed: 0 });
     expect(driveState(db).error).toBeNull();
-    const folder = [...drive.files.entries()].find(([, v]) => v.name === "Qasim Hardware POS Backup")!;
+    const folder = [...drive.files.entries()].find(([, v]) => v.name === "Meezan Hardware and Paint Store Backup")!;
     const inFolder = [...drive.files.values()].filter((v) => v.parents.includes(folder[0])).map((v) => v.name).sort();
     expect(inFolder).toEqual([first.db_file, b.db_file, first.xlsx_file, b.xlsx_file].sort());
     expect(listBackups(db, owner).every((r) => r.drive_status === "uploaded" && r.uploaded_at)).toBe(true);
@@ -213,6 +213,17 @@ describe("Google Drive (DT-04, DT-05, DT-07)", () => {
 
     disconnectDrive(db, owner);
     expect(createBackup(db, owner).drive_status).toBe("off");
+  });
+
+  it("keeps using the backup folder made under the old shop name", async () => {
+    const { Drive, OLD_DRIVE_FOLDER_NAME } = await import("@/lib/gdrive");
+    const drive = fakeDrive();
+    drive.files.set("OLD1", { name: OLD_DRIVE_FOLDER_NAME, parents: [], mimeType: "application/vnd.google-apps.folder" });
+    const client = new Drive(drive.f, { clientId: "test-client", clientSecret: "test-secret" }, "RT");
+    expect(await client.ensureFolder(null)).toBe("OLD1");
+    const fresh = fakeDrive();
+    const id = await new Drive(fresh.f, { clientId: "test-client", clientSecret: "test-secret" }, "RT").ensureFolder(null);
+    expect(fresh.files.get(id)!.name).toBe("Meezan Hardware and Paint Store Backup");
   });
 
   it("asks to connect again when Google access was removed", async () => {

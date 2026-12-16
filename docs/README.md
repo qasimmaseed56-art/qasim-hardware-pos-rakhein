@@ -10,7 +10,7 @@ The software is built from **both** of these documents together (owner's decisio
 
 ## Decisions where the two documents differ
 
-* One person runs the software for now: no separate Manager / Storekeeper / Accountant logins yet.
+* **Only two roles: Admin/Owner and Cashier** (final role decision, 16 Dec 2026). No Manager / Storekeeper / Accountant logins.
 * The bill profit panel (cost, sale, profit, discount) is shown to whoever makes the bill; the receipt never shows cost or profit.
 * Dashboard keeps the big buttons from the blueprint, with small cards and alerts under them.
 * **Three separate sections** (owner's decision, 15 Dec 2026): 🔧 Hardware / Sanitary, 💡 Electric and 🎨 Paints. Each has
@@ -18,11 +18,25 @@ The software is built from **both** of these documents together (owner's decisio
   items of one section only. Existing items whose category looks electrical (wire, cable, switch, light, bulb, bijli) were
   moved to Electric once; the section of any item can be changed on its edit page.
 * The side menu is grouped (Make a bill · Shop · Accounts · Settings) so no screen appears twice.
-* **Cashier runs the shop** (owner's decision, 16 Dec 2026): the Owner is not always there, so the Cashier can do
-  everything, profit, purchase price, reports and Total Mall included. Only cancelling or editing a saved bill, reopening a
-  closed day, settings, logins / passwords and backup / restore stay with the Owner (`OWNER_ONLY` in
-  `src/lib/permissions.ts`). Where AI-ACTIONS-SPEC.md says the AI must hide profit / purchase price / Total Mall from a
-  Cashier, the AI follows these same permissions instead.
+* **Final role decision (owner, 16 Dec 2026)** — replaces the earlier "Cashier runs the shop" note:
+  * **Admin/Owner** can do everything: products add / edit / delete / import, purchase and sale prices, stock adjustment,
+    supplier purchases and payments, Total Mall, all reports, settings, users, backup, reopening a closed day.
+  * **Cashier can**: make, hold and print bills; take cash, Easypaisa, JazzCash, card, bank and split payments; give udhaar
+    and receive udhaar payments; customer returns / refunds; count cash at day closing; see stock quantity, profit and
+    purchase price; edit a saved bill **only with a written reason** (who and when are recorded automatically, the
+    original bill and the full edit history stay visible).
+  * **Cashier cannot**: change purchase or sale price; add / edit / delete / import products; adjust stock; do supplier
+    purchases or supplier payments; see Total Mall; open settings, users or backup; permanently delete any bill or
+    financial record (no role can — bills are edited or cancelled, never removed).
+  * Follow-up decisions (same day): "money stuck in stock" is Owner only; the Cashier can only **reprint** a barcode
+    label exactly as last printed (a new label, new barcode or new price is Owner only) and every label print is saved;
+    a Cashier's expense needs a written reason and the Owner sees the Cashier's expenses separately on Day Closing; a sale
+    below zero stock needs the warning and a written reason and is listed for the Owner until the stock is fixed; a paid
+    bill shows "Paid" instead of an empty due date; the AI Assistant menu is hidden until the AI is built; the shop name is
+    "Meezan Hardware and Paint Store" everywhere (the Google Drive folder made under the old name keeps being used).
+  * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
+    `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
+    this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.
 * Backup will be both: the database file (for full restore) and Excel sheets (for viewing) on Google Drive.
 
 ## Build order

@@ -45,6 +45,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       <Alert key="low" href="/products?low=1" tone="red" icon="package" title={tr("lowStockAlert", { n: d.lowStock.count })}
         lines={d.lowStock.top.map((p) => ({ id: p.id, left: p.name, right: <>{p.quantity} {p.unit} <span className="text-slate-400">· {tr("reorderAt")} {p.reorder_level}</span></> }))} />
     ),
+    d.belowZero != null && d.belowZero > 0 && <Alert key="bz" href="/products#below-zero" tone="red" icon="alert" title={tr("belowZeroAlert", { n: d.belowZero })} />,
     d.payables && d.payables.total > 0 && (
       <Alert key="pay" href="/purchases" tone="blue" icon="truck"
         title={<>{tr("payToSuppliers")}: <span dir="ltr">{formatRs(d.payables.total)}</span></>}

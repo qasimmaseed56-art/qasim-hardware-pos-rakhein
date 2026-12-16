@@ -31,7 +31,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       </div>
       {custom && <p className="text-slate-600">{tr("rangeText", { from, to })}</p>}
       <div className="grid md:grid-cols-[360px_1fr] gap-4">
-        <AddExpenseForm categories={[...EXPENSE_CATEGORIES]} />
+        <AddExpenseForm categories={[...EXPENSE_CATEGORIES]} noteRequired={user.role === "cashier"} />
         <div className="card">
           <div className="text-slate-500">{tr("expensesTotal")} ({from} – {today})</div>
           <div className="text-3xl font-bold"><Rs v={totals.total} /></div>

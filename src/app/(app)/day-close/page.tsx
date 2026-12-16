@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { daySummary, listDayClosings } from "@/lib/services/reports";
+import { cashierExpenses } from "@/lib/services/expenses";
 import { can } from "@/lib/permissions";
 import { localDate, formatDateTime } from "@/lib/time";
 import { Rs } from "@/components/ui";
@@ -17,6 +18,8 @@ export default async function DayClosePage() {
   const d = daySummary(db, today);
   const expected = d.expected;
   const history = listDayClosings(db, user);
+  // Owner's decision (16 Dec 2026): the Cashier's expenses, with their reasons, shown to the Owner separately.
+  const cashierExp = can(user.role, "expense.review") ? cashierExpenses(db, user, today, today) : null;
   return (
     <div className="max-w-4xl space-y-4">
       <h1 className="page-title">{tr("dayClose")}</h1>
@@ -40,6 +43,29 @@ export default async function DayClosePage() {
           <Line label={tr("dsExpensesCash")} v={-d.expensesCash} sub={d.expenses !== d.expensesCash ? `${tr("expensesTotal")}: Rs ${(d.expenses / 100).toLocaleString("en-PK")}` : undefined} />
         </div>
       </div>
+      {cashierExp && (
+        <div className="card !p-0 overflow-x-auto">
+          <div className="flex items-baseline justify-between px-5 pt-4 pb-3">
+            <h2 className="section-title">{tr("cashierExpensesTitle")}</h2>
+            <span className="font-semibold"><Rs v={cashierExp.total} /></span>
+          </div>
+          {cashierExp.rows.length === 0 ? <p className="px-5 pb-4 text-sm text-slate-500">{tr("cashierExpensesNone")}</p> : (
+            <table className="table">
+              <thead><tr><th>{tr("dateTime")}</th><th>{tr("by")}</th><th>{tr("reason")}</th><th className="text-end">{tr("amount")}</th></tr></thead>
+              <tbody>
+                {cashierExp.rows.map((e) => (
+                  <tr key={e.id} className={e.status === "cancelled" ? "text-slate-400 line-through" : ""}>
+                    <td className="text-sm">{formatDateTime(e.created_at)}<div className="text-xs text-slate-500">{tr(`ex_${e.category}`)} · {e.method}</div></td>
+                    <td className="text-sm">{e.user_name}</td>
+                    <td className="text-sm">{e.note}</td>
+                    <td className="text-end"><Rs v={e.amount} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
       {/* New SRS section 2: cash of each section separately, then the shop's shared cash out. */}
       <div className="card">
         <h2 className="section-title mb-3">{tr("cashBySection")}</h2>

@@ -17,6 +17,7 @@ import { importProducts, removeDummyData, validateImport } from "@/lib/services/
 import { closeDay, reopenDay } from "@/lib/services/reports";
 import { createReturn, exchange, type ReturnInput } from "@/lib/services/returns";
 import { addExpense, cancelExpense } from "@/lib/services/expenses";
+import { recordLabelPrint } from "@/lib/services/labels";
 import { deleteFormula, saveFormula } from "@/lib/services/paints";
 import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/services/quotations";
 import {
@@ -285,6 +286,14 @@ export async function cancelExpenseAction(id: number, reason: string) {
   const user = await requireUser();
   const r = await run(() => cancelExpense(getDb(), user, id, reason));
   if (r.ok) revalidatePath("/expenses");
+  return r;
+}
+
+// ---------- barcode labels: every print is recorded; a Cashier may only reprint (owner's decision, 16 Dec 2026) ----------
+export async function recordLabelPrintAction(input: { items: { productId: number; copies: number }[]; showPrice: boolean }) {
+  const user = await requireUser();
+  const r = await run(() => recordLabelPrint(getDb(), user, { items: input.items, showPrice: !!input.showPrice }));
+  if (r.ok) revalidatePath("/labels");
   return r;
 }
 

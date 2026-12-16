@@ -119,7 +119,7 @@ export function createBackup(db: DB, actor: Actor | null, kind: BackupKind = "ma
   let stamp = stampNow();
   while (fs.existsSync(path.join(dir, `shop-${stamp}.db`))) stamp += "b";
   const dbFile = `shop-${stamp}.db`;
-  const xlsxFile = `qasim-hardware-${stamp}.xlsx`;
+  const xlsxFile = `meezan-hardware-${stamp}.xlsx`;
   const dbPath = path.join(dir, dbFile);
   // VACUUM INTO writes a clean, consistent copy even while bills are being saved.
   db.exec(`VACUUM INTO '${dbPath.replace(/'/g, "''")}'`);

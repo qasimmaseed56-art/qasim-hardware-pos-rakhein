@@ -6,6 +6,8 @@ import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { listCategories, listProducts } from "@/lib/services/products";
+import { belowZeroSales } from "@/lib/services/sales";
+import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import LiveSearch from "@/components/LiveSearch";
 
@@ -22,11 +24,13 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   const products = listProducts(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive, section });
   const showCost = can(user.role, "product.view_cost");
   const manage = can(user.role, "product.manage");
+  // Owner: bills made below zero stock (with the Cashier's or Owner's reason), so the stock can be fixed later.
+  const belowZero = can(user.role, "stock.adjust") ? belowZeroSales(db, user).filter((r) => r.stockNow < 0 || sp.belowzero === "all") : [];
   return (
     <div className="max-w-7xl">
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <h1 className="page-title !mb-0 me-auto">{tr("products")}</h1>
-        {manage && <Link href="/labels" className="btn-light">{tr("printLabels")}</Link>}
+        {can(user.role, "label.print") && <Link href="/labels" className="btn-light">{tr("printLabels")}</Link>}
         {manage && <Link href="/products/import" className="btn-light">{tr("csvImport")}</Link>}
         {manage && <Link href={section ? `/products/new?section=${section}` : "/products/new"} className="btn-primary"><Icon name="plus" className="size-4" />{tr("newProduct")}</Link>}
       </div>
@@ -42,6 +46,29 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           );
         })}
       </div>
+      {belowZero.length > 0 && (
+        <div id="below-zero" className="card !p-0 mb-4 overflow-x-auto border-amber-300">
+          <div className="px-5 pt-4 pb-2">
+            <h2 className="section-title text-amber-900">{tr("belowZeroTitle")}</h2>
+            <p className="text-sm text-slate-600">{tr("belowZeroInfo")}</p>
+          </div>
+          <table className="table">
+            <thead><tr><th>{tr("dateTime")}</th><th>{tr("product")}</th><th className="text-end">{tr("stock")}</th><th>{tr("reason")}</th><th>{tr("by")}</th><th></th></tr></thead>
+            <tbody>
+              {belowZero.map((r, i) => (
+                <tr key={i}>
+                  <td className="text-sm">{formatDateTime(r.created_at)}<div><Link className="link text-xs" href={`/bills/${r.saleId}`}>{r.billNo}</Link></div></td>
+                  <td>{r.productId ? <Link className="link" href={`/products/${r.productId}`}>{r.productName}</Link> : r.productName}</td>
+                  <td className={`text-end font-semibold ${r.stockNow < 0 ? "text-red-700" : "text-emerald-700"}`}>{r.stockNow}</td>
+                  <td className="text-sm">{r.reason ?? "—"}</td>
+                  <td className="text-sm">{r.user_name}</td>
+                  <td>{r.stockNow < 0 ? <Badge color="red">{tr("belowZeroStill")}</Badge> : <Badge color="green">{tr("belowZeroFixed")}</Badge>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <form className="flex flex-wrap gap-2 mb-4 items-center">
         <LiveSearch placeholder={tr("productSearchPh")} />
         <select name="category" defaultValue={category} className="input !w-56">

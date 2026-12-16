@@ -33,7 +33,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         {!p.active && <Badge color="red">{tr("inactive")}</Badge>}
         <Badge color={SECTION_META[p.section].badge}><Icon name={SECTION_META[p.section].icon} className="size-3.5" />{tr(SECTION_META[p.section].label)}</Badge>
         {p.is_dummy ? <Badge>{tr("dummy")}</Badge> : null}
-        {manage && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
+        {can(user.role, "label.print") && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
         {manage && !edit && <a href={`?edit=1`} className="btn-light"><Icon name="edit" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("edit")}</a>}
       </div>
 

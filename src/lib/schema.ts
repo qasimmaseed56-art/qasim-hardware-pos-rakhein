@@ -1,6 +1,6 @@
 // Generated from the SQL below. Keep schema changes here.
 export const SCHEMA_SQL = `
--- Qasim Hardware POS - database schema (SQLite)
+-- Meezan Hardware and Paint Store POS - database schema (SQLite)
 -- All money is stored as INTEGER paisa (1 rupee = 100 paisa) to avoid floating-point errors.
 -- Quantities are stored as REAL because units like feet/meter/kg can be fractional.
 
@@ -388,4 +388,18 @@ CREATE TABLE IF NOT EXISTS supplier_return_items (
   unit_cost    INTEGER NOT NULL,
   line_total   INTEGER NOT NULL
 );
+
+-- Barcode label prints (owner's decision, 16 Dec 2026). Every print is recorded. kind = 'new' when the code or the
+-- printed price differs from the product's last printed label (Owner only), 'reprint' when it is the same label again.
+CREATE TABLE IF NOT EXISTS label_prints (
+  id          INTEGER PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  product_id  INTEGER NOT NULL REFERENCES products(id),
+  code        TEXT NOT NULL,
+  price       INTEGER,            -- NULL when printed without a price
+  copies      INTEGER NOT NULL CHECK (copies > 0),
+  kind        TEXT NOT NULL CHECK (kind IN ('new','reprint'))
+);
+CREATE INDEX IF NOT EXISTS idx_label_prints_product ON label_prints(product_id, id);
 `;

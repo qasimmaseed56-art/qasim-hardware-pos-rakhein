@@ -59,7 +59,8 @@ describe("sale and profit (spec 13.1)", () => {
     const pid = product("A4", 10, 20, 1);
     const input = { items: [{ productId: pid, quantity: 2 }], discount: 0, customerId: null, payments: [{ method: "cash" as const, amount: 4000 }] };
     expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn() })).toThrow(/Stock kam hai/);
-    completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true });
+    expect(() => completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true })).toThrow(/wajah/);
+    completeSale(db, cashier, { ...input, clientTxnId: txn(), allowNegativeStock: true, negativeStockReason: "stock came, not entered yet" });
     expect(getProduct(db, owner, pid)!.quantity).toBe(-1);
   });
 
@@ -114,7 +115,7 @@ describe("stock and Total Mall", () => {
     product("P", 500, 600, 100);
     product("T", 800, 900, 50);
     expect(totalMall(db, owner).total).toBe(9000000); // Rs 90,000
-    expect(totalMall(db, cashier).total).toBe(9000000);
+    expect(() => totalMall(db, cashier)).toThrow(/ijazat/); // final role rule: Owner only
   });
 
   it("manual adjustment needs a reason", () => {

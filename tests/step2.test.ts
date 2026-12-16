@@ -129,7 +129,7 @@ describe("expenses (SRS FR-30)", () => {
     const { db, owner, cashier, product } = setup();
     const pid = product("X1", 100, 200, 10);
     completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 5 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 100000 }] });
-    addExpense(db, cashier, { category: "tea", amount: 15000 });
+    addExpense(db, cashier, { category: "tea", amount: 15000, note: "tea for customers" });
     addExpense(db, owner, { category: "electricity", amount: 300000, method: "bank" });
     const wrong = addExpense(db, owner, { category: "transport", amount: 5000 });
     expect(() => addExpense(db, owner, { category: "other", amount: 100 })).toThrow(/note/);

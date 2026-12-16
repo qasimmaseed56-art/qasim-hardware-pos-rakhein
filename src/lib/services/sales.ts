@@ -21,7 +21,9 @@ export type SaleInput = {
   customerId: number | null;                 // null = walk-in
   payments: { method: PaymentMethod; amount: number }[]; // amounts handed over (paisa)
   dueDays?: number | null;                   // for udhaar
-  allowNegativeStock?: boolean;              // Owner only
+  allowNegativeStock?: boolean;              // after the stock warning (Owner and Cashier)
+  /** Required with allowNegativeStock when stock is short: why the bill is made anyway. The Owner sees these sales. */
+  negativeStockReason?: string | null;
   /**
    * Present when the bill was made while the device had no connection and is being synced now.
    * The sale already happened, so it is recorded with the time and prices shown to the customer,
@@ -132,6 +134,11 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       if (p.quantity < qty) shortages.push({ name: p.name, available: p.quantity, requested: qty });
       lines.push({ p, qty, total: lineTotal(p.sale_price, qty) });
     }
+    // Owner's decision (16 Dec 2026): selling below zero stock needs the warning and a written reason.
+    const negReason = typeof input.negativeStockReason === "string" ? input.negativeStockReason.trim().slice(0, 300) : "";
+    if (shortages.length && !offline && allowNegative && negReason.length < 3) {
+      throw new UserError("Zero stock par bill banane ki wajah likhna zaroori hai.", "NEGATIVE_STOCK_REASON", shortages);
+    }
     if (shortages.length && !allowNegative) {
       const canOverride = can(actor.role, "sale.allow_negative_stock");
       throw new UserError(
@@ -195,7 +202,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       const balance = round3(l.p.quantity - l.qty);
       updQty.run(balance, now, l.p.id);
       insMove.run(l.p.id, now, -l.qty, balance, billNo,
-        balance < 0 ? (offline ? "Offline bill synced with short stock" : "Owner approved negative stock") : offline ? "Offline bill" : null, actor.id);
+        balance < 0 ? (offline ? "Offline bill synced with short stock" : `Sold below zero stock: ${negReason}`) : offline ? "Offline bill" : null, actor.id);
     }
 
     // Record what was actually kept: change is taken out of the cash amount.
@@ -215,7 +222,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     }
 
     if (shortages.length) {
-      audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`, after: shortages });
+      audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`,
+        reason: offline ? undefined : negReason, after: shortages });
     }
     if (offline) {
       audit(db, { userId: actor.id, action: "sale.offline_sync", target: `sale:${saleId}`, after: { createdAt, prices: offline.prices } });
@@ -281,7 +289,7 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
 
 /** One money or record event on a bill, for the bill page's "payment history" and "edit / cancel record". */
 export type SaleHistoryRow = {
-  at: string; kind: "sale_payment" | "khata_payment" | "return_cut" | "edited_into" | "edited_from" | "cancelled";
+  at: string; kind: "sale_payment" | "khata_payment" | "return_cut" | "edited_into" | "edited_from" | "edit_chain" | "cancelled";
   amount: number; method: string | null; by: string | null; note: string | null; ref: string | null; refId: number | null;
 };
 
@@ -326,6 +334,31 @@ export function saleHistory(db: DB, actor: Actor, saleId: number): SaleHistoryRo
   if (next) {
     const log = editLog(saleId);
     rows.push({ at: log?.created_at ?? s.cancelled_at ?? s.created_at, kind: "edited_into", amount: 0, method: null, by: log?.by ?? s.cancelled_by_name, note: log?.reason ?? null, ref: next.bill_no, refId: next.id });
+  }
+  // The rest of the edit chain (earlier and later edits of the same bill), so the original bill and every edit are
+  // visible from any bill in the chain.
+  const prevOf = db.prepare("SELECT edited_from FROM sales WHERE id = ?");
+  const nextOf = db.prepare("SELECT id FROM sales WHERE edited_from = ?");
+  const billNo = db.prepare("SELECT bill_no FROM sales WHERE id = ?");
+  const hop = (oldId: number, newId: number) => {
+    const log = editLog(oldId);
+    const o = billNo.get(oldId) as { bill_no: string } | undefined;
+    const n = billNo.get(newId) as { bill_no: string } | undefined;
+    rows.push({ at: log?.created_at ?? "", kind: "edit_chain", amount: 0, method: null, by: log?.by ?? null, note: log?.reason ?? null,
+      ref: `${o?.bill_no ?? ""} → ${n?.bill_no ?? ""}`, refId: newId });
+  };
+  const seen = new Set<number>([saleId]);
+  for (let cur = s.edited_from; cur && !seen.has(cur);) {
+    seen.add(cur);
+    const p = (prevOf.get(cur) as { edited_from: number | null } | undefined)?.edited_from ?? null;
+    if (p) hop(p, cur);
+    cur = p;
+  }
+  for (let cur = next?.id; cur && !seen.has(cur);) {
+    seen.add(cur);
+    const n = (nextOf.get(cur) as { id: number } | undefined)?.id;
+    if (n) hop(cur, n);
+    cur = n;
   }
   // An edit cancels the old bill with reason "Edit: …"; that cancel is already shown as the edit, so skip it.
   if (s.status === "cancelled" && !next) {
@@ -392,6 +425,11 @@ export function listSales(db: DB, actor: Actor, opts: SaleListFilter = {}): Sale
 export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string) {
   assertCan(actor.role, "sale.cancel");
   if (!reason?.trim()) throw new UserError("Bill cancel karne ki wajah likhna zaroori hai.");
+  voidSale(db, actor, saleId, reason);
+}
+
+/** Marks a bill cancelled, puts stock back and reverses its money. Callers check the permission and the reason. */
+function voidSale(db: DB, actor: Actor, saleId: number, reason: string) {
   db.transaction(() => {
     const s = db.prepare("SELECT * FROM sales WHERE id = ?").get(saleId) as
       { id: number; bill_no: string; status: string; credit_paid: number; customer_id: number } | undefined;
@@ -433,9 +471,9 @@ export function cancelSale(db: DB, actor: Actor, saleId: number, reason: string)
 }
 
 
-/** What the New Bill screen needs to open a saved bill for editing (Owner). */
+/** What the New Bill screen needs to open a saved bill for editing (Owner or Cashier, with a reason). */
 export function saleForEdit(db: DB, actor: Actor, saleId: number, today = localDate()) {
-  assertCan(actor.role, "sale.cancel");
+  assertCan(actor.role, "sale.edit");
   const s = db.prepare("SELECT * FROM sales WHERE id = ?").get(saleId) as
     { id: number; bill_no: string; status: string; section: string; customer_id: number; discount: number; due_date: string | null; credit_paid: number } | undefined;
   if (!s) throw new UserError("Bill nahi mila.");
@@ -457,23 +495,61 @@ export function saleForEdit(db: DB, actor: Actor, saleId: number, today = localD
   };
 }
 
+/** A bill edit needs a real written reason, not a blank or one or two characters. */
+export const EDIT_REASON_MIN = 3;
+
 /**
- * Owner edits a saved bill (owner's request, 15 Dec 2026). Nothing is overwritten: in one step the old bill is
+ * Owner or Cashier edits a saved bill (owner's requests, 15 and 16 Dec 2026). A written reason is mandatory; who
+ * edited and when are recorded automatically (audit log + the old bill's cancelled_by / cancelled_at). Nothing is overwritten: in one step the old bill is
  * cancelled (stock back, its money reversed, reason kept) and a new bill is saved with the corrected items and payment,
  * linked to the old one. Items that stay keep their old price. Stock, khata and reports all follow the normal rules.
  */
 export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput, reason: string): SaleResult {
-  assertCan(actor.role, "sale.cancel");
-  if (!reason?.trim()) throw new UserError("Bill edit karne ki wajah likhna zaroori hai.");
+  assertCan(actor.role, "sale.edit");
+  if (typeof reason !== "string" || reason.trim().length < EDIT_REASON_MIN) throw new UserError("Bill edit karne ki wajah likhna zaroori hai.");
   const dup = db.prepare("SELECT id FROM sales WHERE client_txn_id = ?").get(input.clientTxnId) as { id: number } | undefined;
   if (dup) return { ...summarize(db, dup.id), duplicate: true };
   return db.transaction(() => {
     const old = db.prepare("SELECT bill_no, section FROM sales WHERE id = ?").get(saleId) as { bill_no: string; section: string } | undefined;
     if (!old) throw new UserError("Bill nahi mila.");
-    cancelSale(db, actor, saleId, `Edit: ${reason.trim()}`);
+    voidSale(db, actor, saleId, `Edit: ${reason.trim()}`);
     const r = completeSale(db, actor, { ...input, section: parseSection(old.section, "A"), quotationId: null, offline: null, editOf: saleId });
     db.prepare("UPDATE sales SET edited_from = ? WHERE id = ?").run(saleId, r.saleId);
     audit(db, { userId: actor.id, action: "sale.edit", target: `sale:${saleId}`, reason: reason.trim(), before: { billNo: old.bill_no }, after: { billNo: r.billNo, saleId: r.saleId } });
     return r;
   })();
+}
+
+export type BelowZeroRow = {
+  saleId: number; billNo: string; created_at: string; user_name: string; reason: string | null;
+  productId: number; productName: string; requested: number; available: number; stockNow: number;
+};
+
+/**
+ * Bills made below zero stock (after the warning, with a reason), newest first, so the Owner can count and fix the
+ * stock later (owner's decision, 16 Dec 2026). stockNow < 0 means the item still needs a stock correction.
+ */
+export function belowZeroSales(db: DB, actor: Actor, limit = 100): BelowZeroRow[] {
+  assertCan(actor.role, "stock.adjust");
+  const rows = db.prepare(
+    `SELECT a.created_at, a.reason, a.after, a.target, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.action IN ('sale.negative_stock', 'sale.offline_negative_stock') ORDER BY a.id DESC LIMIT ?`,
+  ).all(limit) as { created_at: string; reason: string | null; after: string | null; target: string; user_name: string | null }[];
+  const out: BelowZeroRow[] = [];
+  for (const r of rows) {
+    const saleId = Number(r.target.replace("sale:", ""));
+    const sale = db.prepare("SELECT bill_no FROM sales WHERE id = ?").get(saleId) as { bill_no: string } | undefined;
+    let short: { name: string; available: number; requested: number }[] = [];
+    try { short = JSON.parse(r.after ?? "[]"); } catch { short = []; }
+    for (const sh of short) {
+      const item = db.prepare(
+        "SELECT i.product_id, p.quantity FROM sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = ? AND (p.name = ? OR i.product_name = ?) LIMIT 1",
+      ).get(saleId, sh.name, sh.name) as { product_id: number; quantity: number } | undefined;
+      out.push({
+        saleId, billNo: sale?.bill_no ?? "", created_at: r.created_at, user_name: r.user_name ?? "", reason: r.reason,
+        productId: item?.product_id ?? 0, productName: sh.name, requested: sh.requested, available: sh.available, stockNow: item?.quantity ?? 0,
+      });
+    }
+  }
+  return out;
 }

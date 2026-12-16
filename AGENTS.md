@@ -22,5 +22,6 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
   Where they differ, follow the decisions listed in `docs/README.md`.
 * The AI assistant (Phase 3) must do exactly what [`docs/AI-ACTIONS-SPEC.md`](docs/AI-ACTIONS-SPEC.md) lists, and nothing outside it:
   answer at once for read-only questions, show a full draft and wait for "Haan" before changing money or stock,
-  ask when names/sizes are similar, never show purchase price / profit / Total Mall to a Cashier, and log every action.
+  ask when names/sizes are similar, never show Total Mall to a Cashier (profit and purchase price may be shown: final role
+  decision, 16 Dec 2026, see `docs/README.md`), and log every action.
 * Business rules live in `src/lib/services/` and permissions in `src/lib/permissions.ts`; screens and the AI must both go through them.

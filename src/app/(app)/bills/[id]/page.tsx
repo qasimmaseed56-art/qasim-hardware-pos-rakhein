@@ -17,7 +17,9 @@ import { billText } from "@/lib/share";
 /**
  * One bill, laid out like an invoice (owner's request, 16 Dec 2026): the bill number on top, a header with
  * customer / date / cashier / due date, the items table, a payment summary (paid, remaining, due date), the payment
- * history, the edit and cancel record, and every action in one row. Cost and profit are shown to the Owner only.
+ * history, the full edit and cancel record (who, when, why), and every action in one row. Cost and profit are shown to
+ * whoever has product.view_cost (Owner and Cashier). Editing needs sale.edit (Owner and Cashier, reason required);
+ * cancelling needs sale.cancel (Owner only).
  */
 export default async function BillPage({ params, searchParams }: PageProps<"/bills/[id]">) {
   const user = await requireUser("sale.view");
@@ -29,7 +31,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
   const returns = listReturnsForSale(db, user, sale.id);
   const history = saleHistory(db, user, sale.id);
   const money = history.filter((h) => h.kind === "sale_payment" || h.kind === "khata_payment" || h.kind === "return_cut");
-  const record = history.filter((h) => h.kind === "edited_from" || h.kind === "edited_into" || h.kind === "cancelled");
+  const record = history.filter((h) => h.kind === "edited_from" || h.kind === "edited_into" || h.kind === "edit_chain" || h.kind === "cancelled");
 
   const section = SECTION_META[parseSection(sale.section, "A")];
   const live = sale.status === "completed";
@@ -44,7 +46,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
     : sale.paid_amount > 0 ? { label: tr("payPartial"), tone: "amber" }
     : { label: tr("payCredit"), tone: "red" };
   const itemsProfit = sale.items.reduce((a, i) => a + (i.profit ?? 0), 0);
-  const canEdit = live && can(user.role, "sale.cancel") && returns.length === 0 && sale.credit_paid === 0;
+  const canEdit = live && can(user.role, "sale.edit") && returns.length === 0 && sale.credit_paid === 0;
   const canCollect = remaining > 0 && !sale.is_walkin && can(user.role, "khata.receive_payment");
 
   return (
@@ -93,7 +95,9 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
           <Fact icon="calendar" label={tr("dateTime")}>{formatDateTime(sale.created_at)}</Fact>
           <Fact icon="user" label={tr("madeBy")}>{sale.user_name}</Fact>
           <Fact icon="clock" label={tr("dueDateLabel")}>
-            {sale.credit_amount > 0 && sale.due_date ? <span dir="ltr">{sale.due_date}</span> : <span className="text-slate-400">—</span>}
+            {/* Owner's request (16 Dec 2026): a fully paid bill says "Paid" here instead of an empty due date. */}
+            {live && remaining === 0 ? <span className="text-emerald-700">{tr("paidWord")}</span>
+              : remaining > 0 && sale.due_date ? <span dir="ltr">{sale.due_date}</span> : <span className="text-slate-400">—</span>}
             {lateDays > 0 && <div className="mt-0.5"><Badge color="red">{tr("overdueBadge", { n: lateDays })}</Badge></div>}
           </Fact>
         </dl>
@@ -288,7 +292,8 @@ function Row({ label, children }: { label: React.ReactNode; children: React.Reac
 function RecordItem({ h, tr }: { h: SaleHistoryRow; tr: ReturnType<typeof makeT> }) {
   const tone = h.kind === "cancelled" ? "bg-red-500" : "bg-brand-500";
   const title = h.kind === "edited_from" ? tr("histEditedFrom", { no: h.ref ?? "" })
-    : h.kind === "edited_into" ? tr("histEditedInto", { no: h.ref ?? "" }) : tr("histCancelled");
+    : h.kind === "edited_into" ? tr("histEditedInto", { no: h.ref ?? "" })
+    : h.kind === "edit_chain" ? tr("histEditChain", { no: h.ref ?? "" }) : tr("histCancelled");
   return (
     <li className="flex gap-3">
       <span className={`mt-1.5 size-2 shrink-0 rounded-full ${tone}`} />

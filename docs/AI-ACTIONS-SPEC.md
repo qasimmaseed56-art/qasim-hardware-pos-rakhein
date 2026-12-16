@@ -1,5 +1,11 @@
 # AI Basic Actions — Phase 3 requirements (owner's own text)
 
+> **Note (final role decision, 16 Dec 2026):** only two roles exist, Owner and Cashier. The Cashier **may** see profit
+> and purchase price, but **not** Total Mall, and cannot change prices, adjust stock, do supplier purchases / payments or
+> open settings / users / backup. Where the lines below say profit or purchase price is hidden from the Cashier, follow
+> `src/lib/permissions.ts` and [README.md](README.md) instead.
+
+
 > Status: **not built yet — planned for Phase 3, after the current SRS steps** (Paints, backup, reports).
 > Given by the shop owner on 14 Dec 2026, to be added to the specification. The text below is kept
 > exactly as the owner wrote it. It works together with the original blueprint

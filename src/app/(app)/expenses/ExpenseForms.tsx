@@ -9,7 +9,7 @@ import { Icon } from "@/components/Icon";
 
 const METHODS = ["cash", "bank", "easypaisa", "jazzcash", "card"];
 
-export function AddExpenseForm({ categories }: { categories: string[] }) {
+export function AddExpenseForm({ categories, noteRequired = false }: { categories: string[]; noteRequired?: boolean }) {
   const [state, action, pending] = useActionState(addExpenseAction, null);
   const tr = useT();
   return (
@@ -31,7 +31,7 @@ export function AddExpenseForm({ categories }: { categories: string[] }) {
           {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
         </select>
       </div>
-      <input name="note" className="input" placeholder={tr("expenseNote")} />
+      <input name="note" className="input" placeholder={noteRequired ? tr("expenseReasonRequired") : tr("expenseNote")} required={noteRequired} minLength={noteRequired ? 3 : undefined} />
       <ErrorBox error={state && !state.ok ? state.error : null} />
       {state?.ok && <div className="text-green-700 font-semibold"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("expenseSaved")}</div>}
       <button className="btn-primary w-full" disabled={pending}>{pending ? tr("saving") : tr("save")}</button>
