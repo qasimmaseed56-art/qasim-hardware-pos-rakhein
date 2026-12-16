@@ -114,7 +114,7 @@ describe("stock and Total Mall", () => {
     product("P", 500, 600, 100);
     product("T", 800, 900, 50);
     expect(totalMall(db, owner).total).toBe(9000000); // Rs 90,000
-    expect(totalMall(db, cashier).total).toBe(9000000);
+    expect(() => totalMall(db, cashier)).toThrow(/ijazat/); // final role rule: Owner only
   });
 
   it("manual adjustment needs a reason", () => {

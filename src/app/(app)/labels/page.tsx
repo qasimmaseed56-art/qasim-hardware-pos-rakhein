@@ -5,7 +5,7 @@ import { listProducts } from "@/lib/services/products";
 import LabelsClient from "./LabelsClient";
 
 export default async function LabelsPage({ searchParams }: PageProps<"/labels">) {
-  const user = await requireUser("product.manage");
+  const user = await requireUser("stock.browse");
   const tr = makeT(user.language);
   const sp = await searchParams;
   const products = listProducts(getDb(), user).map((p) => ({ id: p.id, name: p.name, code: p.barcode || p.code, price: p.sale_price }));

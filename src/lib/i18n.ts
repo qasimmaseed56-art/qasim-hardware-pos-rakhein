@@ -825,6 +825,7 @@ const D = {
   recordTitle: ["Edit & cancel record", "Edit aur cancel ka record", "ترمیم اور منسوخی کا ریکارڈ"],
   histEditedFrom: ["Made by editing bill {no}", "Bill {no} ko edit kar ke bana", "بل {no} میں ترمیم کر کے بنا"],
   histEditedInto: ["Edited, new bill is {no}", "Edit hua, naya bill {no}", "ترمیم ہوئی، نیا بل {no}"],
+  histEditChain: ["Bill edited: {no}", "Bill edit hua: {no}", "بل میں ترمیم: {no}"],
   histCancelled: ["Bill cancelled", "Bill cancel hua", "بل منسوخ ہوا"],
   recordNone: ["Not edited or cancelled.", "Na edit hua, na cancel.", "نہ ترمیم ہوئی، نہ منسوخی۔"],
   receivePaymentBtn: ["Receive payment", "Paise wasool karein", "رقم وصول کریں"],

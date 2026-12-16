@@ -26,7 +26,7 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
   }
   // Owner's request (15 Dec 2026): /sale?edit=ID opens a saved bill to correct it.
   let editing: ReturnType<typeof saleForEdit> | null = null;
-  if (typeof sp.edit === "string" && sp.edit && can(user.role, "sale.cancel")) {
+  if (typeof sp.edit === "string" && sp.edit && can(user.role, "sale.edit")) {
     try { editing = saleForEdit(db, user, Number(sp.edit)); } catch (e) { if (e instanceof UserError) quoteError = e.message; else throw e; }
   }
   const section = editing ? editing.section : fromQuote ? fromQuote.section : parseSection(sp.section, "A");

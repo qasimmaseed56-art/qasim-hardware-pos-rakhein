@@ -59,7 +59,8 @@ export function slowStock(db: DB, actor: Actor, days = 60, section?: Section, to
             (SELECT MAX(s.local_date) FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE i.product_id = p.id AND s.status = 'completed') AS last_sold
      FROM products p WHERE p.active = 1 AND p.quantity > 0${section ? " AND p.section = ?" : ""}`,
   ).all(...(section ? [section] : [])) as { id: number; name: string; code: string; unit: string; quantity: number; purchase_price: number; last_sold: string | null }[];
-  const showCost = can(actor.role, "product.view_cost");
+  // Money stuck in stock is a part of Total Mall, so it follows total_mall.view (Owner only), not product.view_cost.
+  const showCost = can(actor.role, "total_mall.view");
   return rows
     .filter((r) => !r.last_sold || r.last_sold < since)
     .map((r) => {

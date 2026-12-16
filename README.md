@@ -28,7 +28,7 @@ Open **http://localhost:3000**. The login screen has two buttons, **Owner** and 
 | Login | Username | Starting password | Opens |
 |---|---|---|---|
 | Owner | `owner` | `owner123` | Owner dashboard: whole shop, charts, profit, settings |
-| Cashier | `cashier` | `cashier123` | Runs the shop: everything except bill cancel/edit, reopening a day, settings, passwords and backup |
+| Cashier | `cashier` | `cashier123` | Bills, payments, udhaar, returns, day-closing cash count; sees stock, profit and purchase price (cannot change them) |
 
 **Change both passwords right away.** The Owner dashboard shows a yellow reminder until you do.
 Owner: *Settings → Users → Set password* next to the Cashier (and *Change your password* for the Owner's own).
@@ -64,25 +64,37 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 
 ## 2. Users and roles
 
-* **Owner** manages everything. **Cashier** runs the shop day to day when the Owner is away (owner's decision, 16 Dec 2026).
-  Each logs in with their own password.
+**Final role decision (owner, 16 Dec 2026): only two roles, Admin/Owner and Cashier.** There are no Manager,
+Storekeeper or Accountant roles.
+
+* **Owner** can do everything. **Cashier** makes bills and handles money at the counter. Each logs in with their own password.
 * More cashiers: **Settings → New user**, role **Cashier**. The Owner can set a new password for any login from Settings.
 * Permissions are checked on the server for every action (`src/lib/permissions.ts`), not just by hiding buttons.
-  The Owner-only list is `OWNER_ONLY` in that file; everything else the Cashier can do too.
+  The Cashier gets exactly `CASHIER_PERMISSIONS` in that file; everything else (`OWNER_ONLY`) is for the Owner only.
+* No one can permanently delete a bill or any financial record. A wrong bill is edited (with a reason) or cancelled
+  (Owner, with a reason); the old bill always stays, marked and linked.
 
 | | Owner | Cashier |
 |---|---|---|
-| Make bills, receive payments, khata wasooli, print receipt, returns | ✅ | ✅ |
-| Dashboard with shop-wide charts, today's details, month profit | ✅ | ✅ |
-| Bills screen (all bills): send on WhatsApp, copy, print / PDF | ✅ | ✅ |
-| Reports and profit, Day Closing, Expenses, Total Mall | ✅ | ✅ |
-| Products & Stock, Paint shades, add / edit products, prices, adjust stock, import | ✅ | ✅ |
-| Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ✅ |
-| Profit panel on the New Sale screen and on each bill | ✅ | ✅ |
+| Make, hold and print bills; quotations | ✅ | ✅ |
+| Payments: cash, Easypaisa, JazzCash, card, bank, split payment | ✅ | ✅ |
+| Give udhaar and receive udhaar (khata) payments | ✅ | ✅ |
+| Customer returns, exchanges and refunds | ✅ | ✅ |
+| Count cash at day closing | ✅ | ✅ |
+| See stock quantity (Products & Stock, Paint shades), print barcode labels | ✅ | ✅ |
+| See profit (bill profit panel, bill page, dashboard, reports) | ✅ | ✅ |
+| See purchase price | ✅ | ✅ (cannot change it) |
+| Edit a saved bill — written reason required; who and when recorded automatically; original bill and full edit history stay visible | ✅ | ✅ |
+| Expenses | ✅ | ✅ |
 | Sell below zero stock (after a warning) | ✅ | ✅ |
-| Cancel or edit a saved bill (with reason) | ✅ | ❌ |
+| Change purchase price or sale price, special rates | ✅ | ❌ |
+| Add / edit / deactivate / import products, paint formulas | ✅ | ❌ |
+| Adjust stock | ✅ | ❌ |
+| Supplier purchases, receiving, supplier payments and returns | ✅ | ❌ |
+| Total Mall (and any stock value at purchase price) | ✅ | ❌ |
+| Cancel a saved bill (with reason) | ✅ | ❌ |
 | Reopen a closed day | ✅ | ❌ |
-| Settings, logins and passwords | ✅ | ❌ |
+| Settings, users / logins and passwords | ✅ | ❌ |
 | Backup, full Excel download, Google Drive, restore | ✅ | ❌ |
 
 ## 3. Dummy data → real data
@@ -149,6 +161,8 @@ npm run lint
 The tests cover the acceptance checks from the spec (section 13.1): the Rs 5,000 / 6,000 / 300 discount example
 (customer pays 5,700, profit 700), stock decrease, idempotent bills,
 due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only cancellation with stock restore, CSV import validation,
+the final Owner / Cashier rules (`tests/roles.test.ts`: Cashier sees profit and purchase price, edits a bill only with a reason,
+cannot change prices, adjust stock, do supplier purchases/payments, see Total Mall, open settings/users/backup or delete anything),
 purchase receiving / supplier payables / returns, and offline bills syncing once without duplicates.
 
 ## 6. What is in this version
@@ -161,8 +175,9 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Products & Stock**: add/edit/deactivate, units, categories, low-stock warning, Owner stock adjustment with reason, full stock history, CSV import.
 * **Customers / Khata**: balances, *Aaj kis se lena hai* list (stays until paid), partial payments applied to the oldest bill first,
   ageing 0–30/31–60/61–90/90+, printable statement, ready reminder message to copy into WhatsApp.
-* **Saved bills**: search, view, reprint, Owner cancel with reason (stock restored once, refund recorded, audit log).
-* **Reports**: today / 7 days / this month / custom; sales, discount, udhaar given/received, money by payment method; profit for Owner only.
+* **Saved bills**: search, view, reprint, Owner cancel with reason (stock restored once, refund recorded, audit log);
+  Owner or Cashier edit with a mandatory reason (old bill kept and linked, who / when / why shown in the bill's record).
+* **Reports**: today / 7 days / this month / custom; sales, discount, udhaar given/received, money by payment method; profit for Owner and Cashier.
 * **Total Mall** (Owner only) and **Day closing** (expected vs counted cash).
 
 **Phase 2**

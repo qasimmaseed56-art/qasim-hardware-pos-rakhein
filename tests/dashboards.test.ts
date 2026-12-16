@@ -104,10 +104,13 @@ describe("sending a bill", () => {
   });
 });
 
-describe("Cashier runs the shop (owner's decision, 16 Dec 2026)", () => {
-  it("can do everything except the Owner-only list, and sees every login's bills", async () => {
+describe("Cashier sees every login's bills (owner's decision, 16 Dec 2026)", () => {
+  it("has exactly the Cashier list, the Owner has everything, and the Cashier sees every login's bills", async () => {
     const { can, OWNER_ONLY, PERMISSIONS } = await import("@/lib/permissions");
-    expect([...OWNER_ONLY].sort()).toEqual(["backup.manage", "day_close.reopen", "sale.cancel", "settings.manage", "user.manage"]);
+    expect([...OWNER_ONLY].sort()).toEqual([
+      "backup.manage", "day_close.reopen", "product.import", "product.manage", "purchase.manage", "sale.cancel",
+      "settings.manage", "stock.adjust", "total_mall.view", "user.manage",
+    ]);
     for (const p of PERMISSIONS) {
       expect(can("owner", p)).toBe(true);
       expect(can("cashier", p)).toBe(!OWNER_ONLY.includes(p));
@@ -135,7 +138,7 @@ describe("Edit bill (owner's request, 15 Dec 2026)", () => {
     db.prepare("UPDATE products SET sale_price = 60000 WHERE id = ?").run(a);
 
     expect(saleForEdit(db, owner, old.saleId)).toMatchObject({ billNo: old.billNo, customerId: cid, lines: [{ productId: a, qty: 2, price: 50000 }], payments: [{ method: "cash", amount: 50000 }] });
-    expect(() => saleForEdit(db, cashier, old.saleId)).toThrow(/ijazat/);
+    expect(saleForEdit(db, cashier, old.saleId).billNo).toBe(old.billNo); // Cashier may edit too, with a reason
     expect(() => editSale(db, owner, old.saleId, { clientTxnId: txn(), items: [], discount: 0, customerId: cid, payments: [] }, "")).toThrow(/wajah/);
 
     const r = editSale(db, owner, old.saleId, {

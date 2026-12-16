@@ -222,10 +222,10 @@ describe("Dashboard cards and alerts (FR-01..03)", () => {
     expect(d.payables!.top.some((s) => s.id === sid)).toBe(true);
   });
 
-  it("gives the Cashier the same shop-wide cards as the Owner (owner's decision, 16 Dec 2026)", () => {
+  it("gives the Cashier the shop-wide cards, without supplier payables (final role rule, 16 Dec 2026)", () => {
     const { db, cashier } = setup();
     const d = dashboardData(db, cashier);
-    expect(d.payables).not.toBeNull();
+    expect(d.payables).toBeNull(); // supplier purchases / payments are Owner only
     expect(d.sales).not.toBeNull();
     expect(d.cashInDrawer).not.toBeNull();
     expect(d.lowStock).not.toBeNull();
