@@ -1,4 +1,5 @@
 import { parseSection, SECTION_META } from "@/lib/sections";
+import { SHOP } from "@/lib/shop";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -21,8 +22,9 @@ export default async function QuotationPrint({ params }: PageProps<"/quotation/[
       <div className="mx-auto max-w-[720px] p-6 text-[14px]">
         <div className="flex justify-between items-start border-b-2 border-black pb-3">
           <div>
-            <div className="text-2xl font-bold">QASIM HARDWARE</div>
-            <div>& SANITARY STORE — {SECTION_META[parseSection(q.section, "A")].printName}</div>
+            <div className="text-2xl font-bold">{SHOP.name.toUpperCase()}</div>
+            <div>{SHOP.sub.toUpperCase()} — {SECTION_META[parseSection(q.section, "A")].printName}</div>
+            <div>Ph: {SHOP.phone}</div>
           </div>
           <div className="text-end">
             <div className="text-xl font-bold">QUOTATION / ESTIMATE</div>

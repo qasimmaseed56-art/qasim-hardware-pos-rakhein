@@ -1,4 +1,4 @@
-# Qasim Hardware & Sanitary Store — POS, Stock & Khata
+# Meezan Hardware and Paint Store — POS, Stock & Khata
 
 Browser-based shop software for one hardware & sanitary store: billing (POS), products & stock,
 customer khata (udhaar), purchases & suppliers, receipts, barcode labels, reports, day closing and Total Mall.
