@@ -28,7 +28,7 @@ Open **http://localhost:3000**. The login screen has two buttons, **Owner** and 
 | Login | Username | Starting password | Opens |
 |---|---|---|---|
 | Owner | `owner` | `owner123` | Owner dashboard: whole shop, charts, profit, settings |
-| Cashier | `cashier` | `cashier123` | Cashier dashboard: billing counter, own bills and charts |
+| Cashier | `cashier` | `cashier123` | Runs the shop: everything except bill cancel/edit, reopening a day, settings, passwords and backup |
 
 **Change both passwords right away.** The Owner dashboard shows a yellow reminder until you do.
 Owner: *Settings → Users → Set password* next to the Cashier (and *Change your password* for the Owner's own).
@@ -64,25 +64,26 @@ Your data in `data/shop.db` is kept; new tables are added automatically on start
 
 ## 2. Users and roles
 
-* **Owner** manages everything. **Cashier** does only the counter work. Each logs in with their own password.
+* **Owner** manages everything. **Cashier** runs the shop day to day when the Owner is away (owner's decision, 16 Dec 2026).
+  Each logs in with their own password.
 * More cashiers: **Settings → New user**, role **Cashier**. The Owner can set a new password for any login from Settings.
 * Permissions are checked on the server for every action (`src/lib/permissions.ts`), not just by hiding buttons.
+  The Owner-only list is `OWNER_ONLY` in that file; everything else the Cashier can do too.
 
 | | Owner | Cashier |
 |---|---|---|
-| Make bills, receive payments, khata wasooli, print receipt | ✅ | ✅ |
-| Dashboard | Owner dashboard (shop-wide charts, month profit) | Cashier dashboard (own bills, own sale per hour) |
-| Bills screen: send on WhatsApp, copy, print / PDF | ✅ all bills | ✅ own bills; any bill by searching bill no / customer / phone |
-| Reports, Day Closing, Expenses, shop-wide sale totals | ✅ | ❌ |
-| Products & Stock and Paint shades screens, low-stock alerts | ✅ | ❌ (sees price and stock while billing) |
-| Profit panel on the New Sale screen (cost, sale, profit of the current bill) | ✅ | ❌ (owner's choice; add `sale.view_bill_profit` to Cashier to show it) |
-| See purchase price / profit / Total Mall elsewhere (products, reports) | ✅ | ❌ |
-| Add / edit products, change prices, adjust stock, import | ✅ | ❌ |
-| Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ❌ |
-| Cancel a saved bill (with reason) | ✅ | ❌ |
-| Edit a saved bill (with reason): old bill kept as cancelled, new bill number replaces it, stock and khata corrected | ✅ | ❌ |
-| Sell below zero stock | ✅ (after a warning) | ❌ |
-| Settings and users | ✅ | ❌ |
+| Make bills, receive payments, khata wasooli, print receipt, returns | ✅ | ✅ |
+| Dashboard with shop-wide charts, today's details, month profit | ✅ | ✅ |
+| Bills screen (all bills): send on WhatsApp, copy, print / PDF | ✅ | ✅ |
+| Reports and profit, Day Closing, Expenses, Total Mall | ✅ | ✅ |
+| Products & Stock, Paint shades, add / edit products, prices, adjust stock, import | ✅ | ✅ |
+| Purchases, suppliers, supplier payments/returns, barcode labels | ✅ | ✅ |
+| Profit panel on the New Sale screen and on each bill | ✅ | ✅ |
+| Sell below zero stock (after a warning) | ✅ | ✅ |
+| Cancel or edit a saved bill (with reason) | ✅ | ❌ |
+| Reopen a closed day | ✅ | ❌ |
+| Settings, logins and passwords | ✅ | ❌ |
+| Backup, full Excel download, Google Drive, restore | ✅ | ❌ |
 
 ## 3. Dummy data → real data
 
@@ -141,7 +142,7 @@ npm run lint
 ```
 
 The tests cover the acceptance checks from the spec (section 13.1): the Rs 5,000 / 6,000 / 300 discount example
-(customer pays 5,700, Owner sees profit 700, Cashier sees no cost), stock decrease, idempotent bills,
+(customer pays 5,700, profit 700), stock decrease, idempotent bills,
 due-date reminders, oldest-bill-first payments, Total Mall formula, Owner-only cancellation with stock restore, CSV import validation,
 purchase receiving / supplier payables / returns, and offline bills syncing once without duplicates.
 

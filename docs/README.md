@@ -18,6 +18,11 @@ The software is built from **both** of these documents together (owner's decisio
   items of one section only. Existing items whose category looks electrical (wire, cable, switch, light, bulb, bijli) were
   moved to Electric once; the section of any item can be changed on its edit page.
 * The side menu is grouped (Make a bill · Shop · Accounts · Settings) so no screen appears twice.
+* **Cashier runs the shop** (owner's decision, 16 Dec 2026): the Owner is not always there, so the Cashier can do
+  everything, profit, purchase price, reports and Total Mall included. Only cancelling or editing a saved bill, reopening a
+  closed day, settings, logins / passwords and backup / restore stay with the Owner (`OWNER_ONLY` in
+  `src/lib/permissions.ts`). Where AI-ACTIONS-SPEC.md says the AI must hide profit / purchase price / Total Mall from a
+  Cashier, the AI follows these same permissions instead.
 * Backup will be both: the database file (for full restore) and Excel sheets (for viewing) on Google Drive.
 
 ## Build order

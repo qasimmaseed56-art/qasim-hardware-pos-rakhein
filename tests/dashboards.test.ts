@@ -82,7 +82,7 @@ describe("dashboard charts", () => {
     expect(days).toHaveLength(14);
     expect(days[13].sales).toBe(300000);
     expect(days[13].profit).toBe(120000);
-    expect(() => salesByDay(db, cashier, 14)).toThrow(/ijazat/);
+    expect(salesByDay(db, cashier, 14)[13].profit).toBe(120000);
     expect(topItems(db, owner, 7, 5)[0]).toMatchObject({ id: pid, amount: 300000, qty: 3 });
     expect(Object.fromEntries(moneyMix(db, owner, 7).map((m) => [m.key, m.amount]))).toEqual({ cash: 100000, easypaisa: 100000, udhaar: 100000 });
   });
@@ -104,21 +104,19 @@ describe("sending a bill", () => {
   });
 });
 
-describe("Cashier sees only counter work (owner's decision, 15 Dec 2026)", () => {
-  it("has no reports, day closing, expenses or stock screens, and lists only their own bills unless searching", async () => {
-    const { can } = await import("@/lib/permissions");
-    for (const p of ["report.basic", "day_close.create", "expense.manage", "stock.browse", "sale.view_all", "sale.view_bill_profit"] as const) {
-      expect(can("cashier", p)).toBe(false);
+describe("Cashier runs the shop (owner's decision, 16 Dec 2026)", () => {
+  it("can do everything except the Owner-only list, and sees every login's bills", async () => {
+    const { can, OWNER_ONLY, PERMISSIONS } = await import("@/lib/permissions");
+    expect([...OWNER_ONLY].sort()).toEqual(["backup.manage", "day_close.reopen", "sale.cancel", "settings.manage", "user.manage"]);
+    for (const p of PERMISSIONS) {
       expect(can("owner", p)).toBe(true);
-    }
-    for (const p of ["sale.create", "sale.view", "product.view", "customer.view", "customer.create", "khata.receive_payment", "sale.return"] as const) {
-      expect(can("cashier", p)).toBe(true);
+      expect(can("cashier", p)).toBe(!OWNER_ONLY.includes(p));
     }
     const { db, owner, cashier, product } = setup();
     const pid = product("C1", 100, 200, 10);
     const mine = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 20000 }] });
     const owners = completeSale(db, owner, { clientTxnId: txn(), items: [{ productId: pid, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 20000 }] });
-    expect(listSales(db, cashier, {}).map((r) => r.id)).toEqual([mine.saleId]);
+    expect(listSales(db, cashier, {}).map((r) => r.id).sort()).toEqual([mine.saleId, owners.saleId].sort());
     expect(listSales(db, cashier, { q: owners.billNo }).map((r) => r.id)).toEqual([owners.saleId]);
     expect(listSales(db, owner, {}).map((r) => r.id).sort()).toEqual([mine.saleId, owners.saleId].sort());
   });

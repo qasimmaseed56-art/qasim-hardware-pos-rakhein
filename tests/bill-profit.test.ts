@@ -21,10 +21,10 @@ describe("profit panel on the New Sale screen", () => {
     expect(b.profitAfterDiscount).toBe(-5000);
   });
 
-  it("is for the owner only now that the cashier has a separate login, and cashier cannot see costs elsewhere", () => {
+  it("is shown to the Owner and the Cashier (owner's decision, 16 Dec 2026: the Cashier runs the shop)", () => {
     expect(can("owner", "sale.view_bill_profit")).toBe(true);
-    expect(can("cashier", "sale.view_bill_profit")).toBe(false);
-    expect(can("cashier", "product.view_cost")).toBe(false);
-    expect(can("cashier", "report.profit")).toBe(false);
+    expect(can("cashier", "sale.view_bill_profit")).toBe(true);
+    expect(can("cashier", "product.view_cost")).toBe(true);
+    expect(can("cashier", "report.profit")).toBe(true);
   });
 });

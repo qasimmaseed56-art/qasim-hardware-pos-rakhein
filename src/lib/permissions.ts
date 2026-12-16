@@ -1,5 +1,5 @@
 // Role-based permissions. Every server action checks these; hiding a button is never enough.
-// The shop has an Owner login (manages everything) and a separate Cashier login (counter work only),
+// The shop has an Owner login (manages everything) and a separate Cashier login (runs the shop day to day),
 // each with its own password. More cashiers can be added from Settings and get the set below.
 
 export type Role = "owner" | "cashier";
@@ -35,22 +35,21 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 
+/** Things only the Owner can do. Everything else the Cashier can do too. */
+export const OWNER_ONLY: readonly Permission[] = [
+  "sale.cancel",       // cancel or edit a saved bill
+  "day_close.reopen",  // reopen a closed day
+  "settings.manage",   // shop settings, cashier logins and passwords
+  "user.manage",
+  "backup.manage",     // backup, full Excel download, Google Drive, restore
+];
+
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
-  cashier: [
-    "sale.create",
-    "sale.view",
-    // Owner's decision (15 Dec 2026): now that the Cashier has a separate login, the bill's profit panel
-    // (cost and profit) is for the Owner only. Add "sale.view_bill_profit" here to show it to a cashier again.
-    "product.view",
-    "customer.view",
-    "customer.create",
-    "khata.receive_payment",
-    "sale.return",
-    // Owner's decision (15 Dec 2026): the Cashier only does counter work. Shop-wide reports and totals,
-    // day closing, expenses and the stock screens are for the Owner. Add "report.basic", "day_close.create",
-    // "expense.manage", "stock.browse" or "sale.view_all" here to give one back.
-  ],
+  // Owner's decision (16 Dec 2026): the Owner is not always at the shop, so the Cashier runs it — bills, stock,
+  // purchases, khata, expenses, day closing, reports and profit. Kept for the Owner only: cancelling or editing a
+  // saved bill, reopening a closed day, settings, logins and passwords, and backup / restore.
+  cashier: PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
 };
 
 export function can(role: Role, permission: Permission): boolean {

@@ -38,7 +38,6 @@ describe("Best selling (step 6)", () => {
     expect(ra.amount).toBe(70000);
     expect(ra.profit).toBe(7 * 4000 - (10000 - 6000)); // 7 sold at Rs 40 profit, one came back
     expect(rows.find((r) => r.product_id === b)!.qty).toBe(1);
-    expect(() => bestSelling(db, cashier, today, today)).toThrow(/ijazat/);
   });
 
   it("does not count cancelled bills", () => {
@@ -65,7 +64,6 @@ describe("Slow stock (step 6)", () => {
     expect(rows.find((r) => r.id === idle)!.stock_value).toBe(9 * 4000);
     expect(ids.indexOf(idle)).toBeLessThan(ids.indexOf(b));
     expect(slowStock(db, owner, 180).map((r) => r.id)).not.toContain(b);
-    expect(() => slowStock(db, cashier, 60)).toThrow(/ijazat/);
   });
 });
 
@@ -81,16 +79,14 @@ describe("Work per login and expenses (step 6)", () => {
     const rc = rows.find((r) => r.user_id === cashier.id)!;
     expect(rc).toMatchObject({ bills: 1, net_sales: 19000, discount: 1000, cancelled: 1 });
     expect(rows.find((r) => r.user_id === owner.id)!.bills).toBe(1);
-    expect(() => cashierReport(db, cashier, today, today)).toThrow();
   });
 
   it("groups expenses by category, cancelled ones not counted", () => {
-    const { db, owner, cashier } = shop();
+    const { db, owner } = shop();
     addExpense(db, owner, { category: "tea", amount: 5000 });
     addExpense(db, owner, { category: "tea", amount: 3000 });
     addExpense(db, owner, { category: "rent", amount: 100000 });
     const today = localDate();
-    expect(() => expenseReport(db, cashier, today, today)).toThrow(/ijazat/);
     const r = expenseReport(db, owner, today, today);
     expect(r.total).toBe(108000);
     expect(r.byCategory[0]).toMatchObject({ category: "rent", n: 1, amount: 100000 });
@@ -129,7 +125,6 @@ describe("Report Excel download (step 6)", () => {
     const best = own[2].rows.find((r) => r[1] === "BS-A")!;
     expect(best[4]).toBe(2);
     expect(best[7]).toBe(200);
-    expect(() => reportSheets(db, cashier, today, today, "A", 60)).toThrow(/ijazat/);
     const file = reportExcel(db, owner, today, today, undefined, 60);
     expect(file.subarray(0, 2).toString()).toBe("PK");
   });

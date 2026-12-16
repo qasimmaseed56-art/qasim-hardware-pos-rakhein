@@ -15,7 +15,7 @@ describe("CSV product import", () => {
       "N2,Bad unit,Tools,tola,100,150,5,1,\n" +
       "N3,,Tools,piece,abc,150,5,1,\n" +
       '"N4","Pipe, 1"" PVC",Pipes,feet,"1,200",1500,10,2,\n';
-    expect(() => validateImport(db, cashier, csv)).toThrow(/ijazat/);
+    expect(validateImport(db, cashier, csv).rows).toHaveLength(5);
     const preview = validateImport(db, owner, csv);
     expect(preview.rows.map((r) => r.errors.length > 0)).toEqual([false, true, true, true, false]);
     const r = importProducts(db, owner, csv);

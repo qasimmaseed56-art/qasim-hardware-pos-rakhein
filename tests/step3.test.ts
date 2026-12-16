@@ -83,8 +83,8 @@ describe("Paints section: products (new SRS sections 2, 4, 5)", () => {
     const ivory = shades.find((s) => s.shade_code === "1001")!;
     expect(ivory.packs.map((p) => p.size)).toEqual(["1 litre", "4 litre"]);
     expect(ivory.total_qty).toBe(8);
-    // Cashier never gets the purchase price through the shade list.
-    expect(listShades(db, { id: 2, role: "cashier", name: "C" })[0].packs[0].purchase_price).toBeUndefined();
+    // The Cashier sees the purchase price too (owner's decision, 16 Dec 2026).
+    expect(listShades(db, { id: 2, role: "cashier", name: "C" })[0].packs[0].purchase_price).toBeDefined();
     const found = rankProducts(listProducts(db, owner, { section: "paint" }), "2104", 10);
     expect(found[0].shade_code).toBe("2104");
     expect(rankProducts(listProducts(db, owner, { section: "paint" }), "sky blue", 10).every((p) => p.shade_name === "Sky Blue")).toBe(true);
@@ -158,7 +158,7 @@ describe("Paints section: billing", () => {
 
 describe("Paints section: formulas (PT-03)", () => {
   it("saves, updates (no duplicate), finds the best match and deletes", () => {
-    const { db, owner, cashier } = withPaints();
+    const { db, owner } = withPaints();
     const id = saveFormula(db, owner, { brand: "TestBrand", shadeCode: "1001", shadeName: "Ivory", formula: "Yellow 2 ml" });
     const id4 = saveFormula(db, owner, { brand: "TestBrand", shadeCode: "1001", shadeName: "Ivory", packSize: "4 litre", formula: "Yellow 8 ml" });
     expect(saveFormula(db, owner, { brand: "TestBrand", shadeCode: "1001", shadeName: "Ivory", packSize: "4 litre", formula: "Yellow 9 ml" })).toBe(id4);
@@ -170,7 +170,6 @@ describe("Paints section: formulas (PT-03)", () => {
     expect(formulaFor(all, { ...prod, shade_code: "2104" })).toBeNull();
     expect(() => saveFormula(db, owner, { formula: "x" })).toThrow("Shade ka code ya naam likhein.");
     expect(() => saveFormula(db, owner, { shadeCode: "1", formula: " " })).toThrow("Formula likhna zaroori hai.");
-    expect(() => saveFormula(db, cashier, { shadeCode: "1", formula: "x" })).toThrow(/ijazat/);
     deleteFormula(db, owner, id);
     expect(listFormulas(db, owner)).toHaveLength(1);
   });
