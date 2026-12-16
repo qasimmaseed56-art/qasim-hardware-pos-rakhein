@@ -12,7 +12,7 @@ export function PaymentForm({ customerId, balance }: { customerId: number; balan
   const [state, action, pending] = useActionState(receivePaymentAction, null);
   const tr = useT();
   return (
-    <form action={action} className="card space-y-3">
+    <form id="collect" action={action} className="card scroll-mt-6 space-y-3">
       <h2 className="section-title">{tr("collectTitle")}</h2>
       <input type="hidden" name="customerId" value={customerId} />
       <div className="flex gap-2">

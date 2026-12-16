@@ -279,6 +279,61 @@ export function getSale(db: DB, actor: Actor, id: number): SaleView | null {
   return view;
 }
 
+/** One money or record event on a bill, for the bill page's "payment history" and "edit / cancel record". */
+export type SaleHistoryRow = {
+  at: string; kind: "sale_payment" | "khata_payment" | "return_cut" | "edited_into" | "edited_from" | "cancelled";
+  amount: number; method: string | null; by: string | null; note: string | null; ref: string | null; refId: number | null;
+};
+
+/**
+ * Everything that happened to a bill after the counter, oldest first: money taken at the counter, later khata
+ * payments applied to this bill, udhaar cut by a return, the edit that made or replaced it, and its cancellation.
+ */
+export function saleHistory(db: DB, actor: Actor, saleId: number): SaleHistoryRow[] {
+  assertCan(actor.role, "sale.view");
+  const s = db.prepare(
+    `SELECT s.id, s.created_at, s.edited_from, s.status, s.cancel_reason, s.cancelled_at, u.name AS user_name, cu.name AS cancelled_by_name
+     FROM sales s JOIN users u ON u.id = s.user_id LEFT JOIN users cu ON cu.id = s.cancelled_by WHERE s.id = ?`,
+  ).get(saleId) as { id: number; created_at: string; edited_from: number | null; status: string; cancel_reason: string | null;
+    cancelled_at: string | null; user_name: string; cancelled_by_name: string | null } | undefined;
+  if (!s) return [];
+  const rows: SaleHistoryRow[] = [];
+  const counter = db.prepare(
+    `SELECT p.created_at, p.method, p.amount, u.name AS by FROM payments p JOIN users u ON u.id = p.user_id
+     WHERE p.sale_id = ? AND p.kind = 'sale' ORDER BY p.id`,
+  ).all(saleId) as { created_at: string; method: string; amount: number; by: string }[];
+  for (const p of counter) rows.push({ at: p.created_at, kind: "sale_payment", amount: p.amount, method: p.method, by: p.by, note: null, ref: null, refId: null });
+  const khata = db.prepare(
+    `SELECT p.created_at, p.method, a.amount, p.notes, u.name AS by FROM payment_allocations a
+     JOIN payments p ON p.id = a.payment_id JOIN users u ON u.id = p.user_id WHERE a.sale_id = ? ORDER BY p.id`,
+  ).all(saleId) as { created_at: string; method: string; amount: number; notes: string | null; by: string }[];
+  for (const p of khata) rows.push({ at: p.created_at, kind: "khata_payment", amount: p.amount, method: p.method, by: p.by, note: p.notes, ref: null, refId: null });
+  const rets = db.prepare(
+    `SELECT r.id, r.return_no, r.created_at, r.udhaar_adjusted, u.name AS by FROM customer_returns r JOIN users u ON u.id = r.user_id
+     WHERE r.sale_id = ? AND r.udhaar_adjusted > 0 ORDER BY r.id`,
+  ).all(saleId) as { id: number; return_no: string; created_at: string; udhaar_adjusted: number; by: string }[];
+  for (const r of rets) rows.push({ at: r.created_at, kind: "return_cut", amount: r.udhaar_adjusted, method: null, by: r.by, note: null, ref: r.return_no, refId: null });
+  const editLog = (oldId: number) => db.prepare(
+    `SELECT a.created_at, a.reason, u.name AS by FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.action = 'sale.edit' AND a.target = ? ORDER BY a.id DESC LIMIT 1`,
+  ).get(`sale:${oldId}`) as { created_at: string; reason: string | null; by: string | null } | undefined;
+  if (s.edited_from) {
+    const old = db.prepare("SELECT bill_no FROM sales WHERE id = ?").get(s.edited_from) as { bill_no: string } | undefined;
+    const log = editLog(s.edited_from);
+    rows.push({ at: log?.created_at ?? s.created_at, kind: "edited_from", amount: 0, method: null, by: log?.by ?? s.user_name, note: log?.reason ?? null, ref: old?.bill_no ?? null, refId: s.edited_from });
+  }
+  const next = db.prepare("SELECT id, bill_no FROM sales WHERE edited_from = ?").get(saleId) as { id: number; bill_no: string } | undefined;
+  if (next) {
+    const log = editLog(saleId);
+    rows.push({ at: log?.created_at ?? s.cancelled_at ?? s.created_at, kind: "edited_into", amount: 0, method: null, by: log?.by ?? s.cancelled_by_name, note: log?.reason ?? null, ref: next.bill_no, refId: next.id });
+  }
+  // An edit cancels the old bill with reason "Edit: …"; that cancel is already shown as the edit, so skip it.
+  if (s.status === "cancelled" && !next) {
+    rows.push({ at: s.cancelled_at ?? s.created_at, kind: "cancelled", amount: 0, method: null, by: s.cancelled_by_name, note: s.cancel_reason, ref: null, refId: null });
+  }
+  return rows.sort((a, b) => a.at.localeCompare(b.at)).map((r) => ({ ...r }));
+}
+
 export type SaleListRow = {
   id: number; bill_no: string; created_at: string; customer_name: string; subtotal: number; discount: number;
   total: number; credit_amount: number; status: string; section: Section;

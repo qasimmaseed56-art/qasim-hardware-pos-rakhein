@@ -159,3 +159,24 @@ describe("Edit bill (owner's request, 15 Dec 2026)", () => {
     expect(() => editSale(db, owner, old.saleId, { clientTxnId: txn(), items: [{ productId: a, quantity: 1 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 50000 }] }, "again")).toThrow(/pehle hi/);
   });
 });
+
+describe("Bill page history (owner's request, 16 Dec 2026)", () => {
+  it("lists counter money, later khata payments, and the edit record with its reason", async () => {
+    const { editSale, saleHistory } = await import("@/lib/services/sales");
+    const { receiveCustomerPayment } = await import("@/lib/services/customers");
+    const { db, owner, cashier, product } = setup();
+    const a = product("H1", 300, 500, 10);
+    const cid = createCustomer(db, owner, { name: "Bilal", phone: "03001112233" });
+    const s1 = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: a, quantity: 2 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 30000 }], dueDays: 7 });
+    receiveCustomerPayment(db, cashier, { customerId: cid, amount: 20000, method: "easypaisa", notes: "part" });
+    const h = saleHistory(db, cashier, s1.saleId);
+    expect(h.map((x) => [x.kind, x.amount, x.method])).toEqual([["sale_payment", 30000, "cash"], ["khata_payment", 20000, "easypaisa"]]);
+    expect(h[1].note).toBe("part");
+
+    const s2 = completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: a, quantity: 1 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 50000 }] });
+    const r = editSale(db, owner, s2.saleId, { clientTxnId: txn(), items: [{ productId: a, quantity: 2 }], discount: 0, customerId: cid, payments: [{ method: "cash", amount: 100000 }] }, "one more");
+    const oldRec = saleHistory(db, owner, s2.saleId).filter((x) => x.kind !== "sale_payment");
+    expect(oldRec).toMatchObject([{ kind: "edited_into", refId: r.saleId, note: "one more", by: "Owner" }]);
+    expect(saleHistory(db, owner, r.saleId).find((x) => x.kind === "edited_from")).toMatchObject({ refId: s2.saleId, note: "one more" });
+  });
+});
