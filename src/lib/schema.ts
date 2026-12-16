@@ -379,6 +379,19 @@ CREATE TABLE IF NOT EXISTS supplier_returns (
   user_id     INTEGER NOT NULL REFERENCES users(id)
 );
 
+-- Money a supplier pays back to the shop: only when goods returned after full payment left a credit
+-- ("Supplier se lena hai"). Cash refunds go into the drawer.
+CREATE TABLE IF NOT EXISTS supplier_refunds (
+  id          INTEGER PRIMARY KEY,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  created_at  TEXT NOT NULL,
+  local_date  TEXT NOT NULL,
+  method      TEXT NOT NULL CHECK (method IN ('cash','card','bank','easypaisa','jazzcash')),
+  amount      INTEGER NOT NULL CHECK (amount > 0),
+  notes       TEXT,
+  user_id     INTEGER NOT NULL REFERENCES users(id)
+);
+
 CREATE TABLE IF NOT EXISTS supplier_return_items (
   id           INTEGER PRIMARY KEY,
   return_id    INTEGER NOT NULL REFERENCES supplier_returns(id),

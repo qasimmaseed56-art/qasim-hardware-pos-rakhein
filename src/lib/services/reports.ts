@@ -113,13 +113,17 @@ export function expectedCash(db: DB, date: string): number {
   return fromCustomers - toSuppliers - expenses;
 }
 
-/** Cash out for purchases on a day: cash paid to suppliers + transport the shop paid in cash (FR-12). */
+/**
+ * Cash out for purchases on a day: cash paid to suppliers + transport the shop paid in cash (FR-12)
+ * − cash a supplier paid back after a return (supplier refund).
+ */
 export function purchaseCashOut(db: DB, date: string): number {
   const sup = (db.prepare("SELECT COALESCE(SUM(amount),0) AS c FROM supplier_payments WHERE method='cash' AND local_date = ?").get(date) as { c: number }).c;
+  const refunds = (db.prepare("SELECT COALESCE(SUM(amount),0) AS c FROM supplier_refunds WHERE method='cash' AND local_date = ?").get(date) as { c: number }).c;
   const transport = (db.prepare(
     "SELECT COALESCE(SUM(transport_cost),0) AS c FROM purchases WHERE status='received' AND transport_paid_by='shop' AND transport_method='cash' AND received_date = ?",
   ).get(date) as { c: number }).c;
-  return sup + transport;
+  return sup + transport - refunds;
 }
 
 /** SRS WF-02: the day summary shown on the Day Closing page. */

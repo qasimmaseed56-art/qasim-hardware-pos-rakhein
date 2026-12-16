@@ -8,19 +8,27 @@ import { assertDayOpen } from "./daylock";
 import { round3, type ProductRow } from "./products";
 import { PAYMENT_METHODS, type PaymentMethod } from "./sales";
 
-// Supplier payable (amount the shop owes) =
-//   received purchases − payments made − goods returned to supplier.
-const PAYABLE_SQL = `
+// Supplier balance =
+//   received purchases − payments made − goods returned to supplier + refunds the supplier paid back.
+// Above zero the shop owes the supplier ("payable", Dena hai). Below zero the supplier owes the shop
+// ("receivable", Supplier se lena hai): that happens when goods are returned after full payment. The credit is
+// used up by the next purchase on its own, or the supplier pays it back (supplierRefund).
+// Payable is never shown negative: the two are separate numbers and at most one of them is above zero.
+const BALANCE_SQL = `(
   COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.supplier_id = s.id AND p.status = 'received'), 0)
   - COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.supplier_id = s.id), 0)
-  - COALESCE((SELECT SUM(r.total) FROM supplier_returns r WHERE r.supplier_id = s.id), 0)`;
+  - COALESCE((SELECT SUM(r.total) FROM supplier_returns r WHERE r.supplier_id = s.id), 0)
+  + COALESCE((SELECT SUM(rf.amount) FROM supplier_refunds rf WHERE rf.supplier_id = s.id), 0))`;
+const PAYABLE_SQL = `MAX(${BALANCE_SQL}, 0)`;
+const RECEIVABLE_SQL = `MAX(-${BALANCE_SQL}, 0)`;
 
 export type SupplierRow = {
   id: number; name: string; phone: string | null; notes: string | null; active: number; created_at: string;
-  payable: number; total_purchases: number; total_paid: number; total_returns: number;
+  payable: number; receivable: number; total_purchases: number; total_paid: number; total_returns: number; total_refunds: number;
 };
 
-const SUPPLIER_SELECT = `SELECT s.*, ${PAYABLE_SQL} AS payable,
+const SUPPLIER_SELECT = `SELECT s.*, ${PAYABLE_SQL} AS payable, ${RECEIVABLE_SQL} AS receivable,
+  COALESCE((SELECT SUM(rf.amount) FROM supplier_refunds rf WHERE rf.supplier_id = s.id), 0) AS total_refunds,
   COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.supplier_id = s.id AND p.status = 'received'), 0) AS total_purchases,
   COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.supplier_id = s.id), 0) AS total_paid,
   COALESCE((SELECT SUM(r.total) FROM supplier_returns r WHERE r.supplier_id = s.id), 0) AS total_returns
@@ -120,6 +128,7 @@ export function receivePurchase(
       { id: number; purchase_no: string; status: string; supplier_id: number } | undefined;
     if (!p) throw new UserError("Purchase nahi mila.");
     if (p.status !== "ordered") throw new UserError("Yeh purchase pehle hi receive ya cancel ho chuka hai.");
+    const creditBefore = supplierBalance(db, p.supplier_id).receivable;
     const now = nowIso();
     const today = localDate();
 
@@ -170,7 +179,9 @@ export function receivePurchase(
          transport_cost=?, transport_paid_by=?, transport_method=? WHERE id=?`,
     ).run(total, now, today, actor.id, opts.invoiceNo?.trim() || null,
       t?.amount ?? 0, t?.paidBy ?? null, t?.paidBy === "shop" ? t.method ?? "cash" : null, purchaseId);
-    audit(db, { userId: actor.id, action: "purchase.receive", target: `purchase:${purchaseId}`, after: { total, transport: t } });
+    // A credit from an earlier return ("Supplier se lena hai") is used up by this purchase first.
+    const creditUsed = creditBefore - supplierBalance(db, p.supplier_id).receivable;
+    audit(db, { userId: actor.id, action: "purchase.receive", target: `purchase:${purchaseId}`, after: { total, transport: t, creditUsed } });
 
     if (opts.payment && opts.payment.amount > 0) {
       paySupplier(db, actor, { supplierId: p.supplier_id, amount: opts.payment.amount, method: opts.payment.method, purchaseId, notes: `Payment for ${p.purchase_no}` });
@@ -211,8 +222,8 @@ export function paySupplier(
 /**
  * A supplier return can only send back what was really bought from this supplier:
  * for each product, quantity and value received from them minus everything already returned to them
- * (duplicate lines in one request are added together first). The return can also never push the
- * amount owed to the supplier below zero; if the shop already paid, the money has to be settled outside.
+ * (duplicate lines in one request are added together first). If the return is worth more than the shop still
+ * owes (goods already paid for), the payable stops at zero and the rest becomes "Supplier se lena hai".
  */
 function assertSupplierReturnAllowed(db: DB, supplierId: number, lines: ReturnType<typeof validateItems>) {
   const asked = new Map<number, { name: string; qty: number; value: number }>();
@@ -235,7 +246,6 @@ function assertSupplierReturnAllowed(db: DB, supplierId: number, lines: ReturnTy
      FROM supplier_return_items ri JOIN supplier_returns r ON r.id = ri.return_id
      WHERE r.supplier_id = ? AND ri.product_id = ?`,
   );
-  let total = 0;
   for (const [productId, a] of asked) {
     const b = bought.get(supplierId, productId) as { qty: number; value: number };
     const r = returned.get(supplierId, productId) as { qty: number; value: number };
@@ -249,15 +259,42 @@ function assertSupplierReturnAllowed(db: DB, supplierId: number, lines: ReturnTy
     if (a.value > valueLeft) {
       throw new UserError(`${a.name}: wapsi ki raqam khareed se zyada hai. Zyada se zyada ${formatRs(valueLeft)} ki wapsi ho sakti hai.`);
     }
-    total += a.value;
-  }
-  const s = db.prepare(`SELECT ${PAYABLE_SQL} AS payable FROM suppliers s WHERE s.id = ?`).get(supplierId) as { payable: number };
-  if (total > s.payable) {
-    throw new UserError(`Wapsi ki raqam supplier ke baqi (${formatRs(Math.max(0, s.payable))}) se zyada hai. Baqi zero se neeche nahi ja sakta.`);
   }
 }
 
-/** Return goods to a supplier: stock goes down and the amount owed goes down. */
+function supplierBalance(db: DB, supplierId: number): { payable: number; receivable: number } {
+  return db.prepare(`SELECT ${PAYABLE_SQL} AS payable, ${RECEIVABLE_SQL} AS receivable FROM suppliers s WHERE s.id = ?`).get(supplierId) as { payable: number; receivable: number };
+}
+
+/**
+ * The supplier pays back the credit left by a return ("Supplier se lena hai"). It cannot be more than that credit.
+ * Cash refunds go into the drawer for the day.
+ */
+export function supplierRefund(
+  db: DB, actor: Actor,
+  input: { supplierId: number; amount: number; method: PaymentMethod; notes?: string },
+) {
+  assertCan(actor.role, "purchase.manage");
+  if (!Number.isInteger(input.amount) || input.amount <= 0) throw new UserError("Raqam sahi nahi hai.");
+  if (!PAYMENT_METHODS.includes(input.method)) throw new UserError("Payment method sahi nahi hai.");
+  return db.transaction(() => {
+    assertDayOpen(db);
+    if (!db.prepare("SELECT 1 FROM suppliers WHERE id = ?").get(input.supplierId)) throw new UserError("Supplier nahi mila.");
+    const { receivable } = supplierBalance(db, input.supplierId);
+    if (input.amount > receivable) {
+      throw new UserError(receivable > 0
+        ? `Raqam supplier se lene wali raqam (${formatRs(receivable)}) se zyada hai.`
+        : "Is supplier se kuch lena nahi hai.");
+    }
+    const id = Number(db.prepare(
+      `INSERT INTO supplier_refunds(supplier_id, created_at, local_date, method, amount, notes, user_id) VALUES (?,?,?,?,?,?,?)`,
+    ).run(input.supplierId, nowIso(), localDate(), input.method, input.amount, input.notes?.trim() || null, actor.id).lastInsertRowid);
+    audit(db, { userId: actor.id, action: "supplier.refund", target: `supplier:${input.supplierId}`, after: { amount: input.amount, method: input.method } });
+    return { id, remaining: receivable - input.amount };
+  })();
+}
+
+/** Return goods to a supplier: stock goes down and the amount owed goes down (or a credit builds up if already paid). */
 export function supplierReturn(
   db: DB, actor: Actor,
   input: { supplierId: number; items: PurchaseItemInput[]; reason: string },
@@ -287,8 +324,9 @@ export function supplierReturn(
         `INSERT INTO supplier_return_items(return_id, product_id, product_name, quantity, unit_cost, line_total) VALUES (?,?,?,?,?,?)`,
       ).run(id, l.p.id, l.p.name, l.qty, l.cost, l.total);
     }
-    audit(db, { userId: actor.id, action: "supplier.return", target: `supplier:${input.supplierId}`, reason: input.reason, after: { returnNo, total } });
-    return { id, returnNo, total };
+    const bal = supplierBalance(db, input.supplierId);
+    audit(db, { userId: actor.id, action: "supplier.return", target: `supplier:${input.supplierId}`, reason: input.reason, after: { returnNo, total, ...bal } });
+    return { id, returnNo, total, ...bal };
   })();
 }
 
@@ -328,7 +366,10 @@ export function getPurchase(db: DB, actor: Actor, id: number) {
   return { ...p, items, payments };
 }
 
-/** Supplier statement: purchases (+), payments and returns (−), with running balance. */
+/**
+ * Supplier statement: purchases and refunds received (+), payments and returns (−), with running balance.
+ * A negative balance means the supplier owes the shop (Supplier se lena hai).
+ */
 export function supplierLedger(db: DB, actor: Actor, supplierId: number) {
   assertCan(actor.role, "purchase.manage");
   const rows = db.prepare(
@@ -339,8 +380,10 @@ export function supplierLedger(db: DB, actor: Actor, supplierId: number) {
        SELECT created_at, 'payment', method || COALESCE(' - ' || notes, ''), 0, amount, NULL FROM supplier_payments WHERE supplier_id = ?
        UNION ALL
        SELECT created_at, 'return', return_no || ' - ' || reason, 0, total, NULL FROM supplier_returns WHERE supplier_id = ?
+       UNION ALL
+       SELECT created_at, 'refund', method || COALESCE(' - ' || notes, ''), amount, 0, NULL FROM supplier_refunds WHERE supplier_id = ?
      ) ORDER BY at`,
-  ).all(supplierId, supplierId, supplierId) as { at: string; kind: "purchase" | "payment" | "return"; ref: string; debit: number; credit: number; link_id: number | null }[];
+  ).all(supplierId, supplierId, supplierId, supplierId) as { at: string; kind: "purchase" | "payment" | "return" | "refund"; ref: string; debit: number; credit: number; link_id: number | null }[];
   let running = 0;
   return rows.map((r) => ({ ...r, balance: (running += r.debit - r.credit) }));
 }
@@ -348,6 +391,12 @@ export function supplierLedger(db: DB, actor: Actor, supplierId: number) {
 export function totalPayables(db: DB, actor: Actor): number {
   assertCan(actor.role, "purchase.manage");
   return (db.prepare(`SELECT COALESCE(SUM(x.payable),0) AS t FROM (SELECT ${PAYABLE_SQL} AS payable FROM suppliers s) x`).get() as { t: number }).t;
+}
+
+/** Total the suppliers owe the shop (credit from returns after full payment), shown apart from payables. */
+export function totalReceivables(db: DB, actor: Actor): number {
+  assertCan(actor.role, "purchase.manage");
+  return (db.prepare(`SELECT COALESCE(SUM(x.r),0) AS t FROM (SELECT ${RECEIVABLE_SQL} AS r FROM suppliers s) x`).get() as { t: number }).t;
 }
 
 export function purchaseSummary(db: DB, actor: Actor, from: string, to: string) {

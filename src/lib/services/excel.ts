@@ -68,6 +68,9 @@ export function shopSheets(db: DB): Sheet[] {
   const returns = db.prepare(
     `SELECT r.*, s.name AS supplier_name FROM supplier_returns r JOIN suppliers s ON s.id = r.supplier_id ORDER BY r.id`,
   ).all() as P[];
+  const refunds = db.prepare(
+    `SELECT rf.*, s.name AS supplier_name FROM supplier_refunds rf JOIN suppliers s ON s.id = rf.supplier_id ORDER BY rf.id`,
+  ).all() as P[];
   const purchaseSheet: Sheet = {
     name: "Purchases",
     header: ["Type", "No.", "Date", "Supplier", "Items / note", "Amount (Rs)", "Status", "Invoice no.", "Payment type"],
@@ -75,6 +78,7 @@ export function shopSheets(db: DB): Sheet[] {
       ...purchases.map((p) => ["Purchase", p.purchase_no, p.received_date ?? p.order_date, p.supplier_name, p.items, rs(p.total as number), p.status, p.invoice_no, null]),
       ...payments.map((p) => ["Payment", `PAY-${p.id}`, p.local_date, p.supplier_name, p.notes, rs(p.amount as number), "paid", null, p.method]),
       ...returns.map((r) => ["Return to supplier", r.return_no, r.local_date, r.supplier_name, r.reason, rs(r.total as number), "returned", null, null]),
+      ...refunds.map((r) => ["Refund from supplier", `REF-${r.id}`, r.local_date, r.supplier_name, r.notes, rs(r.amount as number), "received", null, r.method]),
     ].sort((a, b) => String(a[2]).localeCompare(String(b[2]))),
   };
 
@@ -100,15 +104,17 @@ export function shopSheets(db: DB): Sheet[] {
     `SELECT s.*,
        COALESCE((SELECT SUM(p.total) FROM purchases p WHERE p.supplier_id = s.id AND p.status = 'received'), 0) AS bought,
        COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.supplier_id = s.id), 0) AS paid,
-       COALESCE((SELECT SUM(r.total) FROM supplier_returns r WHERE r.supplier_id = s.id), 0) AS returned
+       COALESCE((SELECT SUM(r.total) FROM supplier_returns r WHERE r.supplier_id = s.id), 0) AS returned,
+       COALESCE((SELECT SUM(rf.amount) FROM supplier_refunds rf WHERE rf.supplier_id = s.id), 0) AS refunded
      FROM suppliers s ORDER BY s.name`,
   ).all() as P[];
   const supplierSheet: Sheet = {
     name: "Suppliers & Payables",
-    header: ["Name", "Phone", "Purchases (Rs)", "Paid (Rs)", "Returned (Rs)", "Still to pay (Rs)", "Active", "Notes"],
+    header: ["Name", "Phone", "Purchases (Rs)", "Paid (Rs)", "Returned (Rs)", "Refund received (Rs)", "Still to pay (Rs)", "To get from supplier (Rs)", "Active", "Notes"],
     rows: suppliers.map((s) => {
-      const payable = (s.bought as number) - (s.paid as number) - (s.returned as number);
-      return [s.name, s.phone, rs(s.bought as number), rs(s.paid as number), rs(s.returned as number), rs(payable), s.active ? "Yes" : "No", s.notes];
+      const balance = (s.bought as number) - (s.paid as number) - (s.returned as number) + (s.refunded as number);
+      return [s.name, s.phone, rs(s.bought as number), rs(s.paid as number), rs(s.returned as number), rs(s.refunded as number),
+        rs(Math.max(balance, 0)), rs(Math.max(-balance, 0)), s.active ? "Yes" : "No", s.notes];
     }),
   };
 
