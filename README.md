@@ -30,7 +30,10 @@ Open **http://localhost:3000**. The login screen has two buttons, **Owner** and 
 | Owner | `owner` | `owner123` | Owner dashboard: whole shop, charts, profit, settings |
 | Cashier | `cashier` | `cashier123` | Bills, payments, udhaar, returns, day-closing cash count; sees stock, profit and purchase price (cannot change them) |
 
-**Change both passwords right away.** The Owner dashboard shows a yellow reminder until you do.
+**At the first login each of them must choose a new password** before any other screen opens (a login that still uses a
+starting password is sent to *Choose your own password*; the starting passwords cannot be set again).
+After 5 wrong passwords in 15 minutes a login is locked for 15 minutes; every try, also a refused one, is listed under
+*Settings → Wrong password attempts*. The Owner can open a locked Cashier login at once by setting a new password for it.
 Owner: *Settings → Users → Set password* next to the Cashier (and *Change your password* for the Owner's own).
 (You can set different first passwords with `OWNER_*` / `CASHIER_*` in `.env.local` before the first start — see `.env.example`.
 A shop that already ran an older version gets the Cashier login once, on the first start after the update.)
@@ -125,6 +128,9 @@ Expenses, Day Closing (money in rupees).
 * **Restore**: press *Restore* next to a backup (on this PC or in the Google Drive list) and type your password.
   A copy of the current data is saved first ("Before restore"), so a restore can be undone. Everyone logs in again afterwards.
 * Without the app running (e.g. it does not start): stop it, then `npm run restore -- backups/shop-….db`.
+* **No logins or Drive sign-in inside a backup**: a backup file never contains login sessions or the Google Drive sign-in
+  (refresh token). A restore from the Backup page keeps this PC's Drive connection; after `npm run restore` connect Drive again.
+  Backups made before 17 Dec 2026 may still contain them: keep those files private.
 * **Data from the old store software** (owner's request, 16 Dec 2026): *Backup → Bring in data from the old software*, choose its backup file
   (`store-backup-….json`), check the counts, type your password and confirm. All products, customers, bills, khata, purchases and suppliers
   in this software are replaced by the file's data; logins stay. A "Before restore" backup is made first, so *Restore* undoes it.
@@ -173,7 +179,7 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Fixed side menu** in the order from the spec; minimal dashboard (big billing buttons, Search, Add Product, today's sales, collect-today).
 * **New Sale**: search by name/code/barcode (a barcode scanner that “types + Enter” works), photo/list cards, +/- quantity,
   walk-in or saved customer, add customer inline, manual discount, cash/card/bank/Easypaisa/JazzCash, split payment,
-  change calculation, udhaar with 7/15/30-day due date, stock warning, unique bill numbers (`QH-000001`), 80 mm receipt print/reprint.
+  change calculation, udhaar with 7/15/30-day due date, stock warning, unique bill numbers (`MH-000001`; bills made before the rename keep their old `QH-` numbers), 80 mm receipt print/reprint.
 * **Products & Stock**: add/edit/deactivate, units, categories, low-stock warning, Owner stock adjustment with reason, full stock history, CSV import.
 * **Customers / Khata**: balances, *Aaj kis se lena hai* list (stays until paid), partial payments applied to the oldest bill first,
   ageing 0–30/31–60/61–90/90+, printable statement, ready reminder message to copy into WhatsApp.

@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
-import { listCategories, listProducts } from "@/lib/services/products";
+import { listCategories, listProductsPage } from "@/lib/services/products";
+import Pager from "@/components/Pager";
 import { belowZeroSales } from "@/lib/services/sales";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
@@ -21,7 +22,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   const inactive = sp.inactive === "1";
   const section = parseSection(sp.section, undefined);
   const db = getDb();
-  const products = listProducts(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive, section });
+  // One page at a time (the shop can have 10,000 products); search runs over all of them on the server.
+  const page = Number(typeof sp.page === "string" ? sp.page : "1") || 1;
+  const result = listProductsPage(db, user, { q, category: category || undefined, lowOnly: low, includeInactive: inactive, section, page });
+  const products = result.items;
+  const pageHref = (n: number) => `/products?${new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(low && { low: "1" }), ...(inactive && { inactive: "1" }), ...(section && { section }), ...(n > 1 && { page: String(n) }) })}`;
   const showCost = can(user.role, "product.view_cost");
   const manage = can(user.role, "product.manage");
   // Owner: bills made below zero stock (with the Cashier's or Owner's reason), so the stock can be fixed later.
@@ -115,7 +120,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-slate-500 mt-2">{tr("nProducts", { n: products.length })}</p>
+      <Pager page={result.page} pages={result.pages} total={result.total} pageSize={result.pageSize} shown={products.length} href={pageHref} tr={tr} />
     </div>
   );
 }

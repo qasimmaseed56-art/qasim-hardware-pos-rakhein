@@ -264,7 +264,7 @@ describe("return records and exchange stock", () => {
 
 // Owner follow-up: after a return the bill and the reports show profit only on what was really kept.
 describe("profit and margin after a customer return", () => {
-  it("bill QH example: 3 pipes Rs 1,200, 2 returned -> sale Rs 400, profit Rs 80, margin 20%", async () => {
+  it("bill MH example: 3 pipes Rs 1,200, 2 returned -> sale Rs 400, profit Rs 80, margin 20%", async () => {
     const { getSale } = await import("@/lib/services/sales");
     const { salesSummary } = await import("@/lib/services/reports");
     const { db, owner, cashier, product } = setup();

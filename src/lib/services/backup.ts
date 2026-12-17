@@ -104,6 +104,34 @@ function driveClient(db: DB, f: Fetch): Drive | null {
 }
 
 // ---------- making a backup ----------
+/**
+ * Settings that are credentials of this PC and never go into a backup (security, 17 Dec 2026).
+ * Any setting whose name contains "token", "secret" or "password" is left out as well.
+ */
+export const SECRET_SETTING_KEYS = ["drive_refresh_token"] as const;
+
+/**
+ * Takes login sessions and Google Drive credentials out of a backup copy. `secure_delete` and VACUUM make sure
+ * the removed values are not left behind in free space inside the file. Exported for the command-line backup too.
+ */
+export function scrubBackupFile(file: string) {
+  const b = new DatabaseSync(file);
+  try {
+    b.exec("PRAGMA secure_delete = ON");
+    const tables = new Set((b.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name));
+    if (tables.has("sessions")) b.exec("DELETE FROM sessions");
+    if (tables.has("app_settings")) {
+      b.prepare(
+        `DELETE FROM app_settings WHERE key IN (${SECRET_SETTING_KEYS.map(() => "?").join(",")})
+           OR lower(key) LIKE '%token%' OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%password%'`,
+      ).run(...SECRET_SETTING_KEYS);
+    }
+    b.exec("VACUUM");
+  } finally {
+    b.close();
+  }
+}
+
 function stampNow(d = new Date()) {
   return `${localDate(d)}_${localTime(d).replace(":", "")}${String(d.getSeconds()).padStart(2, "0")}`;
 }
@@ -123,6 +151,8 @@ export function createBackup(db: DB, actor: Actor | null, kind: BackupKind = "ma
   const dbPath = path.join(dir, dbFile);
   // VACUUM INTO writes a clean, consistent copy even while bills are being saved.
   db.exec(`VACUUM INTO '${dbPath.replace(/'/g, "''")}'`);
+  // A backup never carries login sessions or the Google Drive sign-in (security, 17 Dec 2026).
+  scrubBackupFile(dbPath);
   const xlsx = buildXlsx(shopSheets(db));
   fs.writeFileSync(path.join(dir, xlsxFile), xlsx);
   const status = driveState(db).connected ? "pending" : "off";

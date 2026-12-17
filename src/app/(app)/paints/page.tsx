@@ -5,7 +5,8 @@ import { makeT } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
 import { rankProducts } from "@/lib/search";
 import { EXPIRY_WARN_DAYS, expiringPaints, getShade, listFormulas, listShades, lowStockPaints, shadeKey } from "@/lib/services/paints";
-import { listProducts } from "@/lib/services/products";
+import { listProductsPage } from "@/lib/services/products";
+import Pager from "@/components/Pager";
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import { DeleteFormula, FormulaForm } from "./PaintForms";
@@ -135,12 +136,21 @@ export default async function PaintsPage({ searchParams }: PageProps<"/paints">)
   }
 
   // ---------- shade list (PT-01, PT-02) ----------
-  let shades = listShades(db, user);
+  // Search runs over every paint product; the cards are shown one page at a time.
+  let allShades = listShades(db, user);
   if (q.trim()) {
-    const hits = new Set(rankProducts(shades.flatMap((s) => s.packs), q, 2000).map((p) => p.id));
-    shades = shades.filter((s) => s.packs.some((p) => hits.has(p.id)));
+    const packs = allShades.flatMap((s) => s.packs);
+    const hits = new Set(rankProducts(packs, q, packs.length).map((p) => p.id));
+    allShades = allShades.filter((s) => s.packs.some((p) => hits.has(p.id)));
   }
-  const others = listProducts(db, user, { section: "paint" }).filter((p) => !p.shade_code && !p.shade_name);
+  const SHADE_PAGE = 60;
+  const shadePages = Math.max(1, Math.ceil(allShades.length / SHADE_PAGE));
+  const shadePage = Math.min(shadePages, Math.max(1, Number(typeof sp.page === "string" ? sp.page : "1") || 1));
+  const shades = allShades.slice((shadePage - 1) * SHADE_PAGE, shadePage * SHADE_PAGE);
+  const accPage = Number(typeof sp.apage === "string" ? sp.apage : "1") || 1;
+  const othersPage = listProductsPage(db, user, { section: "paint", withoutShade: true, page: accPage });
+  const others = othersPage.items;
+  const paintsHref = (extra: Record<string, string>) => `/paints?${new URLSearchParams({ tab: "shades", ...(q && { q }), ...extra })}`;
   return (
     <div className="max-w-6xl space-y-4">
       {header}
@@ -168,6 +178,8 @@ export default async function PaintsPage({ searchParams }: PageProps<"/paints">)
         ))}
         {!shades.length && <div className="text-slate-500">{tr("noProduct")}</div>}
       </div>
+      <Pager page={shadePage} pages={shadePages} total={allShades.length} pageSize={SHADE_PAGE} shown={shades.length}
+        href={(n) => paintsHref({ ...(n > 1 && { page: String(n) }), ...(accPage > 1 && { apage: String(accPage) }) })} tr={tr} />
       {!q && others.length > 0 && (
         <div className="card">
           <h2 className="section-title mb-3"><Icon name="toolbox" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("paintAccessories")}</h2>
@@ -179,6 +191,8 @@ export default async function PaintsPage({ searchParams }: PageProps<"/paints">)
               </li>
             ))}
           </ul>
+          <Pager page={othersPage.page} pages={othersPage.pages} total={othersPage.total} pageSize={othersPage.pageSize} shown={others.length}
+            href={(n) => paintsHref({ ...(shadePage > 1 && { page: String(shadePage) }), ...(n > 1 && { apage: String(n) }) })} tr={tr} />
         </div>
       )}
       {canManage && <Link href="/products/new?section=paint" className="btn-light inline-block"><Icon name="plus" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("addPaintProduct")}</Link>}
