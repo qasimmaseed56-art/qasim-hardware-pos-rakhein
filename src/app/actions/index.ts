@@ -24,7 +24,10 @@ import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
-import { changePassword, checkOwnPassword, createUser, setUserActive, setUserPassword, verifyLogin } from "@/lib/services/users";
+import {
+  changePassword, checkOwnPassword, createUser, LOGIN_LOCK_MINUTES, LOGIN_LOCKED, loginLockedUntil, mustChangePassword, setUserActive,
+  setUserPassword, verifyLogin,
+} from "@/lib/services/users";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -62,10 +65,18 @@ const optMoney = (f: FormData, k: string) => (str(f, k) === "" ? null : money(f,
 
 // ---------- auth ----------
 export async function loginAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
-  const user = verifyLogin(getDb(), str(form, "username"), String(form.get("password") ?? ""));
-  if (!user) return { ok: false, error: translateMessage("Username ya password ghalat hai.", (await cookies()).get("qh_lang")?.value ?? "en") };
+  const db = getDb();
+  const user = verifyLogin(db, str(form, "username"), String(form.get("password") ?? ""));
+  if (!user) {
+    const lang = (await cookies()).get("qh_lang")?.value ?? "en";
+    const known = db.prepare("SELECT id FROM users WHERE username = ?").get(str(form, "username")) as { id: number } | undefined;
+    const locked = loginLockedUntil(db, str(form, "username"), known?.id ?? null);
+    const msg = locked ? LOGIN_LOCKED.replace("{min}", String(LOGIN_LOCK_MINUTES)) : "Username ya password ghalat hai.";
+    return { ok: false, error: translateMessage(msg, lang), code: locked ? "LOCKED" : undefined };
+  }
   await createSession(user.id);
-  redirect("/");
+  // Security (17 Dec 2026): a starting login must choose its own password first.
+  redirect(mustChangePassword(db, user.id) ? "/change-password" : "/");
 }
 
 /** Opens the idle screen lock with the logged-in user's own password (SRS US-06). */
@@ -440,12 +451,18 @@ export async function setUserPasswordAction(userId: number, password: string) {
 }
 
 export async function changePasswordAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
-  const user = await requireUser();
-  return run(() => {
+  // Also used on the forced change-password page, so it must not send that login back to the same page.
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  const r = await run(() => {
     if (String(form.get("next")) !== String(form.get("confirm"))) throw new UserError("Naya password dono jagah aik jaisa likhein.");
     changePassword(getDb(), user, String(form.get("current") ?? ""), String(form.get("next") ?? ""));
     return null;
   });
+  // The change logs out every session of this login; this device gets a fresh one.
+  if (r.ok) await createSession(user.id);
+  if (r.ok && user.mustChangePassword) redirect("/");
+  return r;
 }
 
 export async function removeDummyDataAction() {

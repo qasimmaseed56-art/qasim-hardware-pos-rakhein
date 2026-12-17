@@ -83,6 +83,8 @@ const EXACT: Record<string, Tr> = {
   "Product code zaroori hai.": ["Product code is required.", "پروڈکٹ کوڈ ضروری ہے۔"],
   "Product ka naam zaroori hai.": ["Product name is required.", "پروڈکٹ کا نام ضروری ہے۔"],
   "Product nahi mila.": ["Product not found.", "پروڈکٹ نہیں ملا۔"],
+  "Shuru wala (default) password dobara nahi rakh sakte. Koi naya password chunein.": ["The starting (default) password cannot be used. Choose a new password.", "شروع والا (ڈیفالٹ) پاس ورڈ دوبارہ نہیں رکھ سکتے۔ کوئی نیا پاس ورڈ چنیں۔"],
+  "Naya password purane se mukhtalif ho.": ["The new password must be different from the current one.", "نیا پاس ورڈ پرانے سے مختلف ہو۔"],
   "Purana password ghalat hai.": ["Current password is wrong.", "پرانا پاس ورڈ غلط ہے۔"],
   "Purchase nahi mila.": ["Purchase not found.", "خریداری نہیں ملی۔"],
   "Purchase price sahi nahi hai.": ["Purchase price is not valid.", "خرید کی قیمت درست نہیں۔"],
@@ -119,6 +121,7 @@ const EXACT: Record<string, Tr> = {
 
 // Messages with values inside. $1, $2 are filled from the match.
 const PATTERNS: [RegExp, Tr][] = [
+  [/^Bohat dafa ghalat password\. Ye login (\d+) minute ke liye band hai\.$/, ["Too many wrong passwords. This login is locked for $1 minutes.", "بہت دفعہ غلط پاس ورڈ۔ یہ لاگ ان $1 منٹ کے لیے بند ہے۔"]],
   [/^(.+): stock mein sirf (.+) hai\.$/, ["$1: only $2 in stock.", "$1: اسٹاک میں صرف $2 ہے۔"]],
   [/^"(.+)" (Hardware \/ Sanitary|Electric|Paints) ka item hai\. Ye (?:Hardware \/ Sanitary|Electric|Paints) bill mein banayein\.$/, ['"$1" belongs to $2. Bill it in the $2 bill.', '"$1" $2 کا آئٹم ہے۔ اسے $2 بل میں بنائیں۔']],
   [/^(.+) sahi nahi hai\.$/, ["$1 is not valid.", "$1 درست نہیں۔"]],

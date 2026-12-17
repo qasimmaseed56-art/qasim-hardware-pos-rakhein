@@ -97,6 +97,11 @@ export function migrate(db: DB) {
   addColumn("purchases", "transport_paid_by", "TEXT");     // 'supplier' (on the supplier's bill) or 'shop' (paid separately)
   addColumn("purchases", "transport_method", "TEXT");      // how the shop paid it (cash, bank ...)
   addColumn("purchase_items", "landed_cost", "INTEGER");  // unit cost + transport share (what the product's cost became)
+  // Security (17 Dec 2026): starting logins must choose their own password; wrong passwords lock a login for a while.
+  addColumn("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("users", "lock_reset_at", "TEXT");            // the Owner set a new password: older wrong tries no longer count
+  addColumn("login_attempts", "blocked", "INTEGER NOT NULL DEFAULT 0"); // tried while the login was locked
+  db.exec("CREATE INDEX IF NOT EXISTS idx_login_attempts_user ON login_attempts(username, created_at)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
   // New Sale searches on the server (up to 10,000 products): a scanned barcode / shade code is found by index.
   db.exec("CREATE INDEX IF NOT EXISTS idx_products_barcode_lower ON products(lower(barcode))");

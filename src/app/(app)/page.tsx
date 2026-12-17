@@ -181,7 +181,7 @@ function Alert({ href, tone, icon, title, lines }: {
 type Tr = ReturnType<typeof makeT>;
 type U = Awaited<ReturnType<typeof requireUser>>;
 
-/** Owner: reminder while a login still has its starting password (owner123 / cashier123). */
+/** Owner: reminder while a login still has its starting password. */
 function DefaultPasswordWarning({ user, tr }: { user: U; tr: Tr }) {
   const weak = usersWithDefaultPassword(getDb(), user);
   if (!weak.length) return null;

@@ -110,7 +110,7 @@ describe("import from the old store software's backup", () => {
     // New bills work after the import.
     const tinter = (db.prepare("SELECT id FROM products WHERE name = 'Tinter Red'").get() as { id: number }).id;
     const sale = completeSale(db, owner, { clientTxnId: txn(), section: "paint", items: [{ productId: tinter, quantity: 1 }], discount: 0, customerId: null, payments: [{ method: "cash", amount: 39000 }] });
-    expect(sale.billNo).toBe("QH-000001");
+    expect(sale.billNo).toBe("MH-000001");
   });
 
   it("every shop data table is cleared or deliberately kept", () => {

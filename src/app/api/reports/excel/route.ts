@@ -1,6 +1,6 @@
 import { parseSection } from "@/lib/sections";
 import type { NextRequest } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getReadyUser } from "@/lib/auth";
 import { audit, getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { reportExcel } from "@/lib/services/insights";
@@ -10,7 +10,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // New SRS FR-34: download the report on screen as Excel. Profit columns only for a login that may see profit.
 export async function GET(req: NextRequest) {
-  const user = await getCurrentUser();
+  const user = await getReadyUser();
   if (!user || !can(user.role, "report.basic")) return new Response("Forbidden", { status: 403 });
   const q = req.nextUrl.searchParams;
   const today = localDate();
