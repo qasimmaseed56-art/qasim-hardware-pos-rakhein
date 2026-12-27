@@ -33,6 +33,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     ...(may("stock.browse") ? [{ href: "/paints", label: tr("paintShadesMenu"), icon: "palette" as const, more: true }] : []),
     ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "coins" as const, more: true }] : []),
     ...(may("label.print") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, more: true }] : []),
+    ...(may("activity.view") ? [{ href: "/activity", label: tr("activity"), icon: "clock" as const, more: true }] : []),
     ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "database" as const, more: true }] : []),
     // AI Assistant menu hidden for now (owner's decision, 16 Dec 2026): the AI comes later (docs/AI-ACTIONS-SPEC.md).
   ];

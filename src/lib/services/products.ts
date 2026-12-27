@@ -2,6 +2,7 @@ import type { DB } from "../db";
 import { audit } from "../db";
 import { assertCan, can } from "../permissions";
 import { nowIso } from "../time";
+import { type PhotoInput, writePhoto } from "./product-photo";
 import { type Actor, UserError } from "./actor";
 import { rankProducts } from "../search";
 import { productRates, RATE_TYPES, type RateType, writeRates } from "./rates";
@@ -122,6 +123,8 @@ export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | n
 export type ProductInput = {
   name: string; code: string; barcode?: string | null; brand?: string | null; size?: string | null; category: string; unit: string;
   purchasePrice: number; salePrice: number; reorderLevel: number; photoUrl?: string | null;
+  /** A picture from the computer or phone (services/product-photo.ts). */
+  photo?: PhotoInput;
   section?: Section;
   /** FR-25: special rates for contractor / shopkeeper / regular customers (paisa). null = remove; missing = unchanged. */
   rates?: Partial<Record<RateType, number | null>>;
@@ -181,16 +184,19 @@ export function createProduct(db: DB, actor: Actor, input: ProductInput & { open
     );
     const id = Number(r.lastInsertRowid);
     if (input.rates) writeRates(db, id, input.rates, now);
+    if (input.photo) writePhoto(db, id, input.photo);
     if (input.openingQty > 0) {
       db.prepare(
         `INSERT INTO stock_movements(product_id, created_at, type, qty_change, balance_after, reason, user_id)
          VALUES (?,?, 'opening', ?, ?, 'Opening stock', ?)`,
       ).run(id, now, input.openingQty, input.openingQty, actor.id);
     }
-    audit(db, { userId: actor.id, action: "product.create", target: `product:${id}`, after: input });
+    audit(db, { userId: actor.id, action: "product.create", target: `product:${id}`, after: { ...input, photo: !!(input.photo || input.photoUrl) } });
     return id;
   })();
 }
+
+const LOGGED = ["barcode", "brand", "size", "category", "unit", "reorder_level", "shade_name", "shade_code", "base", "batch_no", "expiry_date"] as const;
 
 export function updateProduct(db: DB, actor: Actor, id: number, input: ProductInput) {
   assertCan(actor.role, "product.manage");
@@ -208,9 +214,10 @@ export function updateProduct(db: DB, actor: Actor, id: number, input: ProductIn
     ).run(
       input.name.trim(), input.code.trim(), input.barcode?.trim() || null, input.brand?.trim() || null, input.size?.trim() || null,
       input.category.trim(), input.unit,
-      input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl?.trim() || null,
+      input.purchasePrice, input.salePrice, input.reorderLevel, input.photoUrl === undefined ? before.photo_url : input.photoUrl?.trim() || null,
       input.section ?? before.section ?? "A", ...paintValues({ ...input, section: input.section ?? before.section }), nowIso(), id,
     );
+    if (input.photo !== undefined) writePhoto(db, id, input.photo);
     const oldRates = productRates(db, id);
     if (input.rates) writeRates(db, id, input.rates, nowIso());
     const newRates = productRates(db, id);
@@ -219,10 +226,15 @@ export function updateProduct(db: DB, actor: Actor, id: number, input: ProductIn
     if (input.section && input.section !== before.section) {
       audit(db, { userId: actor.id, action: "product.section_change", target: `product:${id}`, before: { section: before.section }, after: { section: input.section } });
     }
+    // The log keeps every detail that changed, not only the prices.
+    const after = db.prepare("SELECT * FROM products WHERE id = ?").get(id) as ProductRow;
+    const changed = LOGGED.filter((k) => before[k] !== after[k]);
+    const pick = (p: ProductRow) => Object.fromEntries(changed.map((k) => [k, p[k]]));
+    const photo = (p: ProductRow) => (before.photo_url !== after.photo_url ? { photo: !!p.photo_url } : {});
     audit(db, {
       userId: actor.id, action: priceChanged ? "product.price_change" : "product.update", target: `product:${id}`,
-      before: { name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price, ...(ratesChanged ? { rates: oldRates } : {}) },
-      after: { name: input.name, code: input.code, purchase_price: input.purchasePrice, sale_price: input.salePrice, ...(ratesChanged ? { rates: newRates } : {}) },
+      before: { ...pick(before), ...photo(before), name: before.name, code: before.code, purchase_price: before.purchase_price, sale_price: before.sale_price, ...(ratesChanged ? { rates: oldRates } : {}) },
+      after: { ...pick(after), ...photo(after), name: input.name, code: input.code, purchase_price: input.purchasePrice, sale_price: input.salePrice, ...(ratesChanged ? { rates: newRates } : {}) },
     });
   })();
 }

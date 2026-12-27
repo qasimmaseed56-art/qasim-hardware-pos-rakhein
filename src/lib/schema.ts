@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
 
+-- Photos put in from the computer or phone (small JPEGs). Kept inside the database so every backup has them.
+CREATE TABLE IF NOT EXISTS product_photos (
+  product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  data       BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS customers (
   id         INTEGER PRIMARY KEY,
   name       TEXT NOT NULL,
@@ -157,6 +163,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
   before     TEXT,
   after      TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_audit_log_time ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_log_target ON audit_log(target);
 
 CREATE TABLE IF NOT EXISTS counters (
   name  TEXT PRIMARY KEY,

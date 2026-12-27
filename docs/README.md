@@ -50,6 +50,11 @@ The software is built from **both** of these documents together (owner's decisio
     readable). The side menu is short: daily screens first, the rest under "More", one "New Sale" with a tab per section.
     The dashboard shows four large numbers, moving charts, today's money line by line, low stock and late udhaar; the
     other details open on request. The stock list shows a red / amber / green bar and the margin (share of the sale price).
+  * 27 Dec 2026: the Owner has an Activity Log screen (`src/lib/services/activity.ts`): who did what and when, with the old
+    and new value, a link to the record, and a "Needs a look" filter for cancelled bills, changed prices, corrected stock,
+    wrong passwords and the like. Nothing on it can be changed or deleted. A supplier's name, phone and note can be
+    corrected. A product's photo comes from the computer or the phone's camera, is made small in the browser, and is kept
+    in the database so every backup carries it.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.

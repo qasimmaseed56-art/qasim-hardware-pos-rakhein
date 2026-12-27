@@ -35,7 +35,7 @@ describe("Permission matrix: only Owner and Cashier", () => {
     const ownerOnly: Permission[] = [
       "product.manage", "product.import", "stock.adjust", "purchase.manage", "total_mall.view",
       "settings.manage", "user.manage", "backup.manage", "day_close.reopen", "sale.cancel", "label.create", "expense.review",
-      "sale.change_price", "sale.approve",
+      "sale.change_price", "sale.approve", "activity.view",
     ];
     expect([...OWNER_ONLY].sort()).toEqual([...ownerOnly].sort());
     const cashierCan: Permission[] = [
@@ -223,6 +223,7 @@ describe("Owner-only screens are blocked on the server, not only hidden", () => 
     ["total-mall/page.tsx", "total_mall.view"],
     ["settings/page.tsx", "settings.manage"],
     ["backup/page.tsx", "backup.manage"],
+    ["activity/page.tsx", "activity.view"],
   ] as const)("%s requires %s", (file, perm) => {
     expect(page(file)).toContain(`requireUser("${perm}")`);
     expect(can("cashier", perm)).toBe(false);

@@ -6,10 +6,11 @@ import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, type Section } from "@/lib/sections";
 import { Icon } from "@/components/Icon";
+import PhotoPicker from "@/components/PhotoPicker";
 
 export type ProductFormValues = {
   id?: number; name: string; code: string; barcode: string; brand: string; size: string; category: string; unit: string;
-  purchasePrice: string; salePrice: string; reorderLevel: string; photoUrl: string;
+  purchasePrice: string; salePrice: string; reorderLevel: string;
   section?: Section;
   rateContractor?: string; rateShopkeeper?: string; rateRegular?: string;
   paintType?: string; shadeName?: string; shadeCode?: string; shadeColor?: string; finish?: string; base?: string; batchNo?: string; expiryDate?: string;
@@ -26,6 +27,7 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
   const [sell, setSell] = useState(v?.salePrice ?? "");
   const [section, setSection] = useState<Section>(v?.section ?? defaultSection);
   const [color, setColor] = useState(v?.shadeColor || "");
+  const [photo, setPhoto] = useState<string | null>(null);
   const n = (x: string) => Number(String(x).replace(/,/g, ""));
   // SRS FR-23: warn when the sale price is below the purchase price.
   const belowCost = buy !== "" && sell !== "" && Number.isFinite(n(buy)) && Number.isFinite(n(sell)) && n(sell) < n(buy);
@@ -107,7 +109,14 @@ export default function ProductForm({ initial, categories, units, paintTypes = [
           <p className="sm:col-span-2 text-xs text-slate-600">{tr("paintDetailsHint")}</p>
         </fieldset>
       )}
-      <div className="sm:col-span-2"><label className="label">{tr("photoLink")}</label><input name="photoUrl" className="input" defaultValue={v?.photoUrl} placeholder="https://..." dir="ltr" /></div>
+      {/* On an existing product the photo has its own place on the product's page and is saved at once. */}
+      {!v?.id && (
+        <div className="sm:col-span-2">
+          <span className="label">{tr("photo")}</span>
+          <PhotoPicker photo={photo} onPick={setPhoto} />
+          <input type="hidden" name="photo" value={photo ?? ""} />
+        </div>
+      )}
       <div className="sm:col-span-2"><ErrorBox error={state && !state.ok ? state.error : null} /></div>
       <div className="sm:col-span-2"><button className="btn-primary" disabled={pending}>{pending ? tr("saving") : tr("save")}</button></div>
     </form>

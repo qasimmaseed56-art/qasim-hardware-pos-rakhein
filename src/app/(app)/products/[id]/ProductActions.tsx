@@ -1,9 +1,22 @@
 "use client";
 
-import { useActionState, useTransition } from "react";
-import { adjustStockAction, setProductActiveAction } from "@/app/actions";
+import { useActionState, useState, useTransition } from "react";
+import { adjustStockAction, setProductActiveAction, setProductPhotoAction } from "@/app/actions";
+import PhotoPicker from "@/components/PhotoPicker";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
+
+/** The photo is saved as soon as it is chosen, so many products can be done quickly from a phone. */
+export function ProductPhoto({ id, photo }: { id: number; photo: string | null }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <PhotoPicker photo={photo} disabled={pending} error={error} onPick={(next) => start(async () => {
+      const r = await setProductPhotoAction(id, next);
+      setError(r.ok ? null : r.error);
+    })} />
+  );
+}
 
 export function AdjustStockForm({ productId }: { productId: number }) {
   const [state, action, pending] = useActionState(adjustStockAction, null);

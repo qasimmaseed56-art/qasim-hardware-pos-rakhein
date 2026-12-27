@@ -30,6 +30,7 @@ import {
   ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
 import { setCashierRules } from "@/lib/services/cashier-rules";
+import { setProductPhoto } from "@/lib/services/product-photo";
 import { saveShop, type ShopInput } from "@/lib/services/shop-profile";
 import { savePdfSettings, saveWaitingPdfs } from "@/lib/services/bill-pdf";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
@@ -37,7 +38,7 @@ import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/ser
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
-  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierRefund, supplierReturn,
+  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierRefund, supplierReturn, updateSupplier,
   type PurchaseInput, type PurchaseItemInput, type TransportInput,
 } from "@/lib/services/purchases";
 
@@ -214,7 +215,7 @@ function productInput(form: FormData) {
     brand: str(form, "brand") || null, size: str(form, "size") || null,
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
-    reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
+    reorderLevel: num(form, "reorderLevel"), photo: str(form, "photo") || undefined,
     section: parseSection(str(form, "section"), "A"),
     rates: {
       contractor: optMoney(form, "rateContractor"), shopkeeper: optMoney(form, "rateShopkeeper"), regular: optMoney(form, "rateRegular"),
@@ -237,6 +238,14 @@ export async function saveProductAction(_prev: ActionResult<number> | null, form
     revalidatePath("/products", "layout");
     redirect(`/products/${r.data}`);
   }
+  return r;
+}
+
+/** Only the photo, from the product's page. null removes it. */
+export async function setProductPhotoAction(id: number, photo: string | null): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { setProductPhoto(getDb(), user, id, photo); return null; });
+  if (r.ok) revalidatePath("/products", "layout");
   return r;
 }
 
@@ -516,6 +525,13 @@ export async function removeDummyDataAction() {
 export async function createSupplierAction(input: { name: string; phone?: string; notes?: string }) {
   const user = await requireUser();
   const r = await run(() => createSupplier(getDb(), user, input));
+  if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function updateSupplierAction(id: number, input: { name: string; phone?: string; notes?: string }): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { updateSupplier(getDb(), user, id, input); return null; });
   if (r.ok) revalidatePath("/purchases", "layout");
   return r;
 }

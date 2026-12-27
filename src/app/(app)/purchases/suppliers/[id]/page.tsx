@@ -7,6 +7,7 @@ import { getSupplier, listPurchases, supplierLedger } from "@/lib/services/purch
 import { formatDateTime } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import { PrintButton } from "../../../customers/[id]/KhataActions";
+import NewSupplierForm from "../../NewSupplierForm";
 import { pickProducts } from "../../data";
 import { PaySupplierForm, ReturnForm, SupplierRefundForm } from "./SupplierActions";
 import { Icon } from "@/components/Icon";
@@ -30,6 +31,7 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
           <h1 className="page-title !mb-0">{s.name}</h1>
           <div className="text-slate-500">{s.phone} {s.notes && `· ${s.notes}`}</div>
         </div>
+        <Link href={`/activity?target=supplier:${s.id}`} className="btn-light no-print"><Icon name="clock" className="size-4" />{tr("actSeeRecord")}</Link>
         <Link href={`/purchases/new?supplier=${s.id}`} className="btn-primary no-print"><Icon name="plus" className="size-4" />{tr("newPurchase")}</Link>
         <div className="text-end">
           <div className="text-sm text-slate-500">{tr("payable")}</div>
@@ -42,6 +44,12 @@ export default async function SupplierPage({ params }: PageProps<"/purchases/sup
           </div>
         )}
       </div>
+      <details className="no-print">
+        <summary className="btn-light btn-sm w-fit cursor-pointer list-none"><Icon name="edit" className="size-4" />{tr("editDetails")}</summary>
+        <div className="mt-2 max-w-md">
+          <NewSupplierForm id={s.id} initial={{ name: s.name, phone: s.phone ?? "", notes: s.notes ?? "" }} />
+        </div>
+      </details>
       <div className="grid sm:grid-cols-3 gap-3">
         <div className="card !p-3"><div className="text-sm text-slate-500">{tr("totalPurchases")}</div><div className="font-bold"><Rs v={s.total_purchases} /></div></div>
         <div className="card !p-3"><div className="text-sm text-slate-500">{tr("totalPaid")}</div><div className="font-bold"><Rs v={s.total_paid} /></div></div>

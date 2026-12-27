@@ -54,6 +54,17 @@ export function createSupplier(db: DB, actor: Actor, input: { name: string; phon
   return id;
 }
 
+/** Corrects a supplier's details. Purchases, payments and the balance stay as they are. */
+export function updateSupplier(db: DB, actor: Actor, id: number, input: { name: string; phone?: string; notes?: string }) {
+  assertCan(actor.role, "purchase.manage");
+  if (!input.name?.trim()) throw new UserError("Supplier ka naam zaroori hai.");
+  const before = db.prepare("SELECT name, phone, notes FROM suppliers WHERE id = ?").get(id) as { name: string; phone: string | null; notes: string | null } | undefined;
+  if (!before) throw new UserError("Supplier nahi mila.");
+  const after = { name: input.name.trim(), phone: input.phone?.trim() || null, notes: input.notes?.trim() || null };
+  db.prepare("UPDATE suppliers SET name = ?, phone = ?, notes = ? WHERE id = ?").run(after.name, after.phone, after.notes, id);
+  audit(db, { userId: actor.id, action: "supplier.update", target: `supplier:${id}`, before, after });
+}
+
 export type PurchaseItemInput = {
   productId: number; quantity: number; unitCost: number;
   newSalePrice?: number | null;   // FR-15: change the product's sale price when the goods are received

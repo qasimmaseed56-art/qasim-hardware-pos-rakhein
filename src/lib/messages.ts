@@ -6,6 +6,7 @@ type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
   "Dukaan ka naam likhein.": ["Write the shop name.", "دکان کا نام لکھیں۔"],
+  "Ye tasveer nahi lag sakti. Koi aur tasveer chunein.": ["This picture cannot be used. Choose another picture.", "یہ تصویر نہیں لگ سکتی۔ کوئی اور تصویر چنیں۔"],
   "Rang sahi nahi hai.": ["The colour is not right.", "رنگ درست نہیں ہے۔"],
   "Ye tasveer logo nahi ban sakti. PNG ya JPG tasveer chunein.": ["This picture cannot be used as a logo. Choose a PNG or JPG picture.", "یہ تصویر لوگو نہیں بن سکتی۔ PNG یا JPG تصویر چنیں۔"],
   "Folder ka poora raasta likhein, maslan D:\\Bills": ["Write the full folder path, for example D:\\Bills", "فولڈر کا پورا راستہ لکھیں، مثلاً D:\\Bills"],
