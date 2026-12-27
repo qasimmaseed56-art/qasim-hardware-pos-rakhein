@@ -31,10 +31,11 @@ export function returnableItems(db: DB, actor: Actor, saleId: number) {
   if (!sale) throw new UserError("Bill nahi mila.");
   const items = db.prepare(
     `SELECT i.id, i.product_id, i.product_name, i.unit, i.quantity, i.line_total, i.cost_price,
+            (SELECT p.is_custom FROM products p WHERE p.id = i.product_id) AS is_custom,
             COALESCE((SELECT SUM(ri.quantity) FROM customer_return_items ri WHERE ri.sale_item_id = i.id), 0) AS returned,
             COALESCE((SELECT SUM(ri.line_total) FROM customer_return_items ri WHERE ri.sale_item_id = i.id), 0) AS returned_value
      FROM sale_items i WHERE i.sale_id = ? ORDER BY i.id`,
-  ).all(saleId) as (ItemRow & { returned: number; returned_value: number })[];
+  ).all(saleId) as (ItemRow & { is_custom: number; returned: number; returned_value: number })[];
   const values = lineValues(sale, items);
   return {
     sale,
@@ -129,6 +130,7 @@ export function createReturn(db: DB, actor: Actor, input: ReturnInput): ReturnRe
     );
     for (const l of lines) {
       insItem.run(returnId, l.item.id, l.item.product_id, l.item.product_name, l.item.unit, l.qty, l.value, l.cost);
+      if (l.item.is_custom) continue; // not in the product list, so there is no stock to put back
       const p = db.prepare("SELECT quantity FROM products WHERE id = ?").get(l.item.product_id) as { quantity: number };
       const balance = round3(p.quantity + l.qty);
       db.prepare("UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?").run(balance, now, l.item.product_id);

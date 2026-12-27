@@ -7,14 +7,26 @@ import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { assertDayOpen } from "./daylock";
 import { rateFor } from "./rates";
+import { rulesFor } from "./cashier-rules";
+import { cleanCustom, customProduct, type CustomItem } from "./custom";
 import { isSection, parseSection, wrongSectionMessage, type Section } from "../sections";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank", "easypaisa", "jazzcash"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+export type SaleItemInput = {
+  productId: number;                         // ignored for a custom item
+  quantity: number;
+  mixNote?: string | null;                   // custom-mixed paint formula (SRS PT-04)
+  /** Owner only: a different price for this item on this bill (paisa). */
+  price?: number | null;
+  /** An item that is not in the product list ("Bahar ki cheez"): billed by name and price, no stock. */
+  custom?: CustomItem | null;
+};
+
 export type SaleInput = {
   clientTxnId: string;                       // unique id made by the browser; repeats are ignored
-  items: { productId: number; quantity: number; mixNote?: string | null }[]; // mixNote: custom-mixed paint formula (SRS PT-04)
+  items: SaleItemInput[];
   section?: Section;                         // which billing screen made the bill (Hardware "A", Electric, Paints); default A
   quotationId?: number | null;               // bill made from a quotation (FR-22): its quoted prices are used
   discount: number;                          // paisa
@@ -42,11 +54,15 @@ export function walkInCustomerId(db: DB): number {
   return (db.prepare("SELECT id FROM customers WHERE is_walkin = 1 LIMIT 1").get() as { id: number }).id;
 }
 
+/** Code of the error when a Cashier's bill is beyond the Owner's limits and an Owner has to approve it. */
+export const NEEDS_OWNER = "NEEDS_OWNER";
+
 /**
- * Save a bill. Prices and costs always come from the database, never from the browser.
+ * Save a bill. Prices and costs come from the database, never from the browser; only the Owner can charge another price,
+ * and a custom item carries its own. `approvedBy` is the Owner whose password was checked for this bill (never browser input).
  * Saving the bill, the payments and the stock decrease happen in one transaction.
  */
-export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult {
+export function completeSale(db: DB, actor: Actor, input: SaleInput, approvedBy: Actor | null = null): SaleResult {
   assertCan(actor.role, "sale.create");
   if (!input.clientTxnId || input.clientTxnId.length < 8) throw new UserError("Transaction id missing.");
 
@@ -57,8 +73,15 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
   if (!input.items?.length) throw new UserError("Bill mein koi item nahi hai.");
   const merged = new Map<number, number>();
   const mixNotes = new Map<number, string>();
+  const newPrices = new Map<number, number>();
+  const customs: { item: Required<CustomItem>; qty: number }[] = [];
   for (const it of input.items) {
     if (!(it.quantity > 0) || !Number.isFinite(it.quantity)) throw new UserError("Quantity sahi nahi hai.");
+    if (it.custom) { customs.push({ item: cleanCustom(it.custom), qty: round3(it.quantity) }); continue; }
+    if (it.price !== undefined && it.price !== null) {
+      if (!Number.isInteger(it.price) || it.price < 0) throw new UserError("Qeemat sahi nahi hai.");
+      newPrices.set(it.productId, it.price);
+    }
     merged.set(it.productId, round3((merged.get(it.productId) ?? 0) + it.quantity));
     const note = typeof it.mixNote === "string" ? it.mixNote.trim().slice(0, 500) : "";
     if (note && !mixNotes.has(it.productId)) mixNotes.set(it.productId, note);
@@ -113,16 +136,23 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       : null;
 
     const lines: { p: ProductRow; qty: number; total: number }[] = [];
+    const priceChanges: { name: string; from: number; to: number }[] = [];
     const shortages: { name: string; available: number; requested: number }[] = [];
     for (const [productId, qty] of merged) {
       const p = getProduct.get(productId) as ProductRow | undefined;
-      if (!p || (!p.active && !offline)) throw new UserError("Bill mein aik product ab available nahi hai.");
+      if (!p || p.is_custom || (!p.active && !offline)) throw new UserError("Bill mein aik product ab available nahi hai.");
       // An item is billed only in its own section (Hardware, Electric or Paints).
       if ((p.section ?? "A") !== section) {
         throw new UserError(wrongSectionMessage(p.name, parseSection(p.section, "A")));
       }
       // Price: quoted price (FR-22) > the customer's special rate (FR-25) > normal sale price.
       p.sale_price = oldPrices?.get(productId) ?? quoted?.get(productId) ?? rateFor(db, productId, customer.is_walkin ? null : customer.customer_type, p.sale_price);
+      const newPrice = newPrices.get(productId);
+      // Anybody else's price is ignored: the item is billed at its own price.
+      if (newPrice !== undefined && newPrice !== p.sale_price && can(actor.role, "sale.change_price")) {
+        priceChanges.push({ name: p.name, from: p.sale_price, to: newPrice });
+        p.sale_price = newPrice;
+      }
       if (offline) {
         // Use the price the customer was charged on the offline device.
         const price = offline.prices[String(productId)];
@@ -133,6 +163,10 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       }
       if (p.quantity < qty) shortages.push({ name: p.name, available: p.quantity, requested: qty });
       lines.push({ p, qty, total: lineTotal(p.sale_price, qty) });
+    }
+    for (const c of customs) {
+      const p: ProductRow = { ...customProduct(db, section), name: c.item.name, unit: c.item.unit, sale_price: c.item.price, purchase_price: c.item.cost ?? c.item.price };
+      lines.push({ p, qty: c.qty, total: lineTotal(c.item.price, c.qty) });
     }
     // Owner's decision (16 Dec 2026): selling below zero stock needs the warning and a written reason.
     const negReason = typeof input.negativeStockReason === "string" ? input.negativeStockReason.trim().slice(0, 300) : "";
@@ -151,6 +185,10 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
     const subtotal = lines.reduce((s, l) => s + l.total, 0);
     if (discount > subtotal) throw new UserError("Discount bill se zyada nahi ho sakta.");
     const total = subtotal - discount;
+
+    // The Owner's limits for a Cashier (Settings). A bill made offline already happened: it is kept and put on record.
+    const beyond = beyondCashierRules(db, actor, { subtotal, discount, customs: customs.map((c) => c.item), quotationId: input.quotationId, editOf: input.editOf });
+    if (beyond && !approvedBy && !offline) throw new UserError(beyond, NEEDS_OWNER);
 
     const tendered = (input.payments ?? []).filter((p) => p.amount > 0);
     const received = tendered.reduce((s, p) => s + p.amount, 0);
@@ -199,6 +237,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
         ? ` [${[l.p.shade_name, l.p.shade_code].filter(Boolean).join(" ")}${l.p.finish ? ", " + l.p.finish : ""}]` : "";
       const lineName = shade && !l.p.name.includes(shade.trim()) ? l.p.name + shade : l.p.name;
       insItem.run(saleId, l.p.id, lineName, l.p.unit, l.qty, l.p.sale_price, l.p.purchase_price, l.total, mixNotes.get(l.p.id) ?? null);
+      if (l.p.is_custom) continue;
       const balance = round3(l.p.quantity - l.qty);
       updQty.run(balance, now, l.p.id);
       insMove.run(l.p.id, now, -l.qty, balance, billNo,
@@ -225,11 +264,50 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       audit(db, { userId: actor.id, action: offline ? "sale.offline_negative_stock" : "sale.negative_stock", target: `sale:${saleId}`,
         reason: offline ? undefined : negReason, after: shortages });
     }
+    if (priceChanges.length) audit(db, { userId: actor.id, action: "sale.change_price", target: `sale:${saleId}`, after: priceChanges });
+    if (customs.length) audit(db, { userId: actor.id, action: "sale.custom_item", target: `sale:${saleId}`, after: customs.map((c) => ({ ...c.item, qty: c.qty })) });
+    if (beyond) {
+      audit(db, { userId: approvedBy?.id ?? actor.id, action: approvedBy ? "sale.owner_approved" : "sale.offline_beyond_limit", target: `sale:${saleId}`,
+        reason: beyond, after: { billNo, cashier: actor.name, subtotal, discount } });
+    }
     if (offline) {
       audit(db, { userId: actor.id, action: "sale.offline_sync", target: `sale:${saleId}`, after: { createdAt, prices: offline.prices } });
     }
     return { saleId, billNo, total, paid: total - credit, change: changeDue, credit, duplicate: false };
   })();
+}
+
+/**
+ * Why this bill needs the Owner's approval, or null. What the Owner already agreed to stays allowed: the discount and
+ * custom items of the Owner's quotation, and those of the saved bill that is being corrected.
+ */
+function beyondCashierRules(db: DB, actor: Actor, bill: {
+  subtotal: number; discount: number; customs: Required<CustomItem>[]; quotationId?: number | null; editOf?: number | null;
+}): string | null {
+  const rules = rulesFor(db, actor);
+  if (!rules) return null;
+  const agreed: { subtotal: number; discount: number; customs: { name: string; price: number }[] }[] = [];
+  if (bill.quotationId) {
+    const q = db.prepare("SELECT q.subtotal, q.discount, u.role FROM quotations q JOIN users u ON u.id = q.user_id WHERE q.id = ?")
+      .get(bill.quotationId) as { subtotal: number; discount: number; role: Actor["role"] } | undefined;
+    if (q && can(q.role, "sale.approve")) {
+      agreed.push({ ...q, customs: db.prepare("SELECT product_name AS name, price FROM quotation_items WHERE quotation_id = ?").all(bill.quotationId) as { name: string; price: number }[] });
+    }
+  }
+  if (bill.editOf) {
+    const s = db.prepare("SELECT subtotal, discount FROM sales WHERE id = ?").get(bill.editOf) as { subtotal: number; discount: number };
+    agreed.push({ ...s, customs: db.prepare("SELECT product_name AS name, sale_price AS price FROM sale_items WHERE sale_id = ?").all(bill.editOf) as { name: string; price: number }[] });
+  }
+  if (rules.maxDiscountPct !== null && bill.discount > 0) {
+    // Up to the next whole rupee, so "5%" of an odd amount is never refused for a few paisa.
+    const share = (part: number) => Math.ceil((bill.subtotal * part) / 100) * 100;
+    const allowed = Math.max(share(rules.maxDiscountPct / 100), ...agreed.map((a) => (a.subtotal > 0 ? share(a.discount / a.subtotal) : 0)));
+    if (bill.discount > allowed) return `Cashier ${rules.maxDiscountPct}% tak discount de sakta hai. Is se zyada ke liye Owner ka password chahiye.`;
+  }
+  if (!rules.customItems && bill.customs.some((c) => !agreed.some((a) => a.customs.some((x) => x.name === c.name && x.price === c.price)))) {
+    return "Bahar ki cheez bill karne ke liye Owner ka password chahiye.";
+  }
+  return null;
 }
 
 function summarize(db: DB, saleId: number) {
@@ -460,7 +538,9 @@ function voidSale(db: DB, actor: Actor, saleId: number, reason: string) {
     if (r.changes !== 1) throw new UserError("Bill cancel nahi ho saka.");
     assertDayOpen(db, today);
 
-    const items = db.prepare("SELECT product_id, quantity FROM sale_items WHERE sale_id = ?").all(saleId) as { product_id: number; quantity: number }[];
+    const items = db.prepare(
+      "SELECT i.product_id, i.quantity FROM sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = ? AND p.is_custom = 0",
+    ).all(saleId) as { product_id: number; quantity: number }[];
     for (const it of items) {
       const p = db.prepare("SELECT quantity FROM products WHERE id = ?").get(it.product_id) as { quantity: number };
       const balance = round3(p.quantity + it.quantity);
@@ -492,8 +572,12 @@ export function saleForEdit(db: DB, actor: Actor, saleId: number, today = localD
   if (s.credit_paid > 0) throw new UserError("Is bill ke udhaar ki kuch raqam wapis aa chuki hai. Pehle us payment ko theek karein.");
   if (db.prepare("SELECT 1 FROM customer_returns WHERE sale_id = ?").get(saleId)) throw new UserError("Is bill par wapsi ho chuki hai, is liye ye edit nahi ho sakta.");
   const walkIn = walkInCustomerId(db);
-  const items = db.prepare("SELECT product_id, quantity, sale_price, mix_note FROM sale_items WHERE sale_id = ? ORDER BY id").all(saleId) as
-    { product_id: number; quantity: number; sale_price: number; mix_note: string | null }[];
+  const items = db.prepare(
+    `SELECT i.product_id, i.product_name, i.unit, i.quantity, i.sale_price, i.cost_price, i.mix_note, p.is_custom
+     FROM sale_items i JOIN products p ON p.id = i.product_id WHERE i.sale_id = ? ORDER BY i.id`,
+  ).all(saleId) as {
+    product_id: number; product_name: string; unit: string; quantity: number; sale_price: number; cost_price: number; mix_note: string | null; is_custom: number;
+  }[];
   const payments = db.prepare("SELECT method, SUM(amount) AS amount FROM payments WHERE sale_id = ? AND kind = 'sale' GROUP BY method").all(saleId) as
     { method: PaymentMethod; amount: number }[];
   const left = s.due_date ? daysBetween(today, s.due_date) : 15;
@@ -501,7 +585,10 @@ export function saleForEdit(db: DB, actor: Actor, saleId: number, today = localD
     id: s.id, billNo: s.bill_no, section: parseSection(s.section, "A"),
     customerId: s.customer_id === walkIn ? null : s.customer_id, discount: s.discount,
     dueDays: Math.min(365, Math.max(1, left)),
-    lines: items.map((i) => ({ productId: i.product_id, qty: i.quantity, price: i.sale_price, mixNote: i.mix_note })),
+    lines: items.map((i) => ({
+      productId: i.product_id, qty: i.quantity, price: i.sale_price, mixNote: i.mix_note,
+      custom: i.is_custom ? { name: i.product_name, unit: i.unit, price: i.sale_price, cost: i.cost_price } : null,
+    })),
     payments: payments.map((p) => ({ method: p.method, amount: p.amount })), // plain objects for the browser
   };
 }
@@ -515,7 +602,7 @@ export const EDIT_REASON_MIN = 3;
  * cancelled (stock back, its money reversed, reason kept) and a new bill is saved with the corrected items and payment,
  * linked to the old one. Items that stay keep their old price. Stock, khata and reports all follow the normal rules.
  */
-export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput, reason: string): SaleResult {
+export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput, reason: string, approvedBy: Actor | null = null): SaleResult {
   assertCan(actor.role, "sale.edit");
   if (typeof reason !== "string" || reason.trim().length < EDIT_REASON_MIN) throw new UserError("Bill edit karne ki wajah likhna zaroori hai.");
   const dup = db.prepare("SELECT id FROM sales WHERE client_txn_id = ?").get(input.clientTxnId) as { id: number } | undefined;
@@ -524,7 +611,7 @@ export function editSale(db: DB, actor: Actor, saleId: number, input: SaleInput,
     const old = db.prepare("SELECT bill_no, section FROM sales WHERE id = ?").get(saleId) as { bill_no: string; section: string } | undefined;
     if (!old) throw new UserError("Bill nahi mila.");
     voidSale(db, actor, saleId, `Edit: ${reason.trim()}`);
-    const r = completeSale(db, actor, { ...input, section: parseSection(old.section, "A"), quotationId: null, offline: null, editOf: saleId });
+    const r = completeSale(db, actor, { ...input, section: parseSection(old.section, "A"), quotationId: null, offline: null, editOf: saleId }, approvedBy);
     db.prepare("UPDATE sales SET edited_from = ? WHERE id = ?").run(saleId, r.saleId);
     audit(db, { userId: actor.id, action: "sale.edit", target: `sale:${saleId}`, reason: reason.trim(), before: { billNo: old.bill_no }, after: { billNo: r.billNo, saleId: r.saleId } });
     return r;

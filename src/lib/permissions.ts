@@ -12,6 +12,8 @@ export const PERMISSIONS = [
   "sale.view",
   "sale.view_all",         // every login's bills in the Bills list (without it: only your own, plus a search by bill no / customer)
   "sale.allow_negative_stock",
+  "sale.change_price",     // charge a different price for an item on one bill (the product's own price stays)
+  "sale.approve",          // no limit on bill discounts / custom items, and approves a Cashier's bill beyond the limit
   "sale.view_bill_profit", // profit panel on the New Sale screen (cost, sale, profit of the current bill)
   "product.view",          // product names, prices and stock while making a bill
   "stock.browse",          // Products & Stock and Paint shades screens (stock quantity), low-stock and expiry alerts

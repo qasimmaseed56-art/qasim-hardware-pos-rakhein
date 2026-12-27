@@ -1,11 +1,13 @@
 import type { DB } from "../db";
 import { audit, nextCounter } from "../db";
 import { lineTotal } from "../money";
-import { assertCan } from "../permissions";
+import { assertCan, can } from "../permissions";
 import { addDays, localDate, nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 import { round3, type ProductRow } from "./products";
 import { rateFor } from "./rates";
+import { cleanCustom, customProduct, type CustomItem } from "./custom";
+import type { SaleItemInput } from "./sales";
 import { isSection, parseSection, wrongSectionMessage, type Section } from "../sections";
 
 // New SRS FR-22: a quotation (estimate) is a price list for a customer. Stock does not change.
@@ -16,7 +18,7 @@ export type QuotationInput = {
   customerId?: number | null;
   customerName?: string;
   customerPhone?: string;
-  items: { productId: number; quantity: number; mixNote?: string | null }[];
+  items: SaleItemInput[];
   discount?: number;
   validDays?: number;
   notes?: string;
@@ -49,22 +51,29 @@ export function createQuotation(db: DB, actor: Actor, input: QuotationInput): { 
       if (!c) throw new UserError("Customer nahi mila.");
       if (!c.is_walkin) { customerId = c.id; customerType = c.customer_type; }
     }
-    const merged = new Map<number, { qty: number; note: string | null }>();
+    const merged = new Map<number, { qty: number; note: string | null; price?: number }>();
+    const customs: { item: Required<CustomItem>; qty: number }[] = [];
     for (const it of input.items) {
       if (!(it.quantity > 0) || !Number.isFinite(it.quantity)) throw new UserError("Quantity sahi nahi hai.");
+      if (it.custom) { customs.push({ item: cleanCustom(it.custom), qty: round3(it.quantity) }); continue; }
+      if (it.price != null && (!Number.isInteger(it.price) || it.price < 0)) throw new UserError("Qeemat sahi nahi hai.");
       const m = merged.get(it.productId);
       const note = typeof it.mixNote === "string" && it.mixNote.trim() ? it.mixNote.trim().slice(0, 500) : null;
-      merged.set(it.productId, { qty: round3((m?.qty ?? 0) + it.quantity), note: m?.note ?? note });
+      merged.set(it.productId, { qty: round3((m?.qty ?? 0) + it.quantity), note: m?.note ?? note, price: it.price ?? m?.price });
     }
-    const lines = [...merged].map(([productId, { qty, note }]) => {
+    const lines: { p: ProductRow; qty: number; price: number; total: number; note: string | null; cost?: number | null }[] = [...merged].map(([productId, { qty, note, price: newPrice }]) => {
       const p = db.prepare("SELECT * FROM products WHERE id = ?").get(productId) as ProductRow | undefined;
       if (!p || !p.active) throw new UserError("Bill mein aik product ab available nahi hai.");
       if ((p.section ?? "A") !== section) {
         throw new UserError(wrongSectionMessage(p.name, parseSection(p.section, "A")));
       }
-      const price = rateFor(db, p.id, customerType, p.sale_price);
+      let price = rateFor(db, p.id, customerType, p.sale_price);
+      if (newPrice !== undefined && can(actor.role, "sale.change_price")) price = newPrice;
       return { p, qty, price, total: lineTotal(price, qty), note };
     });
+    for (const c of customs) {
+      lines.push({ p: { ...customProduct(db, section), name: c.item.name, unit: c.item.unit }, qty: c.qty, price: c.item.price, total: lineTotal(c.item.price, c.qty), note: null, cost: c.item.cost });
+    }
     const subtotal = lines.reduce((s, l) => s + l.total, 0);
     if (discount > subtotal) throw new UserError("Discount bill se zyada nahi ho sakta.");
     const quoteNo = "QT-" + String(nextCounter(db, "quotation")).padStart(6, "0");
@@ -76,9 +85,9 @@ export function createQuotation(db: DB, actor: Actor, input: QuotationInput): { 
       customerId ? null : input.customerName?.trim().slice(0, 80) || null, customerId ? null : input.customerPhone?.trim().slice(0, 30) || null,
       subtotal, discount, subtotal - discount, input.notes?.trim().slice(0, 500) || null, actor.id).lastInsertRowid);
     const ins = db.prepare(
-      "INSERT INTO quotation_items(quotation_id, product_id, product_name, unit, quantity, price, line_total, mix_note) VALUES (?,?,?,?,?,?,?,?)",
+      "INSERT INTO quotation_items(quotation_id, product_id, product_name, unit, quantity, price, line_total, mix_note, cost_price) VALUES (?,?,?,?,?,?,?,?,?)",
     );
-    for (const l of lines) ins.run(id, l.p.id, l.p.name, l.p.unit, l.qty, l.price, l.total, l.note);
+    for (const l of lines) ins.run(id, l.p.id, l.p.name, l.p.unit, l.qty, l.price, l.total, l.note, l.cost ?? null);
     audit(db, { userId: actor.id, action: "quotation.create", target: `quotation:${id}`, after: { quoteNo, total: subtotal - discount } });
     return { id, quoteNo, total: subtotal - discount };
   })();
@@ -119,10 +128,14 @@ export function cancelQuotation(db: DB, actor: Actor, id: number) {
 export function quotationForBill(db: DB, actor: Actor, id: number) {
   assertCan(actor.role, "sale.create");
   const q = getQuotation(db, actor, id);
+  const customs = new Map((db.prepare(
+    "SELECT i.id, i.cost_price FROM quotation_items i JOIN products p ON p.id = i.product_id WHERE i.quotation_id = ? AND p.is_custom = 1",
+  ).all(id) as { id: number; cost_price: number | null }[]).map((r) => [r.id, r.cost_price]));
   if (!q) throw new UserError("Quotation nahi mili.");
   if (q.status !== "open") throw new UserError("Ye quotation pehle hi bill ban chuki hai ya cancel hai.");
   return {
     id: q.id, quoteNo: q.quote_no, section: q.section, customerId: q.customer_id, discount: q.discount, expired: q.expired,
-    lines: q.items.map((i) => ({ productId: i.product_id, qty: i.quantity, price: i.price, mixNote: i.mix_note })),
+    lines: q.items.map((i) => ({ productId: i.product_id, qty: i.quantity, price: i.price, mixNote: i.mix_note,
+      custom: customs.has(i.id) ? { name: i.product_name, unit: i.unit, price: i.price, cost: customs.get(i.id) ?? null } : null })),
   };
 }

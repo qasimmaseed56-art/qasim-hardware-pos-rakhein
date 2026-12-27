@@ -5,6 +5,14 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Bahar ki cheez ka naam likhein.": ["Write the name of the outside item.", "باہر کی چیز کا نام لکھیں۔"],
+  "Bahar ki cheez ki qeemat likhein.": ["Write the price of the outside item.", "باہر کی چیز کی قیمت لکھیں۔"],
+  "Bahar ki cheez ki kharid qeemat sahi nahi hai.": ["The purchase price of the outside item is not valid.", "باہر کی چیز کی خرید قیمت درست نہیں۔"],
+  "Bahar ki cheez bill karne ke liye Owner ka password chahiye.": ["Billing an outside item needs the Owner's password.", "باہر کی چیز بل کرنے کے لیے مالک کا پاس ورڈ چاہیے۔"],
+  "Qeemat sahi nahi hai.": ["The price is not valid.", "قیمت درست نہیں۔"],
+  "Discount ki had 0 se 100 tak likhein.": ["Write a discount limit from 0 to 100.", "رعایت کی حد 0 سے 100 تک لکھیں۔"],
+  "Owner ka password ghalat hai.": ["The Owner's password is wrong.", "مالک کا پاس ورڈ غلط ہے۔"],
+  "Bohat dafa ghalat password. Kuch der baad koshish karein ya Owner apne login se bill banaye.": ["Too many wrong passwords. Try again later, or the Owner can make the bill from their own login.", "کئی بار غلط پاس ورڈ۔ کچھ دیر بعد کوشش کریں یا مالک اپنے لاگ ان سے بل بنائے۔"],
   "Naya label (pehli dafa, naya barcode ya nayi qeemat) sirf Owner bana sakta hai. Cashier sirf pehle wala label dobara print kar sakta hai.": ["A new label (first label, new barcode or new price) can be printed by the Owner only. A Cashier can only reprint the last label.", "نیا لیبل (پہلی بار، نیا بارکوڈ یا نئی قیمت) صرف مالک بنا سکتا ہے۔ کیشیئر صرف پہلے والا لیبل دوبارہ پرنٹ کر سکتا ہے۔"],
   "Koi label nahi chuna.": ["No label chosen.", "کوئی لیبل نہیں چنا۔"],
   "Labels ki tadaad sahi nahi hai.": ["The number of labels is not valid.", "لیبلز کی تعداد درست نہیں۔"],
@@ -121,6 +129,7 @@ const EXACT: Record<string, Tr> = {
 
 // Messages with values inside. $1, $2 are filled from the match.
 const PATTERNS: [RegExp, Tr][] = [
+  [/^Cashier ([\d.]+)% tak discount de sakta hai\. Is se zyada ke liye Owner ka password chahiye\.$/, ["A Cashier can give up to $1% discount. More needs the Owner's password.", "کیشیئر $1% تک رعایت دے سکتا ہے۔ اس سے زیادہ کے لیے مالک کا پاس ورڈ چاہیے۔"]],
   [/^Bohat dafa ghalat password\. Ye login (\d+) minute ke liye band hai\.$/, ["Too many wrong passwords. This login is locked for $1 minutes.", "بہت دفعہ غلط پاس ورڈ۔ یہ لاگ ان $1 منٹ کے لیے بند ہے۔"]],
   [/^(.+): stock mein sirf (.+) hai\.$/, ["$1: only $2 in stock.", "$1: اسٹاک میں صرف $2 ہے۔"]],
   [/^"(.+)" (Hardware \/ Sanitary|Electric|Paints) ka item hai\. Ye (?:Hardware \/ Sanitary|Electric|Paints) bill mein banayein\.$/, ['"$1" belongs to $2. Bill it in the $2 bill.', '"$1" $2 کا آئٹم ہے۔ اسے $2 بل میں بنائیں۔']],

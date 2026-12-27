@@ -109,7 +109,7 @@ describe("Cashier sees every login's bills (owner's decision, 16 Dec 2026)", () 
     const { can, OWNER_ONLY, PERMISSIONS } = await import("@/lib/permissions");
     expect([...OWNER_ONLY].sort()).toEqual([
       "backup.manage", "day_close.reopen", "expense.review", "label.create", "product.import", "product.manage",
-      "purchase.manage", "sale.cancel", "settings.manage", "stock.adjust", "total_mall.view", "user.manage",
+      "purchase.manage", "sale.approve", "sale.cancel", "sale.change_price", "settings.manage", "stock.adjust", "total_mall.view", "user.manage",
     ]);
     for (const p of PERMISSIONS) {
       expect(can("owner", p)).toBe(true);

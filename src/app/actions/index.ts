@@ -26,8 +26,9 @@ import {
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import {
   changePassword, checkOwnPassword, createUser, LOGIN_LOCK_MINUTES, LOGIN_LOCKED, loginLockedUntil, mustChangePassword, setUserActive,
-  setUserPassword, verifyLogin,
+  ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
+import { setCashierRules } from "@/lib/services/cashier-rules";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -100,18 +101,20 @@ export async function setLanguageAction(lang: string) {
 }
 
 // ---------- sales ----------
-export async function completeSaleAction(input: SaleInput) {
+/** `ownerPassword`: an Owner typed it on the Cashier's screen to approve this one bill (see cashier-rules.ts). */
+export async function completeSaleAction(input: SaleInput, ownerPassword?: string) {
   const user = await requireUser();
-  const r = await run(() => completeSale(getDb(), user, input));
+  const r = await run(() => completeSale(getDb(), user, input, ownerPassword ? ownerApproval(getDb(), user, String(ownerPassword)) : null));
   if (r.ok) revalidatePath("/", "layout");
   return r;
 }
 
 /** Owner edits a saved bill: the old one is cancelled and a corrected new bill replaces it. */
-export async function editSaleAction(saleId: number, input: SaleInput, reason: string) {
+export async function editSaleAction(saleId: number, input: SaleInput, reason: string, ownerPassword?: string) {
   const user = await requireUser();
   // editOf is set by the server only.
-  const r = await run(() => editSale(getDb(), user, Number(saleId), { ...input, editOf: null }, String(reason ?? "")));
+  const r = await run(() => editSale(getDb(), user, Number(saleId), { ...input, editOf: null }, String(reason ?? ""),
+    ownerPassword ? ownerApproval(getDb(), user, String(ownerPassword)) : null));
   if (r.ok) revalidatePath("/", "layout");
   return r;
 }
@@ -330,6 +333,18 @@ export async function createQuotationAction(input: QuotationInput) {
   const user = await requireUser();
   const r = await run(() => createQuotation(getDb(), user, input));
   if (r.ok) revalidatePath("/quotations");
+  return r;
+}
+
+/** What a Cashier may do on a bill without the Owner (Settings). An empty limit = no limit. */
+export async function setCashierRulesAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser("settings.manage");
+  const r = await run(() => {
+    const pct = str(form, "maxDiscountPct").replace("%", "").trim();
+    setCashierRules(getDb(), user, { maxDiscountPct: pct === "" ? null : Number(pct), customItems: form.get("customItems") === "on" });
+    return null;
+  });
+  if (r.ok) revalidatePath("/", "layout");
   return r;
 }
 

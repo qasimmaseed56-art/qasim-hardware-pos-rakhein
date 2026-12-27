@@ -34,6 +34,11 @@ The software is built from **both** of these documents together (owner's decisio
     below zero stock needs the warning and a written reason and is listed for the Owner until the stock is fixed; a paid
     bill shows "Paid" instead of an empty due date; the AI Assistant menu is hidden until the AI is built; the shop name is
     "Meezan Hardware and Paint Store" everywhere (the Google Drive folder made under the old name keeps being used).
+  * **Bill powers** (27 Dec 2026): the Owner can type a different price for an item on one bill (the product keeps its own
+    price); a bill discount can be typed in rupees or percent; an item that is not in the product list ("Bahar ki cheez")
+    can be billed by name and price without stock, and counts no profit when its purchase price is not written. In
+    Settings the Owner can set the Cashier's largest discount and whether they may bill outside items; beyond that an
+    Owner types their password on the Cashier's screen, and who approved is recorded. No limit is set until the Owner does.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.
