@@ -16,4 +16,15 @@ const dest = path.join(dir, `shop-${stamp}.db`);
 const db = new DatabaseSync(src);
 db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
 db.close();
+// A backup never carries login sessions or the Google Drive sign-in (same rule as the Backup page).
+const out = new DatabaseSync(dest);
+out.exec("PRAGMA secure_delete = ON");
+const tables = new Set(out.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((t) => t.name));
+if (tables.has("sessions")) out.exec("DELETE FROM sessions");
+if (tables.has("app_settings")) {
+  out.exec(`DELETE FROM app_settings WHERE key = 'drive_refresh_token'
+    OR lower(key) LIKE '%token%' OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%password%'`);
+}
+out.exec("VACUUM");
+out.close();
 console.log("Backup ban gaya:", dest);

@@ -82,7 +82,7 @@ export function seedIfEmpty(db: DB) {
     const ownerUsername = process.env.OWNER_USERNAME ?? DEFAULT_OWNER.username;
     const ownerPassword = process.env.OWNER_PASSWORD ?? DEFAULT_OWNER.password;
     db.prepare(
-      "INSERT INTO users(name, username, password_hash, role, created_at) VALUES (?,?,?,?,?)",
+      "INSERT INTO users(name, username, password_hash, role, created_at, must_change_password) VALUES (?,?,?,?,?,1)",
     ).run(DEFAULT_OWNER.name, ownerUsername, bcrypt.hashSync(ownerPassword, 10), "owner", now);
 
     const insCat = db.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)");
@@ -130,7 +130,7 @@ export const DEFAULT_CASHIER = { username: "cashier", password: "cashier123", na
 /**
  * Owner's decision (15 Dec 2026): the shop has a separate Cashier login next to the Owner's.
  * Once per database, if there is no Cashier yet, one is made with the default password
- * (or CASHIER_USERNAME / CASHIER_PASSWORD). The Owner is reminded to change it.
+ * (or CASHIER_USERNAME / CASHIER_PASSWORD). It must choose its own password at its first login.
  * If the Owner later turns the Cashier off, it is not made again.
  */
 export function ensureDefaultCashier(db: DB) {
@@ -138,7 +138,7 @@ export function ensureDefaultCashier(db: DB) {
   const hasCashier = db.prepare("SELECT 1 FROM users WHERE role = 'cashier'").get();
   const username = process.env.CASHIER_USERNAME ?? DEFAULT_CASHIER.username;
   if (!hasCashier && !db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) {
-    db.prepare("INSERT INTO users(name, username, password_hash, role, created_at) VALUES (?,?,?,?,?)")
+    db.prepare("INSERT INTO users(name, username, password_hash, role, created_at, must_change_password) VALUES (?,?,?,?,?,1)")
       .run(DEFAULT_CASHIER.name, username, bcrypt.hashSync(process.env.CASHIER_PASSWORD ?? DEFAULT_CASHIER.password, 10), "cashier", new Date().toISOString());
   }
   db.prepare("INSERT INTO app_settings(key, value, updated_at) VALUES ('migr_default_cashier', '1', ?)").run(new Date().toISOString());

@@ -9,7 +9,7 @@ import type { Actor } from "./services/actor";
 const COOKIE = "qh_session";
 const SESSION_DAYS = 14;
 
-export type CurrentUser = Actor & { username: string; language: string };
+export type CurrentUser = Actor & { username: string; language: string; mustChangePassword: boolean };
 
 export async function createSession(userId: number) {
   const token = crypto.randomBytes(32).toString("hex");
@@ -33,17 +33,30 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const row = getDb().prepare(
-    `SELECT u.id, u.name, u.username, u.role, u.language, s.expires_at
+    `SELECT u.id, u.name, u.username, u.role, u.language, u.must_change_password, s.expires_at
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.active = 1`,
-  ).get(token) as { id: number; name: string; username: string; role: Role; language: string; expires_at: string } | undefined;
+  ).get(token) as { id: number; name: string; username: string; role: Role; language: string; must_change_password: number; expires_at: string } | undefined;
   if (!row || row.expires_at < new Date().toISOString()) return null;
-  return { id: row.id, name: row.name, username: row.username, role: row.role, language: row.language };
+  return { id: row.id, name: row.name, username: row.username, role: row.role, language: row.language, mustChangePassword: !!row.must_change_password };
 }
 
-/** Use at the top of every page and server action. Redirects to login if needed. */
+/**
+ * A logged-in user who may use the software: not one that still has to choose a new password
+ * (for file / API routes that answer 401 / 403 instead of redirecting).
+ */
+export async function getReadyUser(): Promise<CurrentUser | null> {
+  const user = await getCurrentUser();
+  return user && !user.mustChangePassword ? user : null;
+}
+
+/**
+ * Use at the top of every page and server action. Redirects to login if needed, and to the
+ * change-password page while the login still has to choose its own password (security, 17 Dec 2026).
+ */
 export async function requireUser(permission?: Permission): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (user.mustChangePassword) redirect("/change-password");
   if (permission && !can(user.role, permission)) redirect("/?denied=1");
   return user;
 }

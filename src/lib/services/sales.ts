@@ -170,7 +170,7 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput): SaleResult
       dueDate = addDays(today, days);
     }
 
-    const billNo = "QH-" + String(nextCounter(db, "bill")).padStart(6, "0");
+    const billNo = "MH-" + String(nextCounter(db, "bill")).padStart(6, "0");
     const saleId = Number(
       db.prepare(
         `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,

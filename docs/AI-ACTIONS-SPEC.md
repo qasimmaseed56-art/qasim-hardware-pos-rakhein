@@ -19,7 +19,7 @@
 ---
 
 ```text
-AI Basic Actions — Qasim Hardware POS
+AI Basic Actions — Meezan Hardware POS
 AI sirf dukaan ke software ke andar ka kaam karega. Dukaan se bahar ke sawal
 (mausam, khabar, general baatein) par AI jawab dega:
 "Main sirf dukaan ke kaam ke liye hoon."

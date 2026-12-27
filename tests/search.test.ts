@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeMatcher, rankProducts } from "@/lib/search";
+import { makeMatcher, prepareProducts, rankPrepared, rankProducts } from "@/lib/search";
 
 const items = [
   { name: "PVC Pipe 1/2 inch (10 ft)", code: "PVC-050", barcode: null },
@@ -18,5 +18,11 @@ describe("search", () => {
     expect(rankProducts(items, "elb-050", 5)[0].code).toBe("ELB-050");
     expect(rankProducts(items, "8961234567890", 5).map((p) => p.code)).toEqual(["ELB-050"]);
     expect(rankProducts(items, "pvc", 5).length).toBe(2);
+  });
+  it("the prepared list (New Sale on the server) matches and orders exactly like rankProducts", () => {
+    const prepared = prepareProducts(items);
+    for (const q of ["elb-050", "8961234567890", "pvc", "1/2 pvc", "pvc050", "tap", "TAP-PIL", "chrome pillar", "nothing", "050"]) {
+      expect(rankPrepared(prepared, q, 10), q).toEqual(rankProducts(items, q, 10));
+    }
   });
 });

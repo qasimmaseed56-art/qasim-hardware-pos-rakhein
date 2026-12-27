@@ -7,7 +7,8 @@ import { Icon } from "@/components/Icon";
 import LoginForm from "./LoginForm";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  if (await getCurrentUser()) redirect("/");
+  const current = await getCurrentUser();
+  if (current) redirect(current.mustChangePassword ? "/change-password" : "/");
   const lang = normLang((await cookies()).get("qh_lang")?.value);
   const tr = makeT(lang);
   const restored = (await searchParams).restored === "1";

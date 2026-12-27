@@ -100,7 +100,7 @@ describe("Backup on this PC (DT-02, DT-03)", () => {
     expect(b.db_file).toMatch(/^shop-\d{4}-\d{2}-\d{2}_\d{6}\.db$/);
     expect(b.drive_status).toBe("off");
     const check = checkBackupFile(path.join(process.env.BACKUP_DIR!, b.db_file));
-    expect(check).toMatchObject({ sales: 2, lastBill: "QH-000002" });
+    expect(check).toMatchObject({ sales: 2, lastBill: "MH-000002" });
     expect(fs.existsSync(path.join(process.env.BACKUP_DIR!, b.xlsx_file))).toBe(true);
     const b2 = createBackup(db, owner, "manual");
     expect(b2.db_file).not.toBe(b.db_file);

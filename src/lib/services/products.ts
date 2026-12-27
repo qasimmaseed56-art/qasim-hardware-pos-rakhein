@@ -35,22 +35,68 @@ export function visibleProduct(p: ProductRow, actor: Actor): VisibleProduct {
   return rest;
 }
 
-export function listProducts(
-  db: DB, actor: Actor,
-  opts: { q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string; section?: Section } = {},
-): VisibleProduct[] {
-  assertCan(actor.role, "product.view");
+export type ProductFilter = {
+  q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string; section?: Section;
+  /** Paints without a shade (brushes, rollers, thinner …). */
+  withoutShade?: boolean;
+};
+
+function filterSql(opts: ProductFilter) {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }
   if (opts.section) { where.push("section = ?"); params.push(opts.section); }
-  const sql = `SELECT * FROM products ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY name`;
-  let rows = db.prepare(sql).all(...params) as ProductRow[];
+  if (opts.withoutShade) where.push("COALESCE(shade_code,'') = '' AND COALESCE(shade_name,'') = ''");
+  return { where: where.length ? "WHERE " + where.join(" AND ") : "", params };
+}
+
+/** Every matching product (no limit). Screens that list products use `listProductsPage`. */
+export function listProducts(db: DB, actor: Actor, opts: ProductFilter = {}): VisibleProduct[] {
+  assertCan(actor.role, "product.view");
+  const { where, params } = filterSql(opts);
+  let rows = db.prepare(`SELECT * FROM products ${where} ORDER BY name`).all(...params) as ProductRow[];
   // Text search is done here (not in SQL) so it forgives case, word order and punctuation.
-  if (opts.q?.trim()) rows = rankProducts(rows, opts.q, 2000);
-  return rows.slice(0, 2000).map((p) => visibleProduct(p, actor));
+  if (opts.q?.trim()) rows = rankProducts(rows, opts.q, rows.length);
+  return rows.map((p) => visibleProduct(p, actor));
+}
+
+export const PRODUCT_PAGE_SIZE = 100;
+export type ProductPage = { items: VisibleProduct[]; total: number; page: number; pages: number; pageSize: number };
+
+/**
+ * One page of products (the shop can have 10,000). Without a search: by name, straight from SQL.
+ * With a search: only the text columns are read and matched, then full rows for this page.
+ */
+export function listProductsPage(db: DB, actor: Actor, opts: ProductFilter & { page?: number; pageSize?: number } = {}): ProductPage {
+  assertCan(actor.role, "product.view");
+  const pageSize = Math.min(500, Math.max(1, Math.floor(opts.pageSize ?? PRODUCT_PAGE_SIZE)));
+  const { where, params } = filterSql(opts);
+  let ids: number[];
+  let total: number;
+  let page = Math.max(1, Math.floor(opts.page ?? 1) || 1);
+  if (opts.q?.trim()) {
+    const light = db.prepare(
+      `SELECT id, name, code, barcode, brand, size, shade_name, shade_code, finish FROM products ${where} ORDER BY name`,
+    ).all(...params) as Pick<ProductRow, "id" | "name" | "code" | "barcode" | "brand" | "size" | "shade_name" | "shade_code" | "finish">[];
+    const ranked = rankProducts(light, opts.q, light.length);
+    total = ranked.length;
+    page = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+    ids = ranked.slice((page - 1) * pageSize, page * pageSize).map((r) => r.id);
+  } else {
+    total = (db.prepare(`SELECT COUNT(*) AS n FROM products ${where}`).get(...params) as { n: number }).n;
+    page = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+    ids = (db.prepare(`SELECT id FROM products ${where} ORDER BY name LIMIT ? OFFSET ?`).all(...params, pageSize, (page - 1) * pageSize) as { id: number }[]).map((r) => r.id);
+  }
+  const rows = ids.length
+    ? db.prepare(`SELECT * FROM products WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids) as ProductRow[]
+    : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return {
+    items: ids.map((id) => byId.get(id)!).filter(Boolean).map((p) => visibleProduct(p, actor)),
+    total, page, pages: Math.max(1, Math.ceil(total / pageSize)), pageSize,
+  };
 }
 
 export function getProduct(db: DB, actor: Actor, id: number): VisibleProduct | null {

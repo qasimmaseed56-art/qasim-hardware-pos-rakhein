@@ -427,7 +427,7 @@ export function loadOldBackup(db: DB, actor: Actor, b: OldBackup): Omit<OldImpor
         method(sp.m), amount, note, actor.id);
     }
 
-    // Numbers for new records continue after the imported ones (new bills are QH-000001 onwards).
+    // Numbers for new records continue after the imported ones (new bills are MH-000001 onwards).
     const setCounter = db.prepare("INSERT INTO counters(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value");
     setCounter.run("purchase", purchases.length);
     const maxReturn = (db.prepare("SELECT MAX(CAST(substr(return_no, 4) AS INTEGER)) AS m FROM customer_returns").get() as { m: number | null }).m ?? 0;

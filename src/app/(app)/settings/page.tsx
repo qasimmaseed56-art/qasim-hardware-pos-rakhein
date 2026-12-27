@@ -46,7 +46,7 @@ export default async function SettingsPage() {
           <table className="table">
             <thead><tr><th>{tr("date")}</th><th>{tr("username2")}</th></tr></thead>
             <tbody>
-              {failed.map((f) => <tr key={f.id}><td>{formatDateTime(f.created_at)}</td><td dir="ltr">{f.username}</td></tr>)}
+              {failed.map((f) => <tr key={f.id}><td>{formatDateTime(f.created_at)}</td><td dir="ltr">{f.username}{f.blocked ? <span className="ms-2 rounded bg-red-50 px-1.5 text-xs font-semibold text-red-700">{tr("loginLockedNote")}</span> : null}</td></tr>)}
             </tbody>
           </table>
         ) : <p className="px-4 pb-4 text-slate-500">{tr("failedLoginsNone")}</p>}
