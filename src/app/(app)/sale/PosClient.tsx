@@ -7,7 +7,7 @@ import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPh
 import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import QtyInput from "@/components/QtyInput";
-import { ErrorBox, SectionIcon } from "@/components/ui";
+import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
@@ -39,13 +39,19 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export default function PosClient({
-  browse, onBill = [], customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section = "A", fromQuote = null, editing = null,
+  browse, categories = [], onBill = [], customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section: openedSection = "A", fromQuote = null, editing = null, openError = null,
 }: {
-  browse: PosSearchResult; onBill?: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
-  showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null; editing?: EditingBill | null;
+  browse: PosSearchResult; categories?: string[]; onBill?: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
+  showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null; editing?: EditingBill | null; openError?: string | null;
 }) {
+  // Both stay as they were when the screen opened: a quotation is closed as soon as its bill is saved.
+  const [section] = useState(openedSection);
+  const [openedBill] = useState(!!(fromQuote || editing || openError));
   const paint = section === "paint";
   const tr = useT();
+  const [category, setCategory] = useState<string | null>(null);
+  const [allCats, setAllCats] = useState(false);
+  const [heldOpen, setHeldOpen] = useState(false);
   const router = useRouter();
   const [holdOpen, setHoldOpen] = useState(false);
   const [holdLabel, setHoldLabel] = useState("");
@@ -144,19 +150,47 @@ export default function PosClient({
         items: found.forQuery && typedQ.startsWith(found.forQuery)
           ? found.items.filter((p) => makeMatcher(typedQ)?.(p.name, p.code, p.barcode, p.brand, p.size, p.shadeName, p.shadeCode, p.finish))
           : [] };
-  const results = view.items;
+  // The newest copy of each product: its stock changes after every bill.
+  const results = view.items.map((p) => byId.get(p.id) ?? p);
   const searching = !!typedQ && found.forQuery !== typedQ;
 
   async function loadMore() {
     const forQuery = view.forQuery;
+    const forCategory = category;
     setLoadingMore(true);
     try {
-      const r = await searchPosProductsAction({ section, q: forQuery, offset: view.items.length });
-      if (!r.ok || queryRef.current.trim() !== forQuery) return;
+      const r = await searchPosProductsAction({ section, q: forQuery, category, offset: view.items.length });
+      if (!r.ok || queryRef.current.trim() !== forQuery || categoryRef.current !== forCategory) return;
       remember(r.data.items);
       const add = <T extends { items: PosProduct[]; hasMore: boolean }>(f: T): T => ({ ...f, items: [...f.items, ...r.data.items], hasMore: r.data.hasMore });
       if (forQuery) setFound(add); else setBrowseList(add);
     } catch { /* offline: nothing more to show */ } finally { setLoadingMore(false); }
+  }
+
+  const categoryRef = useRef<string | null>(null);
+  /** Shows one category's products (null = all). A typed search is cleared: it always looks in every category. */
+  async function chooseCategory(c: string | null) {
+    setQuery(""); setHi(0); setCategory(c);
+    categoryRef.current = c;
+    searchRef.current?.focus();
+    try {
+      const r = await searchPosProductsAction({ section, category: c });
+      if (!r.ok || categoryRef.current !== c) return;
+      remember(r.data.items);
+      setBrowseList({ items: r.data.items, total: r.data.total, hasMore: r.data.hasMore });
+    } catch {
+      // No connection: the products of this category that are already on this screen.
+      if (categoryRef.current !== c) return;
+      const items = [...byIdRef.current.values()].filter((p) => !c || p.category === c);
+      setBrowseList({ items, total: items.length, hasMore: false });
+    }
+  }
+  /** After a bill: the new stock of the products on this screen, so the next bill does not show the old number. */
+  async function refreshStock(ids: number[]) {
+    try {
+      const r = await posProductsByIdsAction(section, ids);
+      if (r.ok) remember(r.data);
+    } catch { /* offline: the numbers are refreshed after the next bill */ }
   }
 
   // Suggestions shown right under the search box while typing (arrow keys + Enter, or click).
@@ -182,7 +216,20 @@ export default function PosClient({
   const change = Math.max(0, received - total);
   const customer = customers.find((c) => c.id === customerId) ?? null;
 
+  // The items list scrolls inside the bill: bring the item that was just added or scanned again into view.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [lastAdded, setLastAdded] = useState<{ id: number } | null>(null);
+  useEffect(() => {
+    const box = listRef.current;
+    const row = lastAdded && box?.querySelector<HTMLElement>(`[data-line="${lastAdded.id}"]`);
+    if (!box || !row) return;
+    const b = box.getBoundingClientRect(), l = row.getBoundingClientRect();
+    if (l.bottom > b.bottom) box.scrollTop += l.bottom - b.bottom;
+    else if (l.top < b.top) box.scrollTop -= b.top - l.top;
+  }, [lastAdded]);
+
   function add(p: PosProduct) {
+    setLastAdded({ id: p.id });
     setError(null);
     setStockWarning(null);
     setLines((ls) => {
@@ -254,10 +301,12 @@ export default function PosClient({
   }
 
   function reset() {
+    if (done && !done.offline) void refreshStock(lines.map((l) => l.productId));
+    setHoldOpen(false); setHoldLabel(""); setHeldOpen(false);
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]); setPayMode("full");
     setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setNegReason(""); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
-    if (fromQuote || editing) router.replace(saleHref(section));
+    if (openedBill) router.replace(saleHref(section));
     setTimeout(() => searchRef.current?.focus(), 0);
   }
 
@@ -269,7 +318,6 @@ export default function PosClient({
       const r = await holdBillAction({ label: holdLabel, data: { lines, discount, customerId, section } });
       if (!r.ok) return setError(r.error);
       reset();
-      setHoldOpen(false); setHoldLabel("");
       setNotice(tr("heldSaved"));
       router.refresh();
     });
@@ -304,6 +352,7 @@ export default function PosClient({
       const kept = r.data.lines.filter((l) => have.has(l.productId))
         .map((l) => ({ productId: l.productId, qty: l.qty, ...(l.mixNote ? { mixNote: l.mixNote } : {}) }));
       setLines(kept);
+      setHeldOpen(false);
       setDiscount(r.data.discount ?? "");
       setCustomerId(r.data.customerId && customers.some((c) => c.id === r.data.customerId) ? r.data.customerId : null);
       if (kept.length < r.data.lines.length) setNotice(tr("heldMissing"));
@@ -420,21 +469,25 @@ export default function PosClient({
     ? customers.filter((c) => makeMatcher(customerQuery)!(c.name, c.phone)).slice(0, 8)
     : [];
 
+  // Categories as chips: the biggest ones first, the rest behind "More".
+  const CHIPS = 7;
+  const chips = allCats || categories.length <= CHIPS + 1 ? categories : categories.slice(0, CHIPS);
+  if (category && !chips.includes(category)) chips.push(category);
+  const shownCategory = typedQ ? null : category;
+  const chipCls = (on: boolean) => `h-9 rounded-full border px-3.5 text-[0.82rem] font-semibold whitespace-nowrap transition-colors ${on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"}`;
+  const inBill = new Map(lines.map((l) => [l.productId, l.qty]));
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_440px]">
+    <>
+    {openError && <div className="mb-7 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{openError}</div>}
+    {/* On a computer the screen is two columns as tall as the window: the products scroll on their own and the bill
+    keeps its total and "Complete Sale" in sight, however long the bill is. On a phone everything is one long page. */}
+    <div className="grid gap-4 lg:-my-4 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px]">
       {/* Product finder */}
-      <section className="min-w-0">
+      <section className="flex min-w-0 flex-col gap-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[34rem]">
+        <h1 className="sr-only">{tr("saleTitle")} · {tr(SECTION_META[section].label)}</h1>
         {/* Three separate bills (Hardware & Sanitary, Electric, Paints), each with its own colour and products. */}
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <SectionIcon s={section} size="lg" />
-          <div className="me-auto">
-            <h1 className="text-[1.5rem] font-bold leading-tight tracking-tight">{tr("saleTitle")}</h1>
-            <div className="text-sm text-slate-500">
-              {tr(SECTION_META[section].label)}
-              <span className="mx-1.5 text-slate-300">·</span>
-              <Link href={`/bills?section=${section}`} className="link">{tr("oldBills")}</Link>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <nav className="seg">
             {SECTIONS.map((s) => (
               <Link key={s} href={saleHref(s)} className="seg-item" data-active={s === section}>
@@ -442,6 +495,7 @@ export default function PosClient({
               </Link>
             ))}
           </nav>
+          <Link href={`/bills?section=${section}`} className="link text-sm">{tr("oldBills")}</Link>
         </div>
         <div className="relative">
           <input
@@ -450,7 +504,7 @@ export default function PosClient({
             autoComplete="off"
             role="combobox"
             aria-expanded={suggestions.length > 0}
-            className="input-search !h-14 !text-lg !ps-12 !shadow-card [background-size:1.3rem] [background-position:1rem_center] rtl:[background-position:calc(100%-1rem)_center]"
+            className="input-search !h-12 !text-base !ps-12 !shadow-card [background-size:1.3rem] [background-position:1rem_center] rtl:[background-position:calc(100%-1rem)_center]"
             placeholder={paint ? tr("paintSearchPlaceholder") : tr("searchPlaceholder")}
             value={query}
             onChange={(e) => { setQuery(e.target.value); setHi(0); }}
@@ -484,32 +538,49 @@ export default function PosClient({
             </ul>
           )}
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-          {results.map((p) => (
-            <button key={p.id} onClick={() => add(p)} className="card !p-3.5 text-start transition hover:border-brand-300 hover:shadow-raised active:scale-[0.99] flex gap-3 items-start">
-              {paint && (p.shadeColor || !p.photo)
-                ? <Swatch color={p.shadeColor} big />
-                : p.photo ? <img src={p.photo} alt="" className="size-12 object-cover rounded-lg ring-1 ring-slate-200" /> : <div className="size-12 shrink-0 rounded-lg bg-slate-100 text-slate-400 grid place-items-center"><Icon name="package" className="size-5" /></div>}
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold leading-snug text-slate-900">{p.name}</div>
-                {paint && <ShadeLine p={p} />}
-                <div className="mt-0.5 text-xs text-slate-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""} · {p.unit}</div>
-                <div className="flex flex-wrap items-center justify-between gap-x-2 mt-2">
-                  <span className="font-bold text-slate-900 whitespace-nowrap tabular-nums" dir="ltr">{formatRs(priceFor(p))}</span>
-                  <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${p.qty <= 0 ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>{tr("stock")}: {p.qty}</span>
-                </div>
-              </div>
-            </button>
-          ))}
-          {!results.length && <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{searching ? tr("searching") : tr("noProduct")}</div>}
-        </div>
-        {view.hasMore && view.forQuery === typedQ && (
-          <div className="mt-4 text-center">
-            <button type="button" className="btn-light" disabled={loadingMore} onClick={loadMore}>
-              {tr("showMoreProducts", { shown: view.items.length, total: view.total })}
-            </button>
+        {categories.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 lg:max-h-32 lg:shrink-0 lg:overflow-y-auto" role="group" aria-label={tr("allCategories")}>
+            <button type="button" className={chipCls(!shownCategory)} aria-pressed={!shownCategory} onClick={() => chooseCategory(null)}>{tr("all")}</button>
+            {chips.map((c) => (
+              <button key={c} type="button" className={chipCls(c === shownCategory)} aria-pressed={c === shownCategory} onClick={() => chooseCategory(c)}>{c}</button>
+            ))}
+            {categories.length > CHIPS + 1 && (
+              <button type="button" className="link h-9 px-2 text-[0.82rem]" aria-expanded={allCats} onClick={() => setAllCats(!allCats)}>
+                {allCats ? tr("fewerCategories") : tr("moreCategories", { n: categories.length - CHIPS })}
+              </button>
+            )}
           </div>
         )}
+        <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:-m-1 lg:p-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr))] gap-2.5">
+            {results.map((p) => {
+              const count = inBill.get(p.id);
+              return (
+                <button key={p.id} onClick={() => add(p)} className={`flex min-h-28 flex-col rounded-xl border-[1.5px] bg-white p-3 text-start transition hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.98] ${count !== undefined ? "border-brand-600" : "border-slate-200 hover:border-brand-200"}`}>
+                  <span className="flex w-full items-start gap-2">
+                    {p.photo ? <img src={p.photo} alt="" className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" /> : paint && <Swatch color={p.shadeColor} />}
+                    <span className="min-w-0 flex-1 break-words text-[0.9rem] font-semibold leading-snug text-slate-900">{p.name}</span>
+                    {count !== undefined && <span className="shrink-0 rounded-full bg-brand-600 px-2 text-xs font-bold leading-5 text-white" aria-label={tr("inBill", { n: count })}>{count}</span>}
+                  </span>
+                  {paint && <ShadeLine p={p} />}
+                  <span className="mt-0.5 text-xs text-slate-500">{p.code}{p.brand ? ` · ${p.brand}` : ""}{p.size ? ` · ${p.size}` : ""} · {p.unit}</span>
+                  <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-x-2 pt-2">
+                    <span className="whitespace-nowrap font-bold tabular-nums text-slate-900" dir="ltr">{formatRs(priceFor(p))}</span>
+                    <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium ${p.qty <= 0 ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"}`}>{tr("stock")}: {p.qty}</span>
+                  </span>
+                </button>
+              );
+            })}
+            {!results.length && <div className="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{searching ? tr("searching") : tr("noProduct")}</div>}
+          </div>
+          {view.hasMore && view.forQuery === typedQ && (
+            <div className="mt-4 text-center">
+              <button type="button" className="btn-light" disabled={loadingMore} onClick={loadMore}>
+                {tr("showMoreProducts", { shown: view.items.length, total: view.total })}
+              </button>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* On phones the bill is below the product list: a bottom bar jumps to it. */}
@@ -519,11 +590,29 @@ export default function PosClient({
         </a>
       )}
 
-      {/* Current bill */}
-      <section id="bill" className="card !p-5 lg:sticky lg:top-6 self-start space-y-5 scroll-mt-4">
-        {held.length > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-            <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-amber-900"><Icon name="clock" className="size-4" />{tr("heldBills", { n: held.length })}</div>
+      {/* Current bill: name and customer on top, items in the middle (they scroll), payment, then the total. */}
+      <section id="bill" className="mb-16 flex scroll-mt-16 flex-col rounded-xl border border-slate-200/80 bg-white shadow-card lg:mb-0 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[34rem]">
+        <div className="shrink-0 space-y-2 border-b border-slate-200 px-4 pb-2.5 pt-2.5">
+          <div className="flex items-center gap-1.5">
+            <h2 className="me-auto text-[1.05rem] font-bold">{tr("billItems", { n: lines.length })}</h2>
+            {(held.length > 0 || (lines.length > 0 && !quotationId && !editing)) && (
+              <button className={`btn btn-sm border ${held.length ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
+                aria-expanded={heldOpen || holdOpen} disabled={pending}
+                onClick={() => { const open = !(heldOpen || holdOpen); setHeldOpen(open && held.length > 0); setHoldOpen(open && lines.length > 0 && !quotationId && !editing); }}>
+                <Icon name="clock" className="size-4" />{held.length ? tr("heldBills", { n: held.length }) : tr("holdBill")}
+              </button>
+            )}
+            {lines.length > 0 && <button className="btn-ghost btn-sm !px-2 !text-red-600 hover:!bg-red-50" disabled={pending} onClick={reset}><Icon name="x" className="size-4" />{tr("clearBill")}</button>}
+          </div>
+          {lines.length > 0 && holdOpen && (
+            <div className="flex gap-2">
+              <input className="input !py-1.5" autoFocus placeholder={tr("holdLabel")} value={holdLabel}
+                onChange={(e) => setHoldLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") hold(); }} />
+              <button className="btn-primary btn-sm" disabled={pending} onClick={hold}>{tr("holdBill")}</button>
+            </div>
+          )}
+          {held.length > 0 && heldOpen && (
+            <div className="max-h-40 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50 p-2.5">
             <ul className="space-y-1">
               {held.map((h) => (
                 <li key={h.id} className="flex items-center gap-2 text-sm">
@@ -536,9 +625,58 @@ export default function PosClient({
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-        {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-green-800">{notice}</div>}
+            </div>
+          )}
+        <div ref={customerBoxRef} className={credit > 0 && (!customer || !customer.phone?.trim()) ? `rounded-lg p-1.5 -m-1.5 border-2 ${flashCustomer ? "border-red-500 bg-red-50" : "border-amber-300"}` : ""}>
+          {credit > 0 && !customer && <div className="mb-2 flex items-start gap-1.5 text-sm font-semibold text-red-700"><Icon name="alert" className="mt-0.5 size-4" />{tr("creditNeedsCustomer")}</div>}
+          {customer ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50/60 px-3 py-1.5">
+              <div>
+                <div className="font-semibold">{customer.name}</div>
+                <div className="text-xs text-slate-600">{customer.phone} {customer.balance > 0 && `· ${tr("previousDue", { amt: formatRs(customer.balance) })}`}</div>
+              </div>
+              <button className="text-sm link" onClick={() => setCustomerId(null)}>{tr("change")}</button>
+            </div>
+          ) : null}
+          {customer && credit > 0 && !customer.phone?.trim() && (
+            <AddPhone customerId={customer.id} onSaved={(phone) => { setCustomers((cs) => cs.map((c) => (c.id === customer.id ? { ...c, phone } : c))); setFlashCustomer(false); setError(null); }} />
+          )}
+          {!customer && (
+            <div className="relative">
+              <div className="flex gap-2">
+                <input className="input-search" aria-label={tr("customer")} placeholder={tr("walkinSearch")} value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+                {canAddCustomer && !showNewCustomer && (
+                  <button className="btn-light !w-10 shrink-0 !p-0" title={tr("newCustomer")} aria-label={tr("newCustomer")} onClick={() => setShowNewCustomer(true)}><Icon name="plus" className="size-4" /></button>
+                )}
+              </div>
+              {filteredCustomers.length > 0 && (
+                <ul className="absolute z-10 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-raised">
+                  {filteredCustomers.map((c) => (
+                    <li key={c.id}>
+                      <button className="w-full text-start px-3 py-2.5 hover:bg-slate-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
+                        {c.name} <span className="text-slate-500 text-sm">{c.phone}</span>
+                        {c.type && c.type !== "regular" && <span className="ms-1 text-xs rounded bg-slate-100 px-1">{tr(`ct_${c.type}` as "ct_regular")}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {showNewCustomer && (
+                <NewCustomer
+                  requirePhone={credit > 0}
+                  initialName={customerQuery}
+                  onCancel={() => setShowNewCustomer(false)}
+                  onCreated={(c) => { setCustomers((cs) => [...cs, c]); setCustomerId(c.id); setShowNewCustomer(false); setCustomerQuery(""); setFlashCustomer(false); setError(null); }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+        </div>
+
+        <div ref={listRef} className="px-4 lg:min-h-[8.5rem] lg:flex-1 lg:overflow-y-auto">
+          {(notice || editing || (quotationId && fromQuote)) && <div className="space-y-2 pt-2.5">
+        {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-sm text-green-800">{notice}</div>}
         {editing && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
             <div className="flex items-center gap-1.5 font-semibold"><Icon name="edit" className="size-4" />{tr("editingBill", { no: editing.billNo })}</div>
@@ -553,12 +691,8 @@ export default function PosClient({
             {fromQuote.expired && <div className="mt-1 flex items-center gap-1.5 font-semibold text-amber-800"><Icon name="alert" className="size-4" />{tr("quoteExpiredNote")}</div>}
           </div>
         )}
-        <div>
-          <div className="mb-3 flex items-center gap-2">
-            <Icon name="receipt" className="size-5 text-slate-400" />
-            <h2 className="text-[1.05rem] font-semibold">{tr("billItems", { n: lines.length })}</h2>
-          </div>
-          {!lines.length && <p className="rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">{tr("billEmptyHint")}</p>}
+          </div>}
+          {!lines.length && <p className="my-6 px-4 text-center text-sm text-slate-500">{tr("billEmptyHint")}</p>}
           <ul className="divide-y divide-slate-100">
             {lines.map((l) => {
               const p = byId.get(l.productId)!;
@@ -566,17 +700,17 @@ export default function PosClient({
               const avail = p.qty + (editing?.lines.find((o) => o.productId === l.productId)?.qty ?? 0);
               const over = l.qty > avail;
               return (
-                <li key={l.productId} className="py-3">
-                  <div className="flex justify-between gap-2">
-                    <div className="font-semibold leading-tight flex items-center gap-2">{paint && <Swatch color={p.shadeColor} small />}{p.name}</div>
-                    <button className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}><Icon name="x" className="size-4" /></button>
+                <li key={l.productId} data-line={l.productId} className="line-in py-2.5">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2 text-[0.92rem] font-semibold leading-snug">{paint && <Swatch color={p.shadeColor} small />}{p.name}</div>
+                    <span className="whitespace-nowrap font-bold tabular-nums" dir="ltr"><Bump value={formatRs(lineTotal(linePrice(l), l.qty))} /></span>
                   </div>
-                  <div className="flex items-center gap-2 mt-2">
-                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, roundQty(l.qty - 1))}>−</button>
-                    <QtyInput className="!w-16 !px-1" qty={l.qty} onQty={(v) => typeQty(p.id, v)} label={`${tr("qty")} ${p.name}`} />
-                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, roundQty(l.qty + 1))}>+</button>
-                    <span className="text-xs text-slate-500" dir="ltr">{p.unit} × {formatRs(linePrice(l))}</span>
-                    <span className="ms-auto font-semibold tabular-nums" dir="ltr">{formatRs(lineTotal(linePrice(l), l.qty))}</span>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <button className="btn-light !size-9 !p-0 text-lg" aria-label={`${tr("qty")} −1`} onClick={() => setQty(p.id, roundQty(l.qty - 1))}>−</button>
+                    <QtyInput className="!w-16 !px-1 !py-1.5 font-semibold" qty={l.qty} onQty={(v) => typeQty(p.id, v)} label={`${tr("qty")} ${p.name}`} />
+                    <button className="btn-light !size-9 !p-0 text-lg" aria-label={`${tr("qty")} +1`} onClick={() => setQty(p.id, roundQty(l.qty + 1))}>+</button>
+                    <span className="min-w-0 flex-1 truncate ps-1 text-xs text-slate-500" dir="ltr">{p.unit} × {formatRs(linePrice(l))}</span>
+                    <button className="grid size-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}><Icon name="x" className="size-4" /></button>
                   </div>
                   {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: avail })}</div>}
                   {/* SRS PT-04: custom mixing formula for this line (printed on the bill, kept in the customer's record). */}
@@ -599,184 +733,7 @@ export default function PosClient({
           </ul>
         </div>
 
-        {/* Customer */}
-        <div ref={customerBoxRef} className={credit > 0 && (!customer || !customer.phone?.trim()) ? `rounded-lg p-2 -m-2 border-2 ${flashCustomer ? "border-red-500 bg-red-50" : "border-amber-300"}` : ""}>
-          <label className="label">{tr("customer")}</label>
-          {credit > 0 && !customer && <div className="mb-2 flex items-start gap-1.5 text-sm font-semibold text-red-700"><Icon name="alert" className="mt-0.5 size-4" />{tr("creditNeedsCustomer")}</div>}
-          {customer ? (
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50/60 px-3 py-2.5">
-              <div>
-                <div className="font-semibold">{customer.name}</div>
-                <div className="text-xs text-slate-600">{customer.phone} {customer.balance > 0 && `· ${tr("previousDue", { amt: formatRs(customer.balance) })}`}</div>
-              </div>
-              <button className="text-sm link" onClick={() => setCustomerId(null)}>{tr("change")}</button>
-            </div>
-          ) : null}
-          {customer && credit > 0 && !customer.phone?.trim() && (
-            <AddPhone customerId={customer.id} onSaved={(phone) => { setCustomers((cs) => cs.map((c) => (c.id === customer.id ? { ...c, phone } : c))); setFlashCustomer(false); setError(null); }} />
-          )}
-          {!customer && (
-            <div className="relative">
-              <input className="input-search" placeholder={tr("walkinSearch")} value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
-              {filteredCustomers.length > 0 && (
-                <ul className="absolute z-10 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-raised">
-                  {filteredCustomers.map((c) => (
-                    <li key={c.id}>
-                      <button className="w-full text-start px-3 py-2.5 hover:bg-slate-50" onClick={() => { setCustomerId(c.id); setCustomerQuery(""); }}>
-                        {c.name} <span className="text-slate-500 text-sm">{c.phone}</span>
-                        {c.type && c.type !== "regular" && <span className="ms-1 text-xs rounded bg-slate-100 px-1">{tr(`ct_${c.type}` as "ct_regular")}</span>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {canAddCustomer && !showNewCustomer && (
-                <button className="text-sm link mt-2" onClick={() => setShowNewCustomer(true)}>{tr("newCustomer")}</button>
-              )}
-              {showNewCustomer && (
-                <NewCustomer
-                  requirePhone={credit > 0}
-                  initialName={customerQuery}
-                  onCancel={() => setShowNewCustomer(false)}
-                  onCreated={(c) => { setCustomers((cs) => [...cs, c]); setCustomerId(c.id); setShowNewCustomer(false); setCustomerQuery(""); setFlashCustomer(false); setError(null); }}
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Profit panel: helps decide the discount. Never printed on the receipt. */}
-        {showProfit && lines.length > 0 && (
-          <ProfitPanel
-            lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: linePrice(l), cost: p.cost ?? 0, qty: l.qty }; })}
-            discount={discountPaisa}
-          />
-        )}
-
-        {/* Discount */}
-        <div>
-          <label className="label" htmlFor="discount">{tr("discountLabel")}</label>
-          <input id="discount" className="input" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
-        </div>
-
-        {/* Payment: full / part now (rest to khata) / all udhaar */}
-        <div>
-          <label className="label">{tr("payHow")}</label>
-          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("payHow")}>
-            {([
-              ["full", "payFull", "banknote"],
-              ["partial", "payPartial", "coins"],
-              ["credit", "payCredit", "book"],
-            ] as const).map(([m, label, icon]) => (
-              <button key={m} type="button" role="radio" aria-checked={payMode === m}
-                className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-[0.82rem] font-semibold transition ${payMode === m
-                  ? m === "full" ? "border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-100"
-                    : "border-amber-500 bg-amber-50 text-amber-900 ring-2 ring-amber-100"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
-                onClick={() => {
-                  setPayMode(m);
-                  if (m === "full") setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]);
-                  if (m === "partial") { setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]); setTimeout(() => paidInputRef.current?.focus(), 0); }
-                  if (m === "credit") { setPays([{ method: "cash", amount: "0" }]); if (!customer?.phone?.trim()) goToCustomer(); }
-                }}>
-                <Icon name={icon} className="size-[1.1rem]" />{tr(label)}
-              </button>
-            ))}
-          </div>
-          {payMode !== "credit" && (
-            <div className="mt-3 space-y-2">
-              {payMode === "partial" && <div className="text-sm font-medium text-slate-700">{tr("paidNowQ")}</div>}
-              {pays.map((p, i) => (
-                <div key={i} className="flex gap-2">
-                  <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
-                    {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
-                  </select>
-                  <input
-                    ref={i === 0 ? paidInputRef : undefined}
-                    className="input"
-                    inputMode="decimal"
-                    placeholder={pays.length === 1 && payMode === "full" ? tr("fullAmount", { amt: formatRs(total) }) : tr("amount")}
-                    value={p.amount}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: v } : x)));
-                      // Typing less than the total in "full" means part payment.
-                      if (payMode === "full" && pays.length === 1) { try { if (v.trim() && toPaisa(v) < total) setPayMode("partial"); } catch { /* not a number yet */ } }
-                    }}
-                  />
-                  {pays.length > 1 && <button className="grid w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}><Icon name="x" className="size-4" /></button>}
-                </div>
-              ))}
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {payMode === "partial" && pays.length === 1 && total > 0 && (
-                  <button className="font-medium text-amber-700 hover:underline" onClick={() => setPays([{ ...pays[0], amount: String(Math.floor(total / 2) / 100) }])}>
-                    {tr("payHalf", { amt: formatRs(Math.floor(total / 2)) })}
-                  </button>
-                )}
-                <button className="link" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
-              </div>
-            </div>
-          )}
-          {payMode === "partial" && lines.length > 0 && credit === 0 && received >= total && (
-            <div className="mt-2 text-sm text-emerald-700">{tr("partialIsFull")}</div>
-          )}
-          {credit > 0 && (
-            <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3">
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div><div className="text-slate-500">{tr("paidNowAmt")}</div><div className="font-semibold text-slate-900" dir="ltr">{formatRs(received)}</div></div>
-                <div><div className="text-slate-500">{tr("restToKhata")}</div><div className="font-semibold text-amber-800" dir="ltr">{formatRs(credit)}</div></div>
-              </div>
-              {customer && customer.phone?.trim() && <div className="mt-1.5 text-xs text-amber-800">{tr("khataWillOpen", { name: customer.name })}</div>}
-              <div className="flex flex-wrap gap-2 mt-2 items-center">
-                <span className="text-sm">{tr("returnBy")}</span>
-                <input className={`input !w-20 !py-1 text-center ${dueDaysOk ? "" : "!border-red-500"}`} inputMode="numeric" value={dueDaysText}
-                  onChange={(e) => setDueDaysText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))} aria-label={tr("returnBy")} />
-                <span className="text-sm">{tr("daysWord")}</span>
-                {[1, 7, 15, 30].map((d) => (
-                  <button key={d} className={`btn btn-sm ${dueDays === d ? "bg-amber-600 text-white" : "border border-amber-200 bg-white text-amber-900 hover:bg-amber-100"}`} onClick={() => setDueDaysText(String(d))}>{tr("days", { n: d })}</button>
-                ))}
-              </div>
-              {dueDaysOk && <div className="text-xs text-slate-600 mt-1">{tr("dueOn", { date: dueDateLabel(dueDays) })}</div>}
-              {!customer && <button className="mt-2 flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline" onClick={goToCustomer}><Icon name="alert" className="size-4" />{tr("needCustomerForCredit")}</button>}
-              {customer && !customer.phone?.trim() && <button className="mt-2 flex items-center gap-1.5 text-start text-sm font-medium text-red-700 hover:underline" onClick={goToCustomer}><Icon name="alert" className="size-4 shrink-0" />{tr("needPhoneForCredit")}</button>}
-            </div>
-          )}
-        </div>
-
-        {/* Summary */}
-        <div className="rounded-xl bg-slate-50 px-4 py-3 space-y-1.5 ring-1 ring-inset ring-slate-200/70">
-          <Row label={tr("subtotal")} value={formatRs(subtotal)} />
-          {discountPaisa > 0 && <Row label={tr("discount")} value={"− " + formatRs(discountPaisa)} />}
-          <Row label={tr("total")} value={formatRs(total)} big />
-          <Row label={tr("received")} value={formatRs(received)} />
-          {change > 0 && <Row label={tr("changeDue")} value={formatRs(change)} green />}
-        </div>
-
-        <ErrorBox error={error} />
-        {stockWarning && (
-          <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
-            <div>{stockWarning}</div>
-            {canOverrideStock && <>
-              <input className="input !py-1.5" placeholder={tr("belowZeroReason")} aria-label={tr("belowZeroReason")} value={negReason} onChange={(e) => setNegReason(e.target.value)} />
-              <button className="btn-danger w-full" disabled={pending || negReason.trim().length < 3} onClick={() => submit(true)}>{tr("overrideStock")}</button>
-            </>}
-          </div>
-        )}
-        <button className="btn-success w-full !py-3.5 !text-[1.05rem] justify-between" disabled={pending || !lines.length} onClick={() => submit(false)}>
-          {pending ? <span className="mx-auto">{tr("saving")}</span> : <>
-            <span className="flex items-center gap-2"><Icon name="check" className="size-5" />{editing ? tr("saveEditedBill") : tr("completeSale")}</span>
-            <span className="tabular-nums" dir="ltr">{formatRs(total)}</span>
-          </>}
-        </button>
-        {lines.length > 0 && !holdOpen && (
-          <div className="flex gap-2">
-            {!quotationId && !editing && <button className="btn-light flex-1" disabled={pending} onClick={() => setHoldOpen(true)}><Icon name="clock" className="size-4" />{tr("holdBill")}</button>}
-            <button className="btn-ghost flex-1 !text-red-600 hover:!bg-red-50" onClick={reset}><Icon name="x" className="size-4" />{tr("clearBill")}</button>
-          </div>
-        )}
-        {lines.length > 0 && !quotationId && !quoteOpen && !editing && (
-          <button className="btn-ghost w-full !text-brand-700 hover:!bg-brand-50" onClick={() => setQuoteOpen(true)}><Icon name="quote" className="size-4" />{tr("makeQuote")}</button>
-        )}
+        <div className="space-y-2.5 border-t border-slate-200 px-4 py-2.5 lg:min-h-0 lg:overflow-y-auto">
         {lines.length > 0 && quoteOpen && (
           <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3 space-y-2.5">
             <div className="flex items-center gap-1.5 font-semibold text-brand-900"><Icon name="quote" className="size-4" />{tr("makeQuote")}</div>
@@ -799,25 +756,143 @@ export default function PosClient({
             </div>
           </div>
         )}
-        {lines.length > 0 && holdOpen && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-            <input className="input" autoFocus placeholder={tr("holdLabel")} value={holdLabel}
-              onChange={(e) => setHoldLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") hold(); }} />
-            <div className="flex gap-2">
-              <button className="btn-primary flex-1" disabled={pending} onClick={hold}><Icon name="clock" className="size-4" />{tr("holdBill")}</button>
-              <button className="btn-light" onClick={() => { setHoldOpen(false); setHoldLabel(""); }}>{tr("cancel")}</button>
+          {/* Discount */}
+          <div className="flex items-center gap-2 text-sm">
+            <label className="me-auto text-slate-600" htmlFor="discount">{tr("discountLabel")}</label>
+            {discountPaisa > 0 && <span className="whitespace-nowrap text-slate-500 tabular-nums" dir="ltr">{formatRs(subtotal)} − {formatRs(discountPaisa)}</span>}
+            <input id="discount" className="input !w-24 !py-1.5 text-end font-semibold" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+          </div>
+
+          {/* Profit: one line, details on click. Helps decide the discount. Never printed on the receipt. */}
+          {showProfit && lines.length > 0 && (
+            <ProfitPanel
+              lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: linePrice(l), cost: p.cost ?? 0, qty: l.qty }; })}
+              discount={discountPaisa}
+            />
+          )}
+
+          {/* Payment: full / part now (rest to khata) / all udhaar */}
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("payHow")}>
+            {([
+              ["full", "payFull", "banknote"],
+              ["partial", "payPartial", "coins"],
+              ["credit", "payCredit", "book"],
+            ] as const).map(([m, label, icon]) => (
+              <button key={m} type="button" role="radio" aria-checked={payMode === m}
+                className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 text-[0.82rem] font-semibold transition ${payMode === m
+                  ? m === "full" ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600"
+                    : "border-amber-500 bg-amber-50 text-amber-900 ring-1 ring-amber-500"
+                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`}
+                onClick={() => {
+                  setPayMode(m);
+                  if (m === "full") setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]);
+                  if (m === "partial") { setPays([{ method: pays[0]?.method ?? "cash", amount: "" }]); setTimeout(() => paidInputRef.current?.focus(), 0); }
+                  if (m === "credit") { setPays([{ method: "cash", amount: "0" }]); if (!customer?.phone?.trim()) goToCustomer(); }
+                }}>
+                <Icon name={icon} className="size-4 shrink-0" />{tr(label)}
+              </button>
+            ))}
+          </div>
+          {payMode !== "credit" && (
+            <div className="space-y-2">
+              {pays.map((p, i) => (
+                <div key={i} className="flex gap-2">
+                  <select className="input !w-40" value={p.method} onChange={(e) => setPays((ps) => ps.map((x, j) => (j === i ? { ...x, method: e.target.value as PaymentMethod } : x)))}>
+                    {METHODS.map((m) => <option key={m} value={m}>{methodLabel(tr, m)}</option>)}
+                  </select>
+                  <input
+                    ref={i === 0 ? paidInputRef : undefined}
+                    className="input"
+                    inputMode="decimal"
+                    placeholder={pays.length === 1 && payMode === "full" ? tr("fullAmount", { amt: formatRs(total) }) : tr("amount")}
+                    value={p.amount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setPays((ps) => ps.map((x, j) => (j === i ? { ...x, amount: v } : x)));
+                      // Typing less than the total in "full" means part payment.
+                      if (payMode === "full" && pays.length === 1) { try { if (v.trim() && toPaisa(v) < total) setPayMode("partial"); } catch { /* not a number yet */ } }
+                    }}
+                  />
+                  {pays.length > 1 && <button className="grid w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setPays((ps) => ps.filter((_, j) => j !== i))}><Icon name="x" className="size-4" /></button>}
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.82rem]">
+                {payMode === "partial" && pays.length === 1 && total > 0 && (
+                  <button className="font-medium text-amber-700 hover:underline" onClick={() => setPays([{ ...pays[0], amount: String(Math.floor(total / 2) / 100) }])}>
+                    {tr("payHalf", { amt: formatRs(Math.floor(total / 2)) })}
+                  </button>
+                )}
+                <button className="link" onClick={() => setPays((ps) => [...ps.map((x) => (x.amount === "" ? { ...x, amount: "0" } : x)), { method: "easypaisa", amount: "" }])}>{tr("addMethod")}</button>
+                {payMode === "partial" && lines.length > 0 && credit === 0 && received >= total && (
+                  <span className="text-emerald-700">{tr("partialIsFull")}</span>
+                )}
+              </div>
             </div>
+          )}
+          {credit > 0 && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+              {customer && customer.phone?.trim() && <div className="text-xs text-amber-800">{tr("khataWillOpen", { name: customer.name })}</div>}
+              <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
+                <span className="text-sm">{tr("returnBy")}</span>
+                <input className={`input !w-20 !py-1 text-center ${dueDaysOk ? "" : "!border-red-500"}`} inputMode="numeric" value={dueDaysText}
+                  onChange={(e) => setDueDaysText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))} aria-label={tr("returnBy")} />
+                <span className="text-sm">{tr("daysWord")}</span>
+                {[1, 7, 15, 30].map((d) => (
+                  <button key={d} className={`btn btn-sm ${dueDays === d ? "bg-amber-600 text-white" : "border border-amber-200 bg-white text-amber-900 hover:bg-amber-100"}`} onClick={() => setDueDaysText(String(d))}>{tr("days", { n: d })}</button>
+                ))}
+              </div>
+              {dueDaysOk && <div className="text-xs text-slate-600 mt-1">{tr("dueOn", { date: dueDateLabel(dueDays) })}</div>}
+              {!customer && <button className="mt-2 flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline" onClick={goToCustomer}><Icon name="alert" className="size-4" />{tr("needCustomerForCredit")}</button>}
+              {customer && !customer.phone?.trim() && <button className="mt-2 flex items-center gap-1.5 text-start text-sm font-medium text-red-700 hover:underline" onClick={goToCustomer}><Icon name="alert" className="size-4 shrink-0" />{tr("needPhoneForCredit")}</button>}
+            </div>
+          )}
+        </div>
+
+        {/* Always in sight: problems to fix, the total and "Complete Sale". */}
+        <div className="shrink-0 space-y-2.5 rounded-b-xl bg-slate-900 px-4 pb-3.5 pt-2.5 text-white lg:sticky lg:bottom-0">
+          <ErrorBox error={error} />
+        {stockWarning && (
+          <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
+            <div>{stockWarning}</div>
+            {canOverrideStock && <>
+              <input className="input !py-1.5" placeholder={tr("belowZeroReason")} aria-label={tr("belowZeroReason")} value={negReason} onChange={(e) => setNegReason(e.target.value)} />
+              <button className="btn-danger w-full" disabled={pending || negReason.trim().length < 3} onClick={() => submit(true)}>{tr("overrideStock")}</button>
+            </>}
           </div>
         )}
+          <div className="flex items-end justify-between gap-3">
+            <div className="pb-1 text-sm text-slate-300">
+              <div>{tr("total")}</div>
+              {change > 0 && <div className="font-semibold text-emerald-300">{tr("changeDue")}: <span dir="ltr">{formatRs(change)}</span></div>}
+              {credit > 0 && lines.length > 0 && <div className="font-semibold text-amber-300">{tr("restToKhata")}: <span className="whitespace-nowrap" dir="ltr">{formatRs(credit)}</span></div>}
+            </div>
+            <span className="whitespace-nowrap text-[2.1rem] font-extrabold leading-tight tracking-tight tabular-nums" dir="ltr"><Bump value={formatRs(total)} /></span>
+          </div>
+          <div className="flex gap-2">
+            {lines.length > 0 && !quotationId && !editing && (
+              <button className="btn !px-3.5 border border-slate-600 text-white hover:bg-white/10" aria-expanded={quoteOpen} disabled={pending} onClick={() => setQuoteOpen(!quoteOpen)}><Icon name="quote" className="size-4" />{tr("quoteShort")}</button>
+            )}
+            <button className="btn-success flex-1 !py-3 !text-[1.02rem]" disabled={pending || !lines.length} onClick={() => submit(false)}>
+              {pending ? tr("saving") : <><Icon name="check" className="size-5" />{editing ? tr("saveEditedBill") : tr("completeSale")}</>}
+            </button>
+          </div>
+        </div>
       </section>
     </div>
+    </>
   );
+}
+
+/** Replays a very small "pop" whenever the amount changes, so a new total is noticed. */
+function Bump({ value }: { value: string }) {
+  return <span key={value} className="bump inline-block">{value}</span>;
 }
 
 function ProfitPanel({ lines, discount }: { lines: { price: number; cost: number; qty: number }[]; discount: number }) {
   const tr = useT();
-  // The panel can be hidden (e.g. when a customer is looking at the screen); the choice is remembered on this device.
+  // The amount can be hidden (e.g. when a customer is looking at the screen); the choice is remembered on this device.
   const [hidden, setHidden] = useState(() => typeof window !== "undefined" && localStorage.getItem("qh_hide_profit") === "1");
+  const [open, setOpen] = useState(false);
   const toggle = (h: boolean) => { setHidden(h); try { localStorage.setItem("qh_hide_profit", h ? "1" : "0"); } catch { /* ignore */ } };
   if (hidden) {
     return <button className="flex w-full items-center gap-1.5 text-sm link text-start" onClick={() => toggle(false)}><Icon name="eye" className="size-4" />{tr("showProfit")}</button>;
@@ -825,23 +900,25 @@ function ProfitPanel({ lines, discount }: { lines: { price: number; cost: number
   const b = billProfit(lines, discount);
   const loss = b.profitAfterDiscount < 0;
   return (
-    <div className={`rounded-xl border p-4 space-y-1.5 text-sm ${loss ? "bg-red-50 border-red-200" : "bg-emerald-50/60 border-emerald-200"}`}>
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 font-semibold"><Icon name="coins" className="size-4 text-slate-500" />{tr("profitPanel")}</h3>
+    <div className="text-sm">
+      <div className="flex items-center gap-2">
+        <button className="me-auto flex items-center gap-1 text-slate-600 hover:text-slate-900" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {tr("profitPanel")}<Icon name="chevronRight" className={`size-4 transition-transform ${open ? "rotate-90" : "rtl:rotate-180"}`} />
+        </button>
+        <span className={`font-bold tabular-nums ${loss ? "text-red-700" : "text-emerald-700"}`} dir="ltr">{formatRs(b.profitAfterDiscount)}{b.marginPct !== null ? ` (${b.marginPct}%)` : ""}</span>
         <button className="text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline" onClick={() => toggle(true)}>{tr("hideProfit")}</button>
       </div>
-      <Row label={tr("costTotal")} value={formatRs(b.costTotal)} />
-      <Row label={tr("saleTotal")} value={formatRs(b.saleTotal)} />
-      <Row label={tr("profitBeforeDiscount")} value={formatRs(b.profitBeforeDiscount)} />
-      {discount > 0 && <Row label={tr("discount")} value={"− " + formatRs(discount)} />}
-      <div className={`flex justify-between text-base font-bold border-t border-black/10 pt-1.5 ${loss ? "text-red-700" : "text-emerald-700"}`}>
-        <span>{tr("profitAfterDiscount")}</span>
-        <span className="tabular-nums" dir="ltr">{formatRs(b.profitAfterDiscount)}{b.marginPct !== null ? ` (${b.marginPct}%)` : ""}</span>
-      </div>
-      {loss
-        ? <div className="flex items-center gap-1.5 text-sm font-semibold text-red-700"><Icon name="alert" className="size-4" />{tr("lossWarning")}</div>
-        : <div className="text-sm text-slate-700">{tr("maxDiscountNoLoss", { amt: formatRs(b.maxDiscountNoLoss) })}</div>}
-      <div className="text-xs text-slate-500">{tr("profitPanelHint")}</div>
+      {loss && <div className="mt-1 flex items-center gap-1.5 font-semibold text-red-700"><Icon name="alert" className="size-4 shrink-0" />{tr("lossWarning")}</div>}
+      {open && (
+        <div className={`mt-1.5 space-y-1 rounded-lg border p-2.5 ${loss ? "bg-red-50 border-red-200" : "bg-emerald-50/60 border-emerald-200"}`}>
+          <Row label={tr("costTotal")} value={formatRs(b.costTotal)} />
+          <Row label={tr("saleTotal")} value={formatRs(b.saleTotal)} />
+          <Row label={tr("profitBeforeDiscount")} value={formatRs(b.profitBeforeDiscount)} />
+          {discount > 0 && <Row label={tr("discount")} value={"− " + formatRs(discount)} />}
+          {!loss && <div className="text-slate-700">{tr("maxDiscountNoLoss", { amt: formatRs(b.maxDiscountNoLoss) })}</div>}
+          <div className="text-xs text-slate-500">{tr("profitPanelHint")}</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -862,11 +939,9 @@ function ShadeLine({ p }: { p: PosProduct }) {
   );
 }
 
-function Row({ label, value, big, green }: { label: string; value: string; big?: boolean; green?: boolean }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className={`flex justify-between ${big ? "text-xl font-bold border-t border-slate-200 pt-2 mt-1 text-slate-900" : "text-sm text-slate-600"} ${green ? "!text-emerald-700 font-semibold" : ""}`}>
-      <span>{label}</span><span className="tabular-nums" dir="ltr">{value}</span>
-    </div>
+    <div className="flex justify-between text-slate-600"><span>{label}</span><span className="tabular-nums" dir="ltr">{value}</span></div>
   );
 }
 

@@ -98,22 +98,25 @@ export type PosSearchResult = { items: PosProduct[]; total: number; offset: numb
 
 /**
  * One page of products for the New Sale screen.
- * Empty search: products by name. Otherwise the same forgiving match as every other search box
+ * Empty search: products by name, of one category when it is chosen. A typed search always looks in the whole
+ * section, so an item is found whatever category is chosen. It uses the same forgiving match as every other search box
  * (case, word order and punctuation do not matter; exact code / barcode / shade code first).
  * Only the few text columns are read for matching; full rows are read just for the page that is sent.
  */
 export function searchPosProducts(
   db: DB, actor: Actor,
-  opts: { section: Section; q?: string; offset?: number; limit?: number },
+  opts: { section: Section; q?: string; category?: string | null; offset?: number; limit?: number },
 ): PosSearchResult {
   assertCan(actor.role, "sale.create");
   const q = (opts.q ?? "").trim().slice(0, 100);
   const offset = Math.max(0, Math.floor(opts.offset ?? 0));
   const limit = Math.min(POS_PAGE_SIZE, Math.max(1, Math.floor(opts.limit ?? (q ? POS_PAGE_SIZE : POS_BROWSE_SIZE))));
   if (!q) {
-    const total = (db.prepare("SELECT COUNT(*) AS n FROM products WHERE active = 1 AND section = ?").get(opts.section) as { n: number }).n;
-    const rows = db.prepare("SELECT * FROM products WHERE active = 1 AND section = ? ORDER BY name LIMIT ? OFFSET ?")
-      .all(opts.section, limit, offset) as ProductRow[];
+    const where = `active = 1 AND section = ?${opts.category ? " AND category = ?" : ""}`;
+    const params = opts.category ? [opts.section, opts.category] : [opts.section];
+    const total = (db.prepare(`SELECT COUNT(*) AS n FROM products WHERE ${where}`).get(...params) as { n: number }).n;
+    const rows = db.prepare(`SELECT * FROM products WHERE ${where} ORDER BY name LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as ProductRow[];
     return { items: toPos(db, actor, opts.section, rows), total, offset, hasMore: offset + rows.length < total };
   }
   const ranked = rankPrepared(searchIndex(db, opts.section), q, Number.MAX_SAFE_INTEGER);
@@ -122,6 +125,14 @@ export function searchPosProducts(
     items: toPos(db, actor, opts.section, rowsByIds(db, opts.section, page)),
     total: ranked.length, offset, hasMore: offset + page.length < ranked.length,
   };
+}
+
+/** The section's categories for the New Sale screen, the ones with most products first. */
+export function posCategories(db: DB, actor: Actor, section: Section): string[] {
+  assertCan(actor.role, "sale.create");
+  return (db.prepare(
+    "SELECT category FROM products WHERE active = 1 AND section = ? AND category <> '' GROUP BY category ORDER BY COUNT(*) DESC, category",
+  ).all(section) as { category: string }[]).map((r) => r.category);
 }
 
 /**
