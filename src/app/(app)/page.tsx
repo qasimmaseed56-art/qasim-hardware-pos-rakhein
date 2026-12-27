@@ -4,9 +4,11 @@ import { getDb } from "@/lib/db";
 import { makeT, methodLabel } from "@/lib/i18n";
 import { formatRs } from "@/lib/money";
 import { can } from "@/lib/permissions";
-import { dashboardData, monthSoFar, moneyMix, myDay, salesByDay, todayDetails, topItems } from "@/lib/services/dashboard";
+import { dashboardData, moneyMoves, monthSoFar, moneyMix, myDay, salesByDay, todayDetails, topItems } from "@/lib/services/dashboard";
 import { usersWithDefaultPassword } from "@/lib/services/users";
 import { HBars, HourChart, SplitBar, TrendChart } from "@/components/Charts";
+import CountUp from "@/components/CountUp";
+import MoneyFeed from "@/components/MoneyFeed";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { expiringPaints } from "@/lib/services/paints";
@@ -31,17 +33,16 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   // What a login sees follows its permissions, not its role name: a Cashier given reports and profit
   // (owner's decision, 16 Dec 2026) gets the same shop-wide cards and charts as the Owner.
   const full = can(user.role, "report.profit");
-  const stock = can(user.role, "stock.browse");
   const today = new Date().toLocaleDateString(user.language === "ur" ? "ur-PK" : "en-GB", { timeZone: SHOP_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   // New SRS FR-03: alerts that need action today. Each one opens the screen with the details.
   const alerts = [
-    d.udhaar && d.udhaar.overdueCustomers > 0 && (
+    !full && d.udhaar && d.udhaar.overdueCustomers > 0 && (
       <Alert key="due" href="/customers" tone="amber" icon="clock"
         title={<>{tr("dueToday")}: {tr("nCustomers", { n: d.udhaar.overdueCustomers })} · <span dir="ltr">{formatRs(d.udhaar.overdueAmount)}</span></>}
         lines={d.udhaar.overdueTop.map((c) => ({ id: c.id, left: c.name, right: <>{formatRs(c.due_amount)} <span className="text-slate-400">· {tr("dueSince")} {c.oldest_due}</span></> }))} />
     ),
-    d.lowStock && d.lowStock.count > 0 && (
+    !full && d.lowStock && d.lowStock.count > 0 && (
       <Alert key="low" href="/products?low=1" tone="red" icon="package" title={tr("lowStockAlert", { n: d.lowStock.count })}
         lines={d.lowStock.top.map((p) => ({ id: p.id, left: p.name, right: <>{p.quantity} {p.unit} <span className="text-slate-400">· {tr("reorderAt")} {p.reorder_level}</span></> }))} />
     ),
@@ -58,75 +59,29 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   return (
     <div className="mx-auto max-w-6xl">
       {sp.denied && <div className="mb-5 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><Icon name="alert" className="size-4" />{tr("noPermission")}</div>}
-      <PageHeader title={tr(isOwner ? "ownerDashboard" : "cashierDashboard")}
-        subtitle={<>{tr("helloName", { name: user.name })} · {today}</>}>
+      <PageHeader title={tr("helloName", { name: user.name })} subtitle={today}>
         <Badge color={isOwner ? "blue" : "gray"}><Icon name={isOwner ? "store" : "user"} className="size-3.5" />{tr(user.role)}</Badge>
       </PageHeader>
       {can(user.role, "user.manage") && <DefaultPasswordWarning user={user} tr={tr} />}
 
-      {/* Three separate parts of the shop. The main button opens that section's bill; the links open its stock, bills and report. */}
-      <div className="grid gap-4 md:grid-cols-3">
-        {SECTIONS.map((s) => {
-          const m = SECTION_META[s];
-          return (
-            <div key={s} className="card flex flex-col !p-0">
-              <div className="flex items-start gap-3 p-5 pb-4">
-                <SectionIcon s={s} size="lg" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[1.05rem] font-semibold text-slate-900">{tr(m.label)}</div>
-                  {d.sales
-                    ? <div className="mt-0.5 text-sm text-slate-500">{tr("todaySales")}: <b className="font-semibold text-slate-800"><Rs v={d.sales[s]} /></b></div>
-                    : null}
-                </div>
-              </div>
-              <div className="px-5">
-                <Link href={saleHref(s)} className={`btn w-full !py-2.5 text-white shadow-sm ${m.solid}`}>
-                  <Icon name="receipt" className="size-[1.1rem]" />{tr("newSale")}
-                </Link>
-              </div>
-              {d.lowStock && d.lowStock.bySection[s] > 0 && (
-                <Link href={`/products?section=${s}&low=1`} className="mx-5 mt-3 flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline">
-                  <Icon name="alert" className="size-4" />{tr("lowStockAlert", { n: d.lowStock.bySection[s] })}
-                </Link>
-              )}
-              <div className="mt-4 flex flex-wrap gap-1 border-t border-slate-100 px-3 py-2.5">
-                {stock && <QuickLink href={`/products?section=${s}`} icon="package" label={tr("stockShort")} />}
-                <QuickLink href={`/bills?section=${s}`} icon="file" label={tr("billsShort")} />
-                {d.sales && <QuickLink href={`/reports?section=${s}`} icon="chart" label={tr("reportShort")} />}
-                {stock && s === "paint" && <QuickLink href="/paints" icon="palette" label={tr("shadesShort")} />}
-              </div>
-            </div>
-          );
-        })}
+      {full && d.sales && <OwnerTiles user={user} tr={tr} d={d} />}
+
+      {/* Three separate parts of the shop: one press opens that section's bill. */}
+      <div className="stagger mt-4 grid gap-3 lg:grid-cols-3">
+        {SECTIONS.map((s) => (
+          <Link key={s} href={saleHref(s)} className="card lift flex min-w-0 items-center gap-3 !p-3.5">
+            <SectionIcon s={s} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.92rem] font-semibold leading-snug text-slate-900">{tr(SECTION_META[s].label)}</span>
+              {d.sales && <span className="block text-xs text-slate-500">{tr("todaySales")}: <b className="font-semibold text-slate-700"><Rs v={d.sales[s]} /></b></span>}
+            </span>
+            <span className="btn-primary btn-sm !gap-1.5"><Icon name="plus" className="size-4" />{tr("newSale")}</span>
+          </Link>
+        ))}
       </div>
 
       {!full && <CashierPanels user={user} tr={tr} />}
-
-      {/* New SRS FR-01/FR-02: small cards with today's numbers. Each card opens the screen with the details. */}
-      {full && <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {d.sales && (
-          <Link href="/reports" className="card transition hover:border-slate-300 hover:shadow-raised">
-            <StatTile label={tr("todayTotalSale")} value={<Rs v={d.sales.total} />} hint={tr("billsCount", { n: d.sales.bills })} icon="trendUp" tone="blue" />
-          </Link>
-        )}
-        {d.cashInDrawer != null && (
-          <Link href="/day-close" className="card transition hover:border-slate-300 hover:shadow-raised">
-            <StatTile label={tr("cashInDrawer")} value={<Rs v={d.cashInDrawer} />} hint={tr("cashInDrawerHint")} icon="banknote" tone="green" />
-          </Link>
-        )}
-        {d.udhaar && (
-          <Link href="/customers" className="card transition hover:border-slate-300 hover:shadow-raised">
-            <StatTile label={tr("udhaarPending")} value={<Rs v={d.udhaar.pending} />} hint={tr("nCustomers", { n: d.udhaar.customers })} icon="book" tone="amber" />
-          </Link>
-        )}
-        {d.lowStock && (
-          <Link href="/products?low=1" className={`card transition hover:border-slate-300 hover:shadow-raised ${d.lowStock.count > 0 ? "!border-red-200" : ""}`}>
-            <StatTile label={tr("lowStock")} value={<span className={d.lowStock.count > 0 ? "text-red-600" : ""}>{d.lowStock.count}</span>} hint={tr("lowStockHint")} icon="package" tone={d.lowStock.count > 0 ? "red" : "gray"} />
-          </Link>
-        )}
-      </div>}
-
-      {full && d.sales && <OwnerCharts user={user} tr={tr} todayBySection={d.sales} />}
+      {full && d.sales && <OwnerCharts user={user} tr={tr} d={d} />}
 
       {alerts.length > 0 && (
         <section className="mt-8">
@@ -134,15 +89,9 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
           <div className="grid gap-4 md:grid-cols-2">{alerts}</div>
         </section>
       )}
-    </div>
-  );
-}
 
-function QuickLink({ href, icon, label }: { href: string; icon: IconName; label: string }) {
-  return (
-    <Link href={href} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.82rem] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
-      <Icon name={icon} className="size-4 text-slate-400" />{label}
-    </Link>
+      {full && d.sales && <OwnerDetails user={user} tr={tr} todayBySection={d.sales} />}
+    </div>
   );
 }
 
@@ -198,7 +147,7 @@ const SECTION_COLOR = { A: "#257de0", electric: "#f2a600", paint: "#ec4647" } as
 
 function ChartCard({ title, hint, children, className = "" }: { title: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card min-w-0 ${className}`}>
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <h2 className="font-semibold text-slate-900">{title}</h2>
         {hint && <span className="text-xs text-slate-500">{hint}</span>}
@@ -211,64 +160,171 @@ function ChartCard({ title, hint, children, className = "" }: { title: React.Rea
 const shortDay = (ymd: string, lang: string) =>
   new Date(ymd + "T12:00:00Z").toLocaleDateString(lang === "ur" ? "ur-PK" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-/** Owner: sale of the last 14 days, today per section, this month, top items and how money came in. */
-function OwnerCharts({ user, tr, todayBySection }: { user: U; tr: Tr; todayBySection: Record<"A" | "electric" | "paint", number> }) {
+type D = ReturnType<typeof dashboardData>;
+
+/** The four numbers looked at most, large. */
+function OwnerTiles({ user, tr, d }: { user: U; tr: Tr; d: D }) {
+  const [yesterday, today] = salesByDay(getDb(), user, 2);
+  const up = cmp(today.sales, yesterday.sales);
+  return (
+    <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <BigTile href="/reports" icon="banknote" tone="blue" label={tr("todaySaleTile")} value={<CountUp value={today.sales} />}
+        hint={<>{up != null && <><Change v={up} /> {tr("fromYesterday")} · </>}{tr("billsCount", { n: today.bills })}</>} />
+      <BigTile href="/reports" icon="trendUp" tone="green" label={tr("todayProfitTile")} value={<CountUp value={today.profit ?? 0} />} hint={tr("afterDiscount")} />
+      {d.cashInDrawer != null && <BigTile href="/day-close" icon="wallet" tone="teal" label={tr("cashInDrawer")} value={<CountUp value={d.cashInDrawer} />} hint={tr("cashInDrawerHint")} />}
+      {d.udhaar && <BigTile href="/customers" icon="book" tone="amber" label={tr("udhaarPending")} value={<CountUp value={d.udhaar.pending} />} hint={tr("nCustomers", { n: d.udhaar.customers })} />}
+    </div>
+  );
+}
+
+const TILE_TONE = { blue: "bg-brand-50 text-brand-700", green: "bg-emerald-50 text-emerald-700", teal: "bg-teal-50 text-teal-700", amber: "bg-amber-50 text-amber-700" };
+
+function BigTile({ href, icon, tone, label, value, hint }: { href: string; icon: IconName; tone: keyof typeof TILE_TONE; label: string; value: React.ReactNode; hint: React.ReactNode }) {
+  return (
+    <Link href={href} className="card lift flex flex-col gap-2 !p-4 sm:flex-row sm:gap-3.5 sm:!p-5">
+      <span className={`grid size-9 shrink-0 place-items-center rounded-xl sm:size-11 ${TILE_TONE[tone]}`}><Icon name={icon} className="size-[1.4rem]" /></span>
+      <span className="min-w-0">
+        <span className="block text-sm text-slate-500">{label}</span>
+        <span className="block whitespace-nowrap text-[1.3rem] font-extrabold sm:text-[1.7rem] leading-tight tracking-tight text-slate-900">{value}</span>
+        <span className="block text-[0.8rem] text-slate-500">{hint}</span>
+      </span>
+    </Link>
+  );
+}
+
+function Change({ v }: { v: number }) {
+  return <span className={`font-semibold ${v >= 0 ? "text-emerald-700" : "text-red-600"}`} dir="ltr">{v >= 0 ? "▲" : "▼"} {Math.abs(v)}%</span>;
+}
+
+// One colour for each way of paying, the same every day.
+const METHOD_COLOR: Record<string, string> = { cash: "#0b7a4b", easypaisa: "#22b8a6", jazzcash: "#ec4647", bank: "#257de0", card: "#7c5cd6", udhaar: "#f2a600" };
+
+/** Sale over time, how today's money came in, today's money line by line, low stock and late udhaar. */
+function OwnerCharts({ user, tr, d }: { user: U; tr: Tr; d: D }) {
   const db = getDb();
   // 60 days so the 30-day view can be compared with the 30 days before it.
   const days = salesByDay(db, user, 60);
+  const last = days.length - 1;
+  const mix = moneyMix(db, user, 1);
+  const TITLE = { bill: "moveBill", khata: "moveKhata", refund: "moveRefund", expense: "moveExpense", supplier: "moveSupplier", supplierRefund: "moveSupplierRefund", transport: "moveTransport" } as const;
+  const feed = moneyMoves(db, user).map((m) => ({
+    key: m.key, time: shopTime(m.at), dir: m.dir, amount: m.amount, title: tr(TITLE[m.kind], { no: m.ref ?? "" }),
+    note: [m.kind === "expense" ? tr(`ex_${m.who}` as Parameters<Tr>[0]) : m.who, m.dir === "due" ? tr("moveUdhaar") : m.method ? methodLabel(tr, m.method) : tr("moveSplit")].filter(Boolean).join(", "),
+    href: m.id == null ? (m.kind === "expense" ? "/expenses" : undefined)
+      : m.kind === "bill" || m.kind === "refund" ? `/bills/${m.id}` : m.kind === "khata" ? `/customers/${m.id}` : "/purchases",
+  }));
+  return (
+    <>
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <ChartCard className="lg:col-span-2" title={tr("chartSalesTrend")} hint={tr("chartHoverHint")}>
+          <TrendChart caption={tr("chartSalesTrend")}
+            days={days.map((x, i) => ({ ...x, label: i === last ? tr("today") : shortDay(x.date, user.language), isToday: i === last }))} />
+        </ChartCard>
+        <ChartCard title={tr("chartMoneyIn")} hint={tr("today")}>
+          <SplitBar emptyText={tr("chartNoSalesToday")}
+            parts={mix.map((m) => ({ key: m.key, label: m.key === "udhaar" ? tr("chartUdhaarGiven") : methodLabel(tr, m.key), value: m.amount, color: METHOD_COLOR[m.key] ?? "#64748b" }))} />
+        </ChartCard>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-5">
+        <section className="card min-w-0 lg:col-span-3"><MoneyFeed rows={feed} /></section>
+        <div className="grid min-w-0 content-start gap-4 lg:col-span-2">
+          {d.lowStock && (
+            <ShortList title={tr("lowStockCard")} href="/products?low=1" link={tr("seeAllN", { n: d.lowStock.count })} empty={tr("lowStockNone")}
+              rows={d.lowStock.top.map((p) => ({
+                key: p.id, href: `/products/${p.id}`, left: p.name,
+                right: <Badge color={p.quantity <= 0 ? "red" : "amber"}>{p.quantity <= 0 ? tr("finished") : `${p.quantity} ${p.unit}`}</Badge>,
+              }))} />
+          )}
+          {d.udhaar && (
+            <ShortList title={tr("udhaarRemind")} href="/customers" link={tr("seeAllN", { n: d.udhaar.overdueCustomers })} empty={tr("udhaarRemindNone")}
+              rows={d.udhaar.overdueTop.map((c) => ({
+                key: c.id, href: `/customers/${c.id}`, left: <>{c.name}<span className="block text-xs text-slate-500">{tr("dueSince")} {c.oldest_due}</span></>, right: <Rs v={c.due_amount} className="font-semibold text-amber-800" />,
+              }))} />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ShortList({ title, href, link, rows, empty }: {
+  title: string; href: string; link: string; empty: string; rows: { key: number; href: string; left: React.ReactNode; right: React.ReactNode }[];
+}) {
+  return (
+    <section className="card min-w-0">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="font-semibold text-slate-900">{title}</h2>
+        {rows.length > 0 && <Link href={href} className="link text-sm">{link}</Link>}
+      </div>
+      {rows.length ? (
+        <ul className="stagger -mx-2 divide-y divide-slate-100 text-sm">
+          {rows.map((r) => (
+            <li key={r.key}><Link href={r.href} className="flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-slate-50">
+              <span className="min-w-0 truncate text-slate-800">{r.left}</span><span className="shrink-0">{r.right}</span>
+            </Link></li>
+          ))}
+        </ul>
+      ) : <p className="py-4 text-center text-sm text-slate-400">{empty}</p>}
+    </section>
+  );
+}
+
+const shopTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: SHOP_TZ, hour: "2-digit", minute: "2-digit" });
+
+/** The rest, closed until asked for: sections, today next to yesterday, this month, staff and best sellers. */
+function OwnerDetails({ user, tr, todayBySection }: { user: U; tr: Tr; todayBySection: Record<"A" | "electric" | "paint", number> }) {
+  const db = getDb();
   const month = monthSoFar(db, user);
   const top = topItems(db, user, 7, 5);
   const mix = moneyMix(db, user, 7);
   const t = todayDetails(db, user);
-  const last = days.length - 1;
   return (
-    <>
-    <div className="mt-5 grid gap-4 lg:grid-cols-3">
-      <ChartCard className="lg:col-span-2" title={tr("chartSalesTrend")} hint={tr("chartHoverHint")}>
-        <TrendChart caption={tr("chartSalesTrend")}
-          days={days.map((d, i) => ({ ...d, label: i === last ? tr("today") : shortDay(d.date, user.language), isToday: i === last }))} />
-      </ChartCard>
-      <ChartCard title={tr("chartTodaySections")}>
-        <SplitBar emptyText={tr("chartNoSalesToday")}
-          parts={SECTIONS.map((s) => ({ key: s, label: tr(SECTION_META[s].label), value: todayBySection[s], color: SECTION_COLOR[s] }))} />
-      </ChartCard>
-    </div>
-    <div className="mt-4 grid gap-4 lg:grid-cols-3">
-      <ChartCard className="lg:col-span-2" title={tr("todayDetails")} hint={tr("vsYesterday")}>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
-          <DetailStat label={tr("chartMonthSale")} v={<Rs v={t.sales} />} cmp={cmp(t.sales, t.yesterdaySales)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdaySales} /></>} />
-          <DetailStat label={tr("bills")} v={t.bills} cmp={cmp(t.bills, t.yesterdayBills)} sub={<>{tr("yesterday")}: {t.yesterdayBills}</>} />
-          <DetailStat label={tr("avgBill")} v={<Rs v={t.avgBill} />} cmp={cmp(t.avgBill, t.yesterdayAvg)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdayAvg} /></>} />
-          <DetailStat label={tr("discountGiven")} v={<Rs v={t.discount} />} href="/bills?discount=1" />
-          <DetailStat label={tr("chartUdhaarGiven")} v={<Rs v={t.udhaarGiven} />} sub={<>{tr("udhaarCollectedToday")}: <Rs v={t.udhaarCollected} /></>} href="/customers" />
-          <DetailStat label={tr("returnsAndCancels")} v={<Rs v={t.returns} />} sub={tr("returnsCancelsSub", { r: t.returnsCount, c: t.cancelled })} href="/bills?status=cancelled" />
-        </dl>
-      </ChartCard>
-      <ChartCard title={tr("chartMonth")}>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
-          <MonthStat label={tr("chartMonthSale")} v={month.sales} hint={tr("billsCount", { n: month.bills })} />
-          <MonthStat label={tr("profitAfterReturns")} v={month.profit} />
-          <MonthStat label={tr("expenses")} v={month.expenses} />
-          <MonthStat label={tr("netProfitLabel")} v={month.netProfit} tone={month.netProfit >= 0 ? "green" : "red"} />
-        </dl>
-        <Link href="/reports" className="link mt-4 inline-flex items-center gap-1 text-sm">{tr("chartFullReport")}<Icon name="chevronRight" className="size-4 rtl:rotate-180" /></Link>
-      </ChartCard>
-    </div>
-    <div className="mt-4 grid gap-4 lg:grid-cols-3">
-      <ChartCard title={tr("chartTopItems")} hint={tr("last7Days")}>
-        <HBars emptyText={tr("chartNoSales")}
-          rows={top.map((r) => ({ key: String(r.id), label: r.name, value: r.amount, note: `${r.qty} ${r.unit}`, href: `/bills?product=${r.id}` }))} />
-      </ChartCard>
-      <ChartCard title={tr("chartMoneyIn")} hint={tr("last7Days")}>
-        <HBars emptyText={tr("chartNoSales")}
-          rows={mix.map((m) => ({ key: m.key, label: m.key === "udhaar" ? tr("chartUdhaarGiven") : methodLabel(tr, m.key), value: m.amount, tone: m.key === "udhaar" ? "amber" : "brand" }))} />
-      </ChartCard>
-      <ChartCard title={tr("staffToday")}>
-        <HBars emptyText={tr("chartNoSalesToday")}
-          rows={t.byLogin.map((u) => ({ key: String(u.id), label: <>{u.name} <span className="text-xs text-slate-400">· {tr(u.role === "owner" ? "owner" : "cashier")}</span></>, value: u.sales, note: tr("billsCount", { n: u.bills }), href: `/bills?user=${u.id}` }))} />
-      </ChartCard>
-    </div>
-    </>
+    <details className="group/d mt-6">
+      <summary className="btn-light w-full cursor-pointer list-none !whitespace-normal !py-2.5 [&::-webkit-details-marker]:hidden">
+        <Icon name="chart" className="size-4" />{tr("dashMore")}<Icon name="chevronRight" className="size-4 rotate-90 transition-transform group-open/d:-rotate-90" />
+      </summary>
+      <div className="stagger">
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <ChartCard className="lg:col-span-2" title={tr("todayDetails")} hint={tr("vsYesterday")}>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
+              <DetailStat label={tr("chartMonthSale")} v={<Rs v={t.sales} />} cmp={cmp(t.sales, t.yesterdaySales)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdaySales} /></>} />
+              <DetailStat label={tr("bills")} v={t.bills} cmp={cmp(t.bills, t.yesterdayBills)} sub={<>{tr("yesterday")}: {t.yesterdayBills}</>} />
+              <DetailStat label={tr("avgBill")} v={<Rs v={t.avgBill} />} cmp={cmp(t.avgBill, t.yesterdayAvg)} sub={<>{tr("yesterday")}: <Rs v={t.yesterdayAvg} /></>} />
+              <DetailStat label={tr("discountGiven")} v={<Rs v={t.discount} />} href="/bills?discount=1" />
+              <DetailStat label={tr("chartUdhaarGiven")} v={<Rs v={t.udhaarGiven} />} sub={<>{tr("udhaarCollectedToday")}: <Rs v={t.udhaarCollected} /></>} href="/customers" />
+              <DetailStat label={tr("returnsAndCancels")} v={<Rs v={t.returns} />} sub={tr("returnsCancelsSub", { r: t.returnsCount, c: t.cancelled })} href="/bills?status=cancelled" />
+            </dl>
+          </ChartCard>
+          <ChartCard title={tr("chartMonth")}>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
+              <MonthStat label={tr("chartMonthSale")} v={month.sales} hint={tr("billsCount", { n: month.bills })} />
+              <MonthStat label={tr("profitAfterReturns")} v={month.profit} />
+              <MonthStat label={tr("expenses")} v={month.expenses} />
+              <MonthStat label={tr("netProfitLabel")} v={month.netProfit} tone={month.netProfit >= 0 ? "green" : "red"} />
+            </dl>
+            <Link href="/reports" className="link mt-4 inline-flex items-center gap-1 text-sm">{tr("chartFullReport")}<Icon name="chevronRight" className="size-4 rtl:rotate-180" /></Link>
+          </ChartCard>
+        </div>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <ChartCard title={tr("chartTodaySections")}>
+            <SplitBar emptyText={tr("chartNoSalesToday")}
+              parts={SECTIONS.map((s) => ({ key: s, label: tr(SECTION_META[s].label), value: todayBySection[s], color: SECTION_COLOR[s] }))} />
+          </ChartCard>
+          <ChartCard title={tr("chartTopItems")} hint={tr("last7Days")}>
+            <HBars emptyText={tr("chartNoSales")}
+              rows={top.map((r) => ({ key: String(r.id), label: r.name, value: r.amount, note: `${r.qty} ${r.unit}`, href: `/bills?product=${r.id}` }))} />
+          </ChartCard>
+          <ChartCard title={tr("chartMoneyIn")} hint={tr("last7Days")}>
+            <HBars emptyText={tr("chartNoSales")}
+              rows={mix.map((m) => ({ key: m.key, label: m.key === "udhaar" ? tr("chartUdhaarGiven") : methodLabel(tr, m.key), value: m.amount, tone: m.key === "udhaar" ? "amber" : "brand" }))} />
+          </ChartCard>
+          <ChartCard title={tr("staffToday")}>
+            <HBars emptyText={tr("chartNoSalesToday")}
+              rows={t.byLogin.map((u) => ({ key: String(u.id), label: <>{u.name} <span className="text-xs text-slate-400">· {tr(u.role === "owner" ? "owner" : "cashier")}</span></>, value: u.sales, note: tr("billsCount", { n: u.bills }), href: `/bills?user=${u.id}` }))} />
+          </ChartCard>
+        </div>
+      </div>
+    </details>
   );
 }
 

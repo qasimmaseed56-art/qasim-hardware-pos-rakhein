@@ -31,6 +31,18 @@ function niceMax(v: number, f: Format): number {
   return 10 * exp;
 }
 
+/** A soft curve through the points that never swings above or below them (monotone cubic). */
+function curve(p: [number, number][]): string {
+  if (p.length < 3) return p.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ");
+  const n = p.length;
+  const d = p.slice(1).map(([x, y], i) => (y - p[i][1]) / (x - p[i][0]));
+  const m = p.map((_, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+  return `M${p[0].join()}` + p.slice(1).map(([x, y], i) => {
+    const [px, py] = p[i], h = (x - px) / 3;
+    return ` C${px + h},${py + h * m[i]} ${x - h},${y - h * m[i + 1]} ${x},${y}`;
+  }).join("");
+}
+
 export type ChartKind = "bar" | "line" | "area";
 export type BarPoint = { key: string; label: string; value: number; lines?: string[]; highlight?: boolean };
 
@@ -50,7 +62,9 @@ export function BarChart({ points, height = 180, caption, emptyText, labelEvery 
   const hp = hover != null ? points[hover] : null;
   const n = points.length;
   const xs = (i: number) => ((i + 0.5) / n) * 100;
-  const path = points.map((p, i) => `${i ? "L" : "M"}${xs(i)},${100 - y(p.value)}`).join(" ");
+  const path = curve(points.map((p, i) => [xs(i), 100 - y(p.value)]));
+  // New numbers are drawn again from the start.
+  const drawKey = `${kind}:${n}:${points.map((p) => p.value).join()}`;
   return (
     <figure className="relative" dir="ltr">
       <div className="flex gap-2">
@@ -65,31 +79,31 @@ export function BarChart({ points, height = 180, caption, emptyText, labelEvery 
               <div key={g} className={`absolute inset-x-0 border-t ${g === 0 ? "border-slate-300" : "border-dashed border-slate-200"}`} style={{ top: `${100 - y(g)}%` }} />
             ))}
             {kind === "bar" ? (
-              <div className="absolute inset-0 flex gap-[2px]">
+              <div key={drawKey} className="absolute inset-0 flex gap-[2px]">
                 {points.map((p, i) => (
                   <div key={p.key} className="relative h-full min-w-0 flex-1">
                     <div
-                      className={`absolute inset-x-0 mx-auto max-w-9 transition-colors ${p.value >= 0 ? "rounded-t-[4px]" : "rounded-b-[4px]"} ${
+                      className={`chart-bar absolute inset-x-0 mx-auto max-w-9 transition-colors ${p.value >= 0 ? "rounded-t-[4px]" : "rounded-b-[4px]"} ${
                         hover === i ? "bg-brand-700" : p.value < 0 ? "bg-red-400" : p.highlight ? "bg-brand-600" : "bg-brand-500/80"}`}
                       style={p.value >= 0
-                        ? { bottom: `${y(0)}%`, height: p.value > 0 ? `max(2px, ${y(p.value) - y(0)}%)` : 0 }
-                        : { top: `${100 - y(0)}%`, height: `${y(0) - y(p.value)}%` }}
+                        ? { transformOrigin: "bottom", animationDelay: `${(i / n) * 300}ms`, bottom: `${y(0)}%`, height: p.value > 0 ? `max(2px, ${y(p.value) - y(0)}%)` : 0 }
+                        : { transformOrigin: "top", animationDelay: `${(i / n) * 300}ms`, top: `${100 - y(0)}%`, height: `${y(0) - y(p.value)}%` }}
                     />
                   </div>
                 ))}
               </div>
             ) : (
-              <>
+              <div key={drawKey} className="chart-wipe absolute inset-0">
                 <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
                   {kind === "area" && <path d={`${path} L${xs(n - 1)},${100 - y(0)} L${xs(0)},${100 - y(0)} Z`} className="fill-brand-500/15" />}
-                  <path d={path} fill="none" className="stroke-brand-600" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+                  <path d={path} fill="none" className="stroke-brand-600" strokeWidth={2.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
                   {hover != null && <line x1={xs(hover)} x2={xs(hover)} y1={0} y2={100} className="stroke-slate-300" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
                 </svg>
                 {points.map((p, i) => (
-                  <span key={p.key} className={`absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white ${hover === i ? "bg-brand-700 scale-125" : p.highlight ? "bg-brand-600" : "bg-brand-500"}`}
+                  <span key={p.key} className={`absolute size-3 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white transition ${hover === i || p.highlight ? "" : "opacity-0"} ${hover === i ? "bg-brand-700 scale-125" : p.highlight ? "bg-brand-600" : "bg-brand-500"}`}
                     style={{ left: `${xs(i)}%`, bottom: `${y(p.value)}%` }} />
                 ))}
-              </>
+              </div>
             )}
             {/* Hover targets: the whole column, wider than the mark. */}
             <div className="absolute inset-0 flex">
@@ -112,7 +126,7 @@ export function BarChart({ points, height = 180, caption, emptyText, labelEvery 
           <div className="relative mt-1.5 h-4 text-[0.68rem] text-slate-500">
             {/* Every few labels, always the last one, and none so close to the last that they overlap. */}
             {points.map((p, i) => (i % labelEvery === 0 && n - 1 - i >= labelEvery / 2) || i === n - 1 ? (
-              <span key={p.key} className={`absolute -translate-x-1/2 whitespace-nowrap ${p.highlight ? "font-semibold text-slate-800" : ""}`} style={{ left: `${xs(i)}%` }}>
+              <span key={p.key} className={`absolute -translate-x-1/2 whitespace-nowrap ${i !== n - 1 && (Math.floor(i / labelEvery) % 2 || n - 1 - i < n / 6) ? "max-lg:hidden" : ""} ${p.highlight ? "font-semibold text-slate-800" : ""}`} style={{ left: `${xs(i)}%` }}>
                 {p.label}
               </span>
             ) : null)}
@@ -151,7 +165,7 @@ export type DayRow = { date: string; label: string; sales: number; bills: number
  */
 export function TrendChart({ days, caption }: { days: DayRow[]; caption: string }) {
   const tr = useT();
-  const [kind, setKind] = useState<ChartKind>("bar");
+  const [kind, setKind] = useState<ChartKind>("area");
   const [range, setRange] = useState<7 | 14 | 30>(14);
   const hasProfit = days.some((d) => d.profit !== undefined);
   const [metric, setMetric] = useState<"sales" | "bills" | "profit">("sales");
@@ -215,7 +229,7 @@ export function HBars({ rows, emptyText }: { rows: HBarRow[]; emptyText: string 
               </span>
             </div>
             <div className="h-2 rounded-full bg-slate-100">
-              <div className={`h-2 rounded-full ${r.tone === "amber" ? "bg-amber-500" : "bg-brand-500"} transition-[width]`}
+              <div className={`chart-fill h-2 rounded-full ${r.tone === "amber" ? "bg-amber-500" : "bg-brand-500"} transition-[width]`}
                 style={{ width: `${Math.max(2, (r.value / max) * 100)}%` }} />
             </div>
           </>
@@ -258,7 +272,7 @@ export function SplitBar({ parts, emptyText }: { parts: SplitPart[]; emptyText: 
           <p className="mt-2 text-sm text-slate-400">{emptyText}</p>
         </>
       ) : kind === "bar" ? (
-        <div className="flex h-4 gap-[2px] overflow-hidden rounded-[4px]" dir="ltr">
+        <div className="chart-wipe flex h-4 gap-[2px] overflow-hidden rounded-[4px]" dir="ltr">
           {shown.map((p) => (
             <div key={p.key} title={`${p.label}: ${formatRs(p.value)} (${pct(p.value)}%)`}
               onMouseEnter={() => setHover(p.key)} onMouseLeave={() => setHover(null)}
@@ -266,12 +280,12 @@ export function SplitBar({ parts, emptyText }: { parts: SplitPart[]; emptyText: 
           ))}
         </div>
       ) : (
-        <div className="relative mx-auto size-40">
+        <div className="relative mx-auto size-44">
           <svg viewBox="0 0 42 42" className="size-full" aria-hidden>
             <circle cx="21" cy="21" r="15.915" fill="none" className="stroke-slate-100" strokeWidth="6" />
             {arcs.map((a) => (
               <circle key={a.key} cx="21" cy="21" r="15.915" fill="none" stroke={a.color} strokeWidth={hover === a.key ? 7.5 : 6}
-                strokeDasharray={a.dash} strokeDashoffset={a.offset} className="transition-[stroke-width,opacity]"
+                strokeDasharray={a.dash} strokeDashoffset={a.offset} className="chart-ring transition-[stroke-width,opacity]"
                 style={{ opacity: hover && hover !== a.key ? 0.45 : 1 }}
                 onMouseEnter={() => setHover(a.key)} onMouseLeave={() => setHover(null)} />
             ))}
@@ -279,7 +293,7 @@ export function SplitBar({ parts, emptyText }: { parts: SplitPart[]; emptyText: 
           <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
             <div>
               <div className="text-[0.7rem] text-slate-500">{hp ? hp.label : tr("total")}</div>
-              <div className="text-sm font-bold text-slate-900 tabular-nums" dir="ltr">{formatRs(hp ? hp.value : total)}</div>
+              <div className="text-base font-bold text-slate-900 tabular-nums" dir="ltr">{formatRs(hp ? hp.value : total)}</div>
               {hp && <div className="text-[0.7rem] text-slate-500">{pct(hp.value)}%</div>}
             </div>
           </div>

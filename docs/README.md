@@ -46,6 +46,10 @@ The software is built from **both** of these documents together (owner's decisio
   * The Owner writes the shop's name, second line, phone, address, logo, receipt footer and the software's colour in
     Settings (`src/lib/services/shop-profile.ts`); they are used on every screen, receipt, PDF, quotation and message.
     Until then the values in `src/lib/shop.ts` are used. A backup restored on a new PC brings them along.
+  * 27 Dec 2026: any colour can be picked for the buttons and another for the menu (`src/lib/theme.ts` keeps the words
+    readable). The side menu is short: daily screens first, the rest under "More", one "New Sale" with a tab per section.
+    The dashboard shows four large numbers, moving charts, today's money line by line, low stock and late udhaar; the
+    other details open on request. The stock list shows a red / amber / green bar and the margin (share of the sale price).
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.

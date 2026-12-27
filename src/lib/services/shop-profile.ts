@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { DB } from "../db";
 import { audit } from "../db";
 import { assertCan } from "../permissions";
-import { DEFAULT_SHOP, type Shop, SHOP_COLORS, type ShopView } from "../shop";
+import { DEFAULT_SHOP, type Shop, type ShopView } from "../shop";
+import { DEFAULT_THEME, isHex, readColor } from "../theme";
 import { nowIso } from "../time";
 import { type Actor, UserError } from "./actor";
 
@@ -24,7 +25,10 @@ function read(db: DB): Saved {
 export function getShop(db: DB): ShopView {
   const { logo, ...text } = read(db);
   // The address changes with the picture, so browsers can keep it and still show a new logo at once.
-  return { ...DEFAULT_SHOP, ...text, logo: logo ? `/api/shop-logo?v=${createHash("sha256").update(logo).digest("hex").slice(0, 12)}` : null };
+  return {
+    ...DEFAULT_SHOP, ...text, color: readColor(text.color, DEFAULT_THEME.color), menu: readColor(text.menu, DEFAULT_THEME.menu),
+    logo: logo ? `/api/shop-logo?v=${createHash("sha256").update(logo).digest("hex").slice(0, 12)}` : null,
+  };
 }
 
 export function getShopLogo(db: DB): Buffer | null {
@@ -44,10 +48,11 @@ export function saveShop(db: DB, actor: Actor, input: ShopInput) {
     phone: line(input.phone, 60),
     address: line(input.address, 120),
     footer: input.footer.split(/\r?\n/).map((l) => line(l, 120)).filter(Boolean).slice(0, 4).join("\n"),
-    color: input.color,
+    color: String(input.color).toLowerCase(),
+    menu: String(input.menu).toLowerCase(),
   };
   if (!shop.name) throw new UserError("Dukaan ka naam likhein.");
-  if (!SHOP_COLORS.includes(shop.color)) throw new UserError("Rang sahi nahi hai.");
+  if (!isHex(shop.color) || !isHex(shop.menu)) throw new UserError("Rang sahi nahi hai.");
   let logo = read(db).logo ?? null;
   if (input.logo === null) logo = null;
   else if (input.logo !== undefined) {

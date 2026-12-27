@@ -10,8 +10,8 @@ import { useShop, useT } from "./I18n";
 import ShopMark from "./ShopMark";
 import { Icon, type IconName } from "./Icon";
 
-/** `group` starts a new labelled block in the menu (the label is shown once, above its first item). */
-export type NavItem = { href: string; label: string; icon: IconName; soon?: boolean; group?: string };
+/** `more`: kept under "More", for screens that are not needed every day. `badge`: a number that needs attention. */
+export type NavItem = { href: string; label: string; icon: IconName; more?: boolean; badge?: number };
 
 export default function Sidebar({ items, userName, role, lang }: { items: NavItem[]; userName: string; role: string; lang: string }) {
   const pathname = usePathname();
@@ -42,64 +42,68 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
         href={it.href}
         onClick={() => setOpen(false)}
         aria-current={active ? "page" : undefined}
-        className={`group flex items-center gap-3 rounded-lg px-3 py-[0.4rem] text-[0.88rem] font-medium transition-colors ${
-          active ? "bg-white/[0.09] text-white" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
-        }`}
+        className="menu-item flex items-center gap-3 rounded-lg px-3 py-[0.55rem] text-[0.92rem] font-medium"
       >
-        <Icon name={it.icon} className={`size-[1.15rem] ${active ? "text-brand-200" : "text-slate-500 group-hover:text-slate-300"}`} />
+        <Icon name={it.icon} className="size-[1.15rem]" />
         <span className="flex-1 truncate">{it.label}</span>
-        {it.soon && <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-slate-300">{tr("soon")}</span>}
+        {!!it.badge && <span className="rounded-full bg-red-600 px-2 py-0.5 text-[0.7rem] font-bold leading-4 text-white tabular-nums" title={tr("lowStock")}>{it.badge > 999 ? "999+" : it.badge}</span>}
       </Link>
     );
   };
 
+  const more = items.filter((i) => i.more);
+  const inMore = more.some((i) => isActive(i.href));
   const initials = userName.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
   return (
     <>
-      <div className="no-print sticky top-0 z-40 flex items-center justify-between bg-slate-950 px-4 py-3 text-white md:hidden">
+      <div className="no-print sticky top-0 z-40 flex items-center justify-between menu px-4 py-3 md:hidden">
         <span className="font-semibold">{title.name} {title.sub}</span>
-        <button className="btn-ghost !text-slate-200 hover:!bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>
+        <button className="btn menu-item" onClick={() => setOpen(!open)} aria-label={tr("menu")}>
           <Icon name={open ? "x" : "menu"} className="size-5" /> {tr("menu")}
         </button>
       </div>
       <aside
-        className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-screen w-64 shrink-0 border-e border-white/5 bg-slate-950 text-white`}
+        className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-screen w-64 shrink-0 border-e menu menu-line`}
       >
         <div className="flex items-center gap-3 px-5 pt-5 pb-4">
-          <ShopMark logo={shop.logo} className="size-9 rounded-lg shadow-sm ring-1 ring-white/10" icon="size-5" />
+          <ShopMark logo={shop.logo} className="size-9 rounded-lg shadow-sm ring-1 ring-white/20" icon="size-5" />
           <div className="min-w-0">
             <div className="truncate text-[0.95rem] font-semibold leading-tight">{title.name}</div>
-            <div className="truncate text-[0.72rem] text-slate-400">{title.sub}</div>
+            <div className="truncate text-[0.72rem] menu-dim">{title.sub}</div>
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
-          {items.map((it, i) => (
-            <div key={it.href}>
-              {it.group && it.group !== items[i - 1]?.group && (
-                <div className="px-3 pt-4 pb-1 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-slate-500">{it.group}</div>
-              )}
-              {link(it)}
-            </div>
-          ))}
+          <div className="space-y-0.5">{items.filter((i) => !i.more).map(link)}</div>
+          {more.length > 0 && (
+            // Opens by itself while one of its screens is on show.
+            <details key={String(inMore)} open={inMore} className="group/more mt-0.5">
+              <summary className="menu-item flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-[0.55rem] text-[0.92rem] font-medium [&::-webkit-details-marker]:hidden">
+                <Icon name="menu" className="size-[1.15rem]" />
+                <span className="flex-1">{tr("menuMore")}</span>
+                <Icon name="chevronRight" className="size-4 rotate-90 transition-transform group-open/more:-rotate-90" />
+              </summary>
+              <div className="mt-0.5 space-y-0.5 ps-3">{more.map(link)}</div>
+            </details>
+          )}
         </nav>
-        <div className="border-t border-white/[0.07] p-3">
+        <div className="border-t menu-line p-3">
           <div className="flex items-center gap-3 rounded-lg px-2 py-2">
             <span className="grid size-9 place-items-center rounded-full bg-slate-800 text-xs font-semibold text-slate-200 ring-1 ring-white/10">{initials}</span>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{userName}</div>
-              <div className="truncate text-xs text-slate-400">{role}</div>
+              <div className="truncate text-xs menu-dim">{role}</div>
             </div>
             <form action={logoutAction} onSubmit={() => { if ("caches" in window) void caches.delete("qh-pos-v1"); }}>
-              <button className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white" title={tr("logout")} aria-label={tr("logout")}>
+              <button className="grid size-8 place-items-center rounded-md menu-item" title={tr("logout")} aria-label={tr("logout")}>
                 <Icon name="logout" className="size-4" />
               </button>
             </form>
           </div>
-          <label className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-slate-400 hover:bg-white/[0.05]">
+          <label className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 menu-item">
             <Icon name="globe" className="size-4" />
             <select
-              className="w-full cursor-pointer bg-transparent text-sm text-slate-300 outline-none"
+              className="w-full cursor-pointer bg-transparent text-sm outline-none"
               value={lang}
               onChange={(e) => setLanguageAction(e.target.value)}
               aria-label="Language / زبان"

@@ -182,3 +182,45 @@ export function todayDetails(db: DB, actor: Actor, today = localDate()) {
     returns: returns.a, returnsCount: returns.n, cancelled, byLogin,
   };
 }
+
+export type MoneyMove = {
+  key: string; at: string; dir: "in" | "out" | "due"; amount: number; method: string | null; who: string | null;
+  kind: "bill" | "khata" | "refund" | "expense" | "supplier" | "supplierRefund" | "transport"; ref: string | null; id: number | null;
+};
+
+/**
+ * Today's money for the dashboard, latest first: bills, udhaar collected, money given back, expenses and suppliers.
+ * Udhaar given on a bill is its own line ("due"), because no money moved. Each login sees only what it may see
+ * elsewhere: supplier money needs purchase.manage, other logins' expenses need expense.review.
+ */
+export function moneyMoves(db: DB, actor: Actor, today = localDate(), limit = 60): MoneyMove[] {
+  assertCan(actor.role, "report.basic");
+  const all = (sql: string, ...p: (string | number)[]) => db.prepare(sql).all(...p) as MoneyMove[];
+  const rows = [
+    // A split payment is one line.
+    ...all(`SELECT 'b' || s.id AS key, MAX(p.created_at) AS at, 'in' AS dir, SUM(p.amount) AS amount,
+              CASE WHEN COUNT(DISTINCT p.method) = 1 THEN MAX(p.method) END AS method, c.name AS who, 'bill' AS kind, s.bill_no AS ref, s.id AS id
+            FROM payments p JOIN sales s ON s.id = p.sale_id JOIN customers c ON c.id = s.customer_id
+            WHERE p.kind = 'sale' AND p.direction = 'in' AND p.local_date = ? GROUP BY s.id`, today),
+    ...all(`SELECT 'd' || s.id AS key, s.created_at AS at, 'due' AS dir, s.credit_amount AS amount, NULL AS method, c.name AS who, 'bill' AS kind, s.bill_no AS ref, s.id AS id
+            FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.status = 'completed' AND s.credit_amount > 0 AND s.local_date = ?`, today),
+    ...all(`SELECT 'k' || p.id AS key, p.created_at AS at, 'in' AS dir, p.amount, p.method, c.name AS who, 'khata' AS kind, NULL AS ref, p.customer_id AS id
+            FROM payments p LEFT JOIN customers c ON c.id = p.customer_id WHERE p.kind = 'khata' AND p.direction = 'in' AND p.local_date = ?`, today),
+    ...all(`SELECT 'r' || p.id AS key, p.created_at AS at, 'out' AS dir, p.amount, p.method, c.name AS who, 'refund' AS kind, s.bill_no AS ref, s.id AS id
+            FROM payments p LEFT JOIN sales s ON s.id = p.sale_id LEFT JOIN customers c ON c.id = p.customer_id WHERE p.direction = 'out' AND p.local_date = ?`, today),
+    ...(can(actor.role, "expense.manage")
+      ? all(`SELECT 'e' || id AS key, created_at AS at, 'out' AS dir, amount, method, category AS who, 'expense' AS kind, NULL AS ref, NULL AS id
+             FROM expenses WHERE status = 'active' AND local_date = ? AND (? = 1 OR user_id = ?)`, today, can(actor.role, "expense.review") ? 1 : 0, actor.id)
+      : []),
+    ...(can(actor.role, "purchase.manage") ? [
+      ...all(`SELECT 's' || p.id AS key, p.created_at AS at, 'out' AS dir, p.amount, p.method, s.name AS who, 'supplier' AS kind, NULL AS ref, s.id AS id
+              FROM supplier_payments p JOIN suppliers s ON s.id = p.supplier_id WHERE p.local_date = ?`, today),
+      ...all(`SELECT 'f' || p.id AS key, p.created_at AS at, 'in' AS dir, p.amount, p.method, s.name AS who, 'supplierRefund' AS kind, NULL AS ref, s.id AS id
+              FROM supplier_refunds p JOIN suppliers s ON s.id = p.supplier_id WHERE p.local_date = ?`, today),
+      ...all(`SELECT 't' || p.id AS key, p.received_at AS at, 'out' AS dir, p.transport_cost AS amount, p.transport_method AS method, s.name AS who, 'transport' AS kind, p.purchase_no AS ref, p.id AS id
+              FROM purchases p JOIN suppliers s ON s.id = p.supplier_id
+              WHERE p.status = 'received' AND p.transport_paid_by = 'shop' AND p.transport_cost > 0 AND p.received_date = ?`, today),
+    ] : []),
+  ];
+  return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
+}

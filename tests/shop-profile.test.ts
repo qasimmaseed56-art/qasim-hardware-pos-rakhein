@@ -20,11 +20,11 @@ describe("Shop details", () => {
 
   it("are saved tidy, by the Owner only, and written in the log without the picture", () => {
     const { db, owner, cashier } = setup();
-    const input = { ...DEFAULT_SHOP, name: "  New   Shop ", sub: "", address: "Main Bazar", footer: "Shukriya!\n\n  7 din mein wapsi  \n", color: "green" as const, logo: PNG };
+    const input = { ...DEFAULT_SHOP, name: "  New   Shop ", sub: "", address: "Main Bazar", footer: "Shukriya!\n\n  7 din mein wapsi  \n", color: "#0B7A4B", menu: "#ffffff", logo: PNG };
     expect(() => saveShop(db, cashier, input)).toThrow();
     saveShop(db, owner, input);
     const s = getShop(db);
-    expect(s).toMatchObject({ name: "New Shop", sub: "", address: "Main Bazar", footer: "Shukriya!\n7 din mein wapsi", color: "green" });
+    expect(s).toMatchObject({ name: "New Shop", sub: "", address: "Main Bazar", footer: "Shukriya!\n7 din mein wapsi", color: "#0b7a4b", menu: "#ffffff" });
     expect(s.logo).toMatch(/^\/api\/shop-logo\?v=/);
     expect(shopFull(s)).toBe("New Shop");
     expect(shopTitle(s, makeT("ur")).name).toBe("New Shop");
@@ -44,7 +44,7 @@ describe("Shop details", () => {
   it("refuse an empty name, a wrong colour and a file that is not a picture", () => {
     const { db, owner } = setup();
     expect(() => saveShop(db, owner, { ...DEFAULT_SHOP, name: " " })).toThrow(/naam/);
-    expect(() => saveShop(db, owner, { ...DEFAULT_SHOP, color: "pink" as never })).toThrow(/Rang/);
+    expect(() => saveShop(db, owner, { ...DEFAULT_SHOP, color: "red;}" })).toThrow(/Rang/);
     expect(() => saveShop(db, owner, { ...DEFAULT_SHOP, logo: "data:image/svg+xml;base64,PHN2Zz4=" })).toThrow(/logo/);
     expect(() => saveShop(db, owner, { ...DEFAULT_SHOP, logo: "data:image/png;base64,PHN2Zz4=" })).toThrow(/logo/);
   });

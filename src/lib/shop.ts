@@ -1,13 +1,12 @@
 import type { T } from "./i18n";
+import { DEFAULT_THEME, type Theme } from "./theme";
 
 // The shop's name, phone and look, shown on screens, receipts, quotations and messages.
 // The Owner changes them in Settings (services/shop-profile.ts); these are the values until then.
 // Owner's decision (16 Dec 2026): the shop is "Meezan Hardware and Paint Store" (from the old store software's settings).
 
-export const SHOP_COLORS = ["blue", "green", "teal", "red", "black"] as const;
-export type ShopColor = (typeof SHOP_COLORS)[number];
-
-export type Shop = {
+/** `color` and `menu`: colours of the buttons and of the menu (theme.ts). */
+export type Shop = Theme & {
   name: string;
   /** Second line under the name; may be empty. */
   sub: string;
@@ -15,8 +14,6 @@ export type Shop = {
   address: string;
   /** Last lines of the receipt. */
   footer: string;
-  /** Colour of the buttons and menus (globals.css, data-color). */
-  color: ShopColor;
 };
 /** `logo` is where the logo picture is loaded from; null = no logo. */
 export type ShopView = Shop & { logo: string | null };
@@ -27,7 +24,7 @@ export const DEFAULT_SHOP: Shop = {
   phone: "0334 1212022",
   address: "",
   footer: "Shukriya! Dobara tashreef layein.",
-  color: "blue",
+  ...DEFAULT_THEME,
 };
 
 /** Name on one line, for messages and titles. */

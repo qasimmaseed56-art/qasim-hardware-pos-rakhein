@@ -7,7 +7,7 @@ import { makeT, normLang } from "@/lib/i18n";
 import { getDb } from "@/lib/db";
 import { getShop } from "@/lib/services/shop-profile";
 import { can } from "@/lib/permissions";
-import { SECTION_META, SECTIONS, saleHref } from "@/lib/sections";
+import { lowStockCount } from "@/lib/services/products";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -15,32 +15,30 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const tr = makeT(lang);
   const may = (p: Parameters<typeof can>[1]) => can(user.role, p);
 
-  // Side menu in four groups: make a bill (one per section), the shop, accounts, and settings.
-  // Owner-only items are hidden from a Cashier and also blocked on the server.
-  const gBill = tr("menuBilling"), gShop = tr("menuShop"), gAcc = tr("menuAccounts"), gSet = tr("menuSettings");
+  // Short side menu: the screens used every day, and the rest under "More". One "New Sale" opens the bill, which has a tab
+  // per section. Owner-only items are hidden from a Cashier and also blocked on the server.
+  const db = getDb();
   const items: NavItem[] = [
     { href: "/", label: tr("dashboard"), icon: "home" as const },
-    ...SECTIONS.map((s) => ({ href: saleHref(s), label: tr(SECTION_META[s].sale), icon: SECTION_META[s].icon, group: gBill })),
-    { href: "/quotations", label: tr("quotations"), icon: "quote" as const, group: gBill },
-    ...(may("stock.browse") ? [
-      { href: "/products", label: tr("products"), icon: "package" as const, group: gShop },
-      { href: "/paints", label: tr("paintShadesMenu"), icon: "palette" as const, group: gShop },
-    ] : []),
-    { href: "/customers", label: tr("customers"), icon: "users" as const, group: gShop },
-    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "truck" as const, group: gShop }] : []),
-    { href: "/bills", label: tr("billsAll"), icon: "file" as const, group: gAcc },
-    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "wallet" as const, group: gAcc }] : []),
-    ...(may("day_close.create") ? [{ href: "/day-close", label: tr("dayClose"), icon: "lock" as const, group: gAcc }] : []),
-    ...(may("report.basic") ? [{ href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "chart" as const, group: gAcc }] : []),
-    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "coins" as const, group: gAcc }] : []),
-    ...(may("label.print") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, group: gSet }] : []),
-    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "database" as const, group: gSet }] : []),
-    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "settings" as const, group: gSet }] : []),
+    { href: "/sale", label: tr("newSale"), icon: "receipt" as const },
+    { href: "/bills", label: tr("billsAll"), icon: "file" as const },
+    ...(may("stock.browse") ? [{ href: "/products", label: tr("products"), icon: "package" as const, badge: lowStockCount(db) }] : []),
+    { href: "/customers", label: tr("customers"), icon: "users" as const },
+    ...(may("purchase.manage") ? [{ href: "/purchases", label: tr("purchases"), icon: "truck" as const }] : []),
+    ...(may("expense.manage") ? [{ href: "/expenses", label: tr("expenses"), icon: "wallet" as const }] : []),
+    ...(may("day_close.create") ? [{ href: "/day-close", label: tr("dayClose"), icon: "lock" as const }] : []),
+    ...(may("report.basic") ? [{ href: "/reports", label: tr(may("report.profit") ? "reports" : "reportsBasic"), icon: "chart" as const }] : []),
+    ...(may("settings.manage") ? [{ href: "/settings", label: tr("settings"), icon: "settings" as const }] : []),
+    { href: "/quotations", label: tr("quotations"), icon: "quote" as const, more: true },
+    ...(may("stock.browse") ? [{ href: "/paints", label: tr("paintShadesMenu"), icon: "palette" as const, more: true }] : []),
+    ...(may("total_mall.view") ? [{ href: "/total-mall", label: tr("totalMall"), icon: "coins" as const, more: true }] : []),
+    ...(may("label.print") ? [{ href: "/labels", label: tr("labels"), icon: "tag" as const, more: true }] : []),
+    ...(may("backup.manage") ? [{ href: "/backup", label: tr("backupTitle"), icon: "database" as const, more: true }] : []),
     // AI Assistant menu hidden for now (owner's decision, 16 Dec 2026): the AI comes later (docs/AI-ACTIONS-SPEC.md).
   ];
 
   return (
-    <I18nProvider lang={lang} shop={getShop(getDb())}>
+    <I18nProvider lang={lang} shop={getShop(db)}>
       <div className="md:flex min-h-screen" dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
         <Sidebar items={items} userName={user.name} role={tr(user.role)} lang={lang} />
         <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-7">

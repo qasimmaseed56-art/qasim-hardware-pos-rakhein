@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getDb } from "@/lib/db";
 import { getShop } from "@/lib/services/shop-profile";
+import { themeVars } from "@/lib/theme";
 import { shopFull } from "@/lib/shop";
 import "./globals.css";
 
@@ -14,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   await connection();
   return (
-    <html lang="en" data-color={getShop(getDb()).color} className="h-full antialiased">
+    <html lang="en" style={themeVars(getShop(getDb()))} className="h-full antialiased">
       <body className="min-h-full">{children}</body>
     </html>
   );

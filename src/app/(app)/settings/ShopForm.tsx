@@ -6,7 +6,8 @@ import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import ReceiptPaper, { type ReceiptSale } from "@/components/ReceiptPaper";
 import { ErrorBox } from "@/components/ui";
-import { SHOP_COLORS, type ShopView } from "@/lib/shop";
+import type { ShopView } from "@/lib/shop";
+import { buttonColor, menuInk, THEMES } from "@/lib/theme";
 
 const SAMPLE: ReceiptSale = {
   section: "A", bill_no: "MH-000072", created_at: "2026-12-27T10:15:00.000Z", customer_name: "Walk-in Customer", status: "completed",
@@ -17,8 +18,6 @@ const SAMPLE: ReceiptSale = {
   ],
   payments: [{ method: "cash", amount: 4000_00 }],
 };
-const SWATCH = { blue: "#2554e0", green: "#0b7a4b", teal: "#0f6e84", red: "#b42318", black: "#1e293b" } as const;
-const COLOR_NAME = { blue: "colorBlue", green: "colorGreen", teal: "colorTeal", red: "colorRed", black: "colorBlack" } as const;
 
 /** Makes any picture a small PNG in the browser, so a photo from the phone does not slow every receipt. */
 async function smallPng(file: File): Promise<string> {
@@ -95,15 +94,36 @@ export default function ShopForm({ shop }: { shop: ShopView }) {
         </div>
         <fieldset className="!border-0 !p-0">
           <legend className="label !px-0">{tr("appColor")}</legend>
-          <div className="flex flex-wrap gap-3">
-            {SHOP_COLORS.map((c) => (
-              <label key={c} title={tr(COLOR_NAME[c])} className="grid size-11 cursor-pointer place-items-center rounded-full text-white ring-offset-2 transition has-checked:ring-2 has-checked:ring-slate-900 has-focus-visible:ring-4"
-                style={{ background: SWATCH[c] }}>
-                <input type="radio" name="shop-color" className="sr-only" aria-label={tr(COLOR_NAME[c])} checked={f.color === c} onChange={() => set({ color: c })} />
-                {f.color === c && <Icon name="check" className="size-5" />}
+          <div className="grid grid-cols-6 gap-2 sm:grid-cols-12 lg:grid-cols-6 xl:grid-cols-12">
+            {THEMES.map((c) => {
+              const on = f.color === c.color && f.menu === c.menu;
+              return (
+                <button key={c.key} type="button" title={tr(c.key)} aria-label={tr(c.key)} aria-pressed={on} onClick={() => set({ color: c.color, menu: c.menu })}
+                  className={`relative grid aspect-square max-h-12 w-full place-items-center overflow-hidden rounded-lg text-white ring-offset-2 transition ${on ? "ring-2 ring-slate-900" : "ring-1 ring-slate-200 hover:ring-slate-400"}`}
+                  style={{ background: `linear-gradient(135deg, ${c.menu} 50%, ${c.color} 50%)` }}>
+                  {on && <span className="grid size-5 place-items-center rounded-full bg-white text-slate-900"><Icon name="check" className="size-3.5" /></span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+            {([["color", "colorButtons"], ["menu", "colorMenu"]] as const).map(([key, label]) => (
+              <label key={key} className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-700">
+                <input type="color" value={f[key]} onChange={(e) => set({ [key]: e.target.value })} className="h-10 w-14 cursor-pointer rounded-lg border border-slate-300 bg-white p-1" />
+                {tr(label)}
               </label>
             ))}
+            {/* A small picture of the menu and a button in the picked colours, before anything is saved. */}
+            <div className="flex h-16 w-44 overflow-hidden rounded-lg border border-slate-200" aria-hidden>
+              <div className="flex w-14 flex-col justify-center gap-1.5 px-2" style={{ background: f.menu }}>
+                {[1, 0.55, 0.55].map((o, i) => <span key={i} className="h-1.5 rounded-full" style={{ background: menuInk(f.menu), opacity: o }} />)}
+              </div>
+              <div className="grid flex-1 place-items-center bg-canvas">
+                <span className="rounded-md px-3 py-1 text-xs font-semibold text-white" style={{ background: buttonColor(f.color) }}>{tr("save")}</span>
+              </div>
+            </div>
           </div>
+          <p className="muted mt-2">{tr("colorHint")}</p>
         </fieldset>
         <ErrorBox error={error} />
         <div className="flex items-center gap-3">
