@@ -2,7 +2,7 @@ import { parseSection } from "@/lib/sections";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
-import { posProductsByIds, searchPosProducts } from "@/lib/services/pos";
+import { posCategories, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import { listCustomers } from "@/lib/services/customers";
 import { listHeldBills } from "@/lib/services/held";
 import { quotationForBill } from "@/lib/services/quotations";
@@ -36,14 +36,16 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
   const customers = listCustomers(db, user).map((c) => ({ id: c.id, name: c.name, phone: c.phone, balance: c.balance, type: c.customer_type }));
   const held = listHeldBills(db, user, section).map((h) => ({ id: h.id, createdAt: h.created_at, label: h.label, customerName: h.customer_name, items: h.items }));
   return (
-    <>
-    {quoteError && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">{translateMessage(quoteError, user.language)}</div>}
     <PosClient
-      key={`${section}-${fromQuote?.id ?? ""}-${editing?.id ?? ""}`}
+      // By what was opened, not by what was found: saving the bill of a quotation closes the quotation, and the
+      // "Bill saved" screen (change to give, print) must stay.
+      key={sp.quote ? `quote-${sp.quote}` : sp.edit ? `edit-${sp.edit}` : section}
+      openError={quoteError && translateMessage(quoteError, user.language)}
       fromQuote={fromQuote}
       editing={editing}
       section={section}
       browse={browse}
+      categories={posCategories(db, user, section)}
       onBill={onBill}
       customers={customers}
       canOverrideStock={can(user.role, "sale.allow_negative_stock")}
@@ -51,6 +53,5 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
       showProfit={showProfit}
       held={held}
     />
-    </>
   );
 }

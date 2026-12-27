@@ -125,9 +125,9 @@ export async function cancelSaleAction(saleId: number, reason: string) {
 
 // ---------- customers ----------
 // ---------- New Sale product search (on the server, so 10,000 products never go to the browser) ----------
-export async function searchPosProductsAction(input: { section: string; q?: string; offset?: number }) {
+export async function searchPosProductsAction(input: { section: string; q?: string; category?: string | null; offset?: number }) {
   const user = await requireUser("sale.create");
-  return run(() => searchPosProducts(getDb(), user, { section: parseSection(input.section, "A"), q: String(input.q ?? ""), offset: Number(input.offset ?? 0) }));
+  return run(() => searchPosProducts(getDb(), user, { section: parseSection(input.section, "A"), q: String(input.q ?? ""), category: input.category ? String(input.category) : null, offset: Number(input.offset ?? 0) }));
 }
 
 export async function lookupPosProductAction(section: string, code: string) {

@@ -3,7 +3,7 @@ import { completeSale, getSale } from "@/lib/services/sales";
 import { createProduct, getProduct, listProductsPage, PRODUCT_PAGE_SIZE, setProductActive, updateProduct } from "@/lib/services/products";
 import { createReturn, exchange, returnableItems } from "@/lib/services/returns";
 import { listShades } from "@/lib/services/paints";
-import { lookupPosProduct, POS_BROWSE_SIZE, POS_PAGE_SIZE, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
+import { lookupPosProduct, POS_BROWSE_SIZE, POS_PAGE_SIZE, posCategories, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { DB } from "@/lib/db";
 import { setup, txn } from "./helpers";
 
@@ -196,5 +196,28 @@ describe("New Sale finds every product, not only the first 2,000 (Prompt 3)", ()
     });
     expect(getProduct(db, owner, a.id)!.quantity).toBe(10);
     expect(getProduct(db, owner, b.id)!.quantity).toBe(9);
+  });
+});
+
+describe("Category buttons on New Sale", () => {
+  it("lists the section's categories, biggest first, and shows one category page by page", () => {
+    const { db, cashier } = setup();
+    seedMany(db, POS_BROWSE_SIZE + 5);
+    const cats = posCategories(db, cashier, "A");
+    expect(cats[0]).toBe("Seed");
+    expect(new Set(cats).size).toBe(cats.length);
+
+    const first = searchPosProducts(db, cashier, { section: "A", category: "Seed" });
+    expect(first).toMatchObject({ total: POS_BROWSE_SIZE + 5, hasMore: true });
+    const rest = searchPosProducts(db, cashier, { section: "A", category: "Seed", offset: first.items.length });
+    expect(rest.items).toHaveLength(5);
+    expect([...first.items, ...rest.items].every((p) => p.category === "Seed")).toBe(true);
+  });
+
+  it("a typed search finds an item of another category, and other sections' categories are not listed", () => {
+    const { db, cashier } = setup();
+    seedMany(db, 3);
+    expect(searchPosProducts(db, cashier, { section: "A", q: "SEED-00002", category: "Something else" }).items[0]?.code).toBe("SEED-00002");
+    expect(posCategories(db, cashier, "paint")).not.toContain("Seed");
   });
 });
