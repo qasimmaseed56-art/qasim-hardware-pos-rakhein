@@ -37,8 +37,13 @@ Start-Process "$home2\MeezanPOS.exe"; Start-Sleep 6
 Need (Answers) "a second click on the icon does no harm"
 Need ((Get-Process MeezanServer).Count -eq 1) "still running only once"
 
-# The person closes the window.
-foreach ($w in Windows) { $q = Get-Process -Id $w.ProcessId -ErrorAction SilentlyContinue; if ($q -and !$q.CloseMainWindow()) { Stop-Process -Id $w.ProcessId -Force } }
+# The person closes the windows (the second click opened a second one). Never by force: if Edge stayed on in the
+# background after its last window, the software would not know that it was closed.
+for ($i = 0; $i -lt 10 -and (Windows).Count; $i++) {
+  foreach ($w in Windows) { $q = Get-Process -Id $w.ProcessId -ErrorAction SilentlyContinue; if ($q) { Write-Host "    closing '$($q.MainWindowTitle)': $($q.CloseMainWindow())" } }
+  Start-Sleep 2
+}
+Need ((Windows).Count -eq 0) "the window closes"
 Need (WaitFor $false 20) "stops when the window is closed"
 Need (@(Get-ChildItem "$home2\backups" -Filter "shop-quick-*.db" -Recurse).Count -ge 1) "made a last copy"
 Need ($app.WaitForExit(10000)) "nothing keeps running"
