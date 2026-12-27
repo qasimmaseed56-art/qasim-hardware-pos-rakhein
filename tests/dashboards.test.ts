@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import bcrypt from "bcryptjs";
 import { openDb } from "@/lib/db";
 import { ensureDefaultCashier } from "@/lib/seed";
-import { completeSale, listSales } from "@/lib/services/sales";
-import { createCustomer, customerKhata } from "@/lib/services/customers";
-import { moneyMix, myDay, salesByDay, topItems } from "@/lib/services/dashboard";
+import { cancelSale, completeSale, listSales } from "@/lib/services/sales";
+import { addExpense } from "@/lib/services/expenses";
+import { listProductsPage, lowStockCount, stockCounts } from "@/lib/services/products";
+import { createCustomer, customerKhata, receiveCustomerPayment } from "@/lib/services/customers";
+import { moneyMix, moneyMoves, myDay, salesByDay, topItems } from "@/lib/services/dashboard";
 import { setUserPassword, setUserActive, usersWithDefaultPassword, verifyLogin } from "@/lib/services/users";
 import { billText, waLink, waNumber } from "@/lib/share";
 import { setup, txn } from "./helpers";
@@ -180,5 +182,43 @@ describe("Bill page history (owner's request, 16 Dec 2026)", () => {
     const oldRec = saleHistory(db, owner, s2.saleId).filter((x) => x.kind !== "sale_payment");
     expect(oldRec).toMatchObject([{ kind: "edited_into", refId: r.saleId, note: "one more", by: "Owner" }]);
     expect(saleHistory(db, owner, r.saleId).find((x) => x.kind === "edited_from")).toMatchObject({ refId: s2.saleId, note: "one more" });
+  });
+});
+
+describe("Today's money and the stock numbers", () => {
+  it("lists what came in, went out and was given on udhaar; a split payment is one line", () => {
+    const { db, owner, cashier, product } = setup();
+    const id = product("M1", 60, 100, 50);
+    const cust = createCustomer(db, owner, { name: "Ali", phone: "03001234567" });
+    const sell = (payments: { method: "cash" | "easypaisa"; amount: number }[], customerId: number | null = null) =>
+      completeSale(db, cashier, { clientTxnId: txn(), items: [{ productId: id, quantity: 5 }], discount: 0, customerId, payments });
+    sell([{ method: "cash", amount: 200_00 }, { method: "easypaisa", amount: 300_00 }]);
+    const due = sell([{ method: "cash", amount: 100_00 }], cust);
+    receiveCustomerPayment(db, cashier, { customerId: cust, amount: 150_00, method: "cash" });
+    addExpense(db, owner, { category: "tea", amount: 40_00, method: "cash", note: "chai" });
+    const rows = moneyMoves(db, owner);
+    const sum = (dir: string) => rows.filter((r) => r.dir === dir).reduce((a, r) => a + r.amount, 0);
+    expect(rows).toHaveLength(5);
+    expect([sum("in"), sum("out"), sum("due")]).toEqual([750_00, 40_00, 400_00]);
+    expect(rows.find((r) => r.amount === 500_00)).toMatchObject({ kind: "bill", method: null });
+    expect(rows.find((r) => r.dir === "due")).toMatchObject({ who: "Ali", id: due.saleId });
+    // A Cashier does not see the Owner's expenses here either.
+    expect(moneyMoves(db, cashier).some((r) => r.kind === "expense")).toBe(false);
+    // A cancelled bill: its udhaar is gone and its cash went back.
+    const wrong = sell([{ method: "cash", amount: 50_00 }], cust);
+    cancelSale(db, owner, wrong.saleId, "ghalat");
+    const after = moneyMoves(db, owner);
+    expect(after.filter((r) => r.dir === "due")).toHaveLength(1);
+    expect(after.some((r) => r.kind === "refund" && r.dir === "out")).toBe(true);
+  });
+
+  it("counts low and finished products, and lists only the finished ones", () => {
+    const { db, owner, product } = setup();
+    const before = stockCounts(db, owner);
+    product("S1", 60, 100, 50); product("S2", 60, 100, 2); product("S3", 60, 100, 0);
+    const now = stockCounts(db, owner);
+    expect([now.all - before.all, now.low - before.low, now.out - before.out]).toEqual([3, 2, 1]);
+    expect(lowStockCount(db)).toBe(now.low);
+    expect(listProductsPage(db, owner, { outOnly: true }).total).toBe(now.out);
   });
 });

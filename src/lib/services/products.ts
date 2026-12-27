@@ -36,7 +36,7 @@ export function visibleProduct(p: ProductRow, actor: Actor): VisibleProduct {
 }
 
 export type ProductFilter = {
-  q?: string; includeInactive?: boolean; lowOnly?: boolean; category?: string; section?: Section;
+  q?: string; includeInactive?: boolean; lowOnly?: boolean; outOnly?: boolean; category?: string; section?: Section;
   /** Paints without a shade (brushes, rollers, thinner …). */
   withoutShade?: boolean;
 };
@@ -46,10 +46,24 @@ function filterSql(opts: ProductFilter) {
   const params: (string | number)[] = [];
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
+  if (opts.outOnly) where.push("quantity <= 0");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }
   if (opts.section) { where.push("section = ?"); params.push(opts.section); }
   if (opts.withoutShade) where.push("COALESCE(shade_code,'') = '' AND COALESCE(shade_name,'') = ''");
   return { where: "WHERE " + where.join(" AND "), params };
+}
+
+/** Products at or below their reorder level, for the number in the menu. */
+export function lowStockCount(db: DB): number {
+  return (db.prepare("SELECT COUNT(*) AS n FROM products WHERE is_custom = 0 AND active = 1 AND quantity <= reorder_level").get() as { n: number }).n;
+}
+
+/** How many products there are, are low, and are finished (stock screen; one section or all). */
+export function stockCounts(db: DB, actor: Actor, section?: Section): { all: number; low: number; out: number } {
+  assertCan(actor.role, "stock.browse");
+  const { where, params } = filterSql({ section });
+  return db.prepare(`SELECT COUNT(*) AS "all", COALESCE(SUM(quantity <= reorder_level),0) AS low, COALESCE(SUM(quantity <= 0),0) AS out FROM products ${where}`)
+    .get(...params) as { all: number; low: number; out: number };
 }
 
 /** Every matching product (no limit). Screens that list products use `listProductsPage`. */
