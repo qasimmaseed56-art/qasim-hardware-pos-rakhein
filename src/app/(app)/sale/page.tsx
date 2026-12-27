@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { posCategories, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import { listCustomers } from "@/lib/services/customers";
+import { rulesFor } from "@/lib/services/cashier-rules";
 import { listHeldBills } from "@/lib/services/held";
 import { quotationForBill } from "@/lib/services/quotations";
 import { saleForEdit } from "@/lib/services/sales";
@@ -28,6 +29,7 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
     try { editing = saleForEdit(db, user, Number(sp.edit)); } catch (e) { if (e instanceof UserError) quoteError = e.message; else throw e; }
   }
   const section = editing ? editing.section : fromQuote ? fromQuote.section : parseSection(sp.section, "A");
+  const rules = rulesFor(db, user);
   const showProfit = can(user.role, "sale.view_bill_profit");
   // Only the first page of products goes to the browser; search, barcode scan and "show more" ask the server
   // (the shop can have up to 10,000 products). Products already on an edited / quoted bill are sent too.
@@ -51,6 +53,9 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
       canOverrideStock={can(user.role, "sale.allow_negative_stock")}
       canAddCustomer={can(user.role, "customer.create")}
       showProfit={showProfit}
+      canChangePrice={can(user.role, "sale.change_price")}
+      discountLimit={rules?.maxDiscountPct ?? null}
+      customNeedsOwner={!!rules && !rules.customItems}
       held={held}
     />
   );

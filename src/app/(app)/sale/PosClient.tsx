@@ -6,32 +6,52 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction, searchPosProductsAction, lookupPosProductAction, posProductsByIdsAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
+import PriceInput, { parsePrice } from "@/components/PriceInput";
 import QtyInput from "@/components/QtyInput";
 import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
 import { methodLabel } from "@/lib/i18n";
-import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { billProfit, discountPaisa as discountOf, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { roundQty } from "@/lib/qty";
 import { makeMatcher, rankProducts } from "@/lib/search";
+import type { CustomItem } from "@/lib/services/custom";
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { PosProduct, PosSearchResult } from "@/lib/services/pos";
 
 export type { PosProduct } from "@/lib/services/pos";
+type SavedLine = { productId: number; qty: number; price: number; mixNote: string | null; custom?: CustomItem | null };
 export type FromQuote = {
   id: number; quoteNo: string; customerId: number | null; discount: number; expired: boolean;
-  lines: { productId: number; qty: number; price: number; mixNote: string | null }[];
+  lines: SavedLine[];
 };
 /** A saved bill opened for editing by the Owner (owner's request, 15 Dec 2026). */
 export type EditingBill = {
   id: number; billNo: string; customerId: number | null; discount: number; dueDays: number;
-  lines: { productId: number; qty: number; price: number; mixNote: string | null }[];
+  lines: SavedLine[];
   payments: { method: PaymentMethod; amount: number }[];
 };
 export type { Section } from "@/lib/sections";
 type Customer = { id: number; name: string; phone: string | null; balance: number; type?: string };
 export type HeldSummary = { id: number; createdAt: string; label: string; customerName: string | null; items: number };
-type Line = { productId: number; qty: number; mixNote?: string; price?: number /* quoted price (FR-22) */ };
+type Line = { productId: number; qty: number; mixNote?: string; price?: number /* quoted price (FR-22) */; manual?: boolean /* price typed on this bill */ };
+/** Products get their number from the database; custom items (not in the product list) get -1, -2 … on this screen. */
+type ScreenProduct = PosProduct & { custom?: true; costKnown?: boolean };
+let lastCustomId = 0;
+const customToProduct = (c: CustomItem): ScreenProduct => ({
+  id: --lastCustomId, name: c.name, code: "", barcode: null, unit: c.unit, price: c.price, qty: Infinity, category: "", photo: null,
+  custom: true, cost: c.cost ?? c.price, costKnown: c.cost != null,
+});
+/** The lines of a saved bill, quotation or held bill as lines of this screen, with a product for every custom item. */
+function openLines(saved: { productId: number; qty: number; price?: number; mixNote?: string | null; custom?: CustomItem | null }[]) {
+  const customs: ScreenProduct[] = [];
+  const lines = saved.map((l): Line => {
+    const c = l.custom ? customToProduct(l.custom) : null;
+    if (c) customs.push(c);
+    return { productId: c?.id ?? l.productId, qty: l.qty, ...(l.price !== undefined ? { price: l.price } : {}), ...(l.mixNote ? { mixNote: l.mixNote } : {}) };
+  });
+  return { lines, customs };
+}
 type PayRow = { method: PaymentMethod; amount: string };
 
 const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash"];
@@ -40,9 +60,11 @@ const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}
 
 export default function PosClient({
   browse, categories = [], onBill = [], customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section: openedSection = "A", fromQuote = null, editing = null, openError = null,
+  canChangePrice = false, discountLimit = null, customNeedsOwner = false,
 }: {
   browse: PosSearchResult; categories?: string[]; onBill?: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
   showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null; editing?: EditingBill | null; openError?: string | null;
+  canChangePrice?: boolean; /** Largest discount (%) without the Owner; null = no limit. */ discountLimit?: number | null; customNeedsOwner?: boolean;
 }) {
   // Both stay as they were when the screen opened: a quotation is closed as soon as its bill is saved.
   const [section] = useState(openedSection);
@@ -57,9 +79,12 @@ export default function PosClient({
   const [holdLabel, setHoldLabel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => (editing?.lines ?? fromQuote?.lines ?? []).map((l) => ({
-    productId: l.productId, qty: l.qty, price: l.price, ...(l.mixNote ? { mixNote: l.mixNote } : {}),
-  })));
+  const [opened] = useState(() => openLines(editing?.lines ?? fromQuote?.lines ?? []));
+  const [lines, setLines] = useState<Line[]>(opened.lines);
+  const [customForm, setCustomForm] = useState<string | null>(null); // open: the name it starts with
+  // The Owner approves this one bill with their password (a Cashier went beyond the limit in Settings).
+  const [approval, setApproval] = useState<string | null>(null);
+  const [ownerPw, setOwnerPw] = useState("");
   const [quotationId, setQuotationId] = useState<number | null>(fromQuote?.id ?? null);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [quoteDays, setQuoteDays] = useState(7);
@@ -109,8 +134,8 @@ export default function PosClient({
 
   // Products are searched on the server (up to 10,000 in the shop). The screen keeps every product it has
   // been sent (search results, bill lines) so bill lines, prices and the profit panel work as before.
-  const [byId, setById] = useState(() => new Map([...browse.items, ...onBill].map((p) => [p.id, p])));
-  const remember = (list: PosProduct[]) => {
+  const [byId, setById] = useState(() => new Map<number, ScreenProduct>([...browse.items, ...onBill, ...opened.customs].map((p) => [p.id, p])));
+  const remember = (list: ScreenProduct[]) => {
     if (!list.length) return;
     setById((m) => { const n = new Map(m); for (const p of list) n.set(p.id, p); return n; });
   };
@@ -136,7 +161,7 @@ export default function PosClient({
         setFound({ forQuery: q, items: r.data.items, total: r.data.total, hasMore: r.data.hasMore });
       } catch {
         // No connection: search the products this screen already has.
-        if (!stale) setFound({ forQuery: q, items: rankProducts([...byIdRef.current.values()], q, 60), total: 0, hasMore: false });
+        if (!stale) setFound({ forQuery: q, items: rankProducts([...byIdRef.current.values()].filter((p) => !p.custom), q, 60), total: 0, hasMore: false });
       }
     }, 120);
     return () => { stale = true; clearTimeout(t); };
@@ -181,7 +206,7 @@ export default function PosClient({
     } catch {
       // No connection: the products of this category that are already on this screen.
       if (categoryRef.current !== c) return;
-      const items = [...byIdRef.current.values()].filter((p) => !c || p.category === c);
+      const items = [...byIdRef.current.values()].filter((p) => !p.custom && (!c || p.category === c));
       setBrowseList({ items, total: items.length, hasMore: false });
     }
   }
@@ -202,9 +227,12 @@ export default function PosClient({
   // FR-25 / FR-22: quoted price > the customer's special rate > normal sale price. The server works it out the same way.
   const priceFor = (p: PosProduct) => (rateType && p.rates?.[rateType] !== undefined ? p.rates[rateType]! : p.price);
   const linePrice = (l: Line) => l.price ?? priceFor(byId.get(l.productId)!);
-  const subtotal = lines.reduce((s, l) => s + lineTotal(linePrice(l), l.qty), 0);
-  let discountPaisa = 0;
-  try { discountPaisa = discount.trim() ? toPaisa(discount) : 0; } catch { discountPaisa = 0; }
+  const subtotal = lines.reduce((s, l) => s + Math.max(0, lineTotal(linePrice(l), l.qty)), 0);
+  const discountPaisa = discountOf(discount, subtotal);
+  const discountIsPct = discount.trim().endsWith("%");
+  const discountNumber = discountIsPct ? discount.trim().slice(0, -1) : discount;
+  // (On a quotation or a corrected bill only the server knows what the Owner already agreed to.)
+  const overLimit = discountLimit !== null && !openedBill && discountPaisa > Math.ceil((subtotal * discountLimit) / 100 / 100) * 100;
   const total = Math.max(0, subtotal - discountPaisa);
   // A single empty cash row means "customer pays the full amount in cash".
   const payPaisa = pays.map((p) => {
@@ -229,29 +257,65 @@ export default function PosClient({
   }, [lastAdded]);
 
   function add(p: PosProduct) {
+    forgetApproval();
     setLastAdded({ id: p.id });
     setError(null);
     setStockWarning(null);
     setLines((ls) => {
       const i = ls.findIndex((l) => l.productId === p.id);
       if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...ls, { productId: p.id, qty: 1, ...(paint && p.formula ? { mixNote: p.formula } : {}) }];
+      return [...ls, { productId: p.id, qty: 1, price: savedPrice(p.id), ...(paint && p.formula ? { mixNote: p.formula } : {}) }];
     });
   }
 
   function setQty(productId: number, qty: number) {
+    forgetApproval();
     setStockWarning(null);
     setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== productId) : ls.map((l) => (l.productId === productId ? { ...l, qty } : l))));
   }
 
   /** Typing in the quantity box never removes the line: an unfinished number is 0 until it is complete. */
   function typeQty(productId: number, qty: number) {
+    forgetApproval();
     setError(null);
     setStockWarning(null);
     setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, qty } : l)));
   }
+  /** A changed bill is a new question for the Owner. */
+  const forgetApproval = () => { setApproval(null); setOwnerPw(""); };
   const missingQty = lines.find((l) => !(l.qty > 0));
   const missingQtyError = () => tr("qtyMissing", { name: byId.get(missingQty!.productId)!.name });
+
+  /** The price an item has on the quotation or the bill being corrected; the server keeps it, so this screen does too. */
+  const savedPrice = (productId: number) => opened.lines.find((l) => l.productId === productId)?.price;
+
+  /** The price of one line on this bill only (Owner); a custom item's own price can be corrected by whoever adds it. */
+  function setPrice(productId: number, price: number) {
+    forgetApproval();
+    setError(null);
+    const p = byId.get(productId)!;
+    if (p.custom) remember([{ ...p, price, cost: p.costKnown ? p.cost : Math.max(0, price) }]);
+    setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, price: p.custom ? undefined : price, manual: !p.custom } : l)));
+  }
+  const resetPrice = (productId: number) => setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, price: savedPrice(productId), manual: false } : l)));
+  const missingPrice = lines.find((l) => { const x = linePrice(l); return x < 0 || (x === 0 && byId.get(l.productId)!.custom); });
+  const missingPriceError = () => tr("priceMissing", { name: byId.get(missingPrice!.productId)!.name });
+
+  function addCustom(c: CustomItem) {
+    const p = customToProduct(c);
+    remember([p]);
+    setCustomForm(null);
+    setQuery(""); setHi(0);
+    add(p);
+    searchRef.current?.focus();
+  }
+  const customOf = (p: ScreenProduct, l: Line): CustomItem => ({ name: p.name, unit: p.unit, price: linePrice(l), cost: p.costKnown ? p.cost! : null });
+  /** The lines as the server wants them. A price is sent only when it was typed on this bill. */
+  const itemsForServer = () => lines.map((l) => {
+    const p = byId.get(l.productId)!;
+    if (p.custom) return { productId: 0, quantity: l.qty, custom: customOf(p, l) };
+    return { productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}), ...(l.manual ? { price: l.price } : {}) };
+  });
 
   function setMix(productId: number, mixNote: string) {
     setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, mixNote } : l)));
@@ -267,7 +331,7 @@ export default function PosClient({
     const q = typed.toLowerCase();
     if (!q) return;
     // Barcode scanners type the code and press Enter: add an exact match straight away.
-    const known = [...byId.values()];
+    const known = [...byId.values()].filter((p) => !p.custom);
     const exact = known.find((p) => p.code.toLowerCase() === q || (p.barcode && p.barcode.toLowerCase() === q));
     if (exact) return pickProduct(exact);
     // The cashier moved to a suggestion with the arrow keys: that one.
@@ -301,8 +365,8 @@ export default function PosClient({
   }
 
   function reset() {
-    if (done && !done.offline) void refreshStock(lines.map((l) => l.productId));
-    setHoldOpen(false); setHoldLabel(""); setHeldOpen(false);
+    if (done && !done.offline) void refreshStock(lines.map((l) => l.productId).filter((id) => id > 0));
+    setHoldOpen(false); setHoldLabel(""); setHeldOpen(false); setCustomForm(null); setApproval(null); setOwnerPw("");
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]); setPayMode("full");
     setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setNegReason(""); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
@@ -314,8 +378,14 @@ export default function PosClient({
   function hold() {
     setError(null);
     if (missingQty) return setError(missingQtyError());
+    if (missingPrice) return setError(missingPriceError());
     startTransition(async () => {
-      const r = await holdBillAction({ label: holdLabel, data: { lines, discount, customerId, section } });
+      const heldLines = lines.map((l) => {
+        const p = byId.get(l.productId)!;
+        return p.custom ? { productId: 0, qty: l.qty, custom: customOf(p, l) }
+          : { productId: l.productId, qty: l.qty, mixNote: l.mixNote, ...(l.manual ? { price: l.price } : {}) };
+      });
+      const r = await holdBillAction({ label: holdLabel, data: { lines: heldLines, discount, customerId, section } });
       if (!r.ok) return setError(r.error);
       reset();
       setNotice(tr("heldSaved"));
@@ -328,11 +398,12 @@ export default function PosClient({
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
     if (missingQty) return setError(missingQtyError());
+    if (missingPrice) return setError(missingPriceError());
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
     startTransition(async () => {
       const r = await createQuotationAction({
         section, customerId, customerName: quoteName, customerPhone: quotePhone, notes: quoteNote, validDays: quoteDays, discount: discountPaisa,
-        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
+        items: itemsForServer(),
       });
       if (!r.ok) return setError(r.error);
       setQuoteDone(r.data);
@@ -346,16 +417,23 @@ export default function PosClient({
       const r = await resumeHeldBillAction(id);
       if (!r.ok) return setError(r.error);
       // The held bill's products may not be on this screen yet: get them from the server.
-      const got = await posProductsByIdsAction(section, r.data.lines.map((l) => l.productId));
+      const got = await posProductsByIdsAction(section, r.data.lines.filter((l) => !l.custom).map((l) => l.productId));
       const have = new Set([...byId.keys(), ...(got.ok ? got.data.map((p) => p.id) : [])]);
       if (got.ok) remember(got.data);
-      const kept = r.data.lines.filter((l) => have.has(l.productId))
-        .map((l) => ({ productId: l.productId, qty: l.qty, ...(l.mixNote ? { mixNote: l.mixNote } : {}) }));
+      // A price the Owner typed before holding stays only when the Owner continues the bill.
+      const priceDropped = !canChangePrice && r.data.lines.some((l) => l.price !== undefined);
+      const back = openLines(r.data.lines.filter((l) => l.custom || have.has(l.productId)).map((l) => ({ ...l, price: undefined })));
+      remember(back.customs);
+      const kept = back.lines.map((l) => {
+        const price = r.data.lines.find((x) => !x.custom && x.productId === l.productId)?.price;
+        return canChangePrice && price !== undefined ? { ...l, price, manual: true } : l;
+      });
       setLines(kept);
       setHeldOpen(false);
       setDiscount(r.data.discount ?? "");
       setCustomerId(r.data.customerId && customers.some((c) => c.id === r.data.customerId) ? r.data.customerId : null);
       if (kept.length < r.data.lines.length) setNotice(tr("heldMissing"));
+      else if (priceDropped) setNotice(tr("heldPriceDropped"));
       router.refresh();
     });
   }
@@ -373,6 +451,7 @@ export default function PosClient({
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
     if (missingQty) return setError(missingQtyError());
+    if (missingPrice) return setError(missingPriceError());
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
     if (editing && editReason.trim().length < 3) return setError(tr("editReasonNeeded"));
     if (allowNegativeStock && negReason.trim().length < 3) return setError(tr("belowZeroReason"));
@@ -382,7 +461,7 @@ export default function PosClient({
     if (credit > 0 && !dueDaysOk) return setError(tr("dueDaysInvalid"));
     const input = {
       clientTxnId: txnId,
-      items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, ...(l.mixNote?.trim() ? { mixNote: l.mixNote.trim() } : {}) })),
+      items: itemsForServer(),
       section,
       quotationId,
       discount: discountPaisa,
@@ -392,10 +471,18 @@ export default function PosClient({
       allowNegativeStock,
       negativeStockReason: allowNegativeStock ? negReason.trim() : null,
     };
+    /** The Owner's password can only be checked by the shop computer. */
+    const needsOwner = overLimit || (customNeedsOwner && lines.some((l) => l.productId < 0));
+    const failed = (r: { error: string; code?: string }) => {
+      if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
+      else if (r.code === "NEEDS_OWNER") { setApproval(r.error); setOwnerPw(""); }
+      else setError(r.error);
+    };
     // No connection: keep the bill on this device; it is sent automatically later.
     const saveOffline = () => {
+      if (needsOwner) return setError(tr("approvalNeedsConnection"));
       const prices: Record<string, number> = {};
-      for (const l of lines) prices[String(l.productId)] = linePrice(l);
+      for (const l of lines) if (l.productId > 0) prices[String(l.productId)] = linePrice(l);
       const tempNo = tempBillNo();
       enqueue({ input: { ...input, allowNegativeStock: false, offline: { createdAt: new Date().toISOString(), prices } }, tempNo, total });
       setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true });
@@ -404,20 +491,18 @@ export default function PosClient({
       // An edit needs the shop computer: it is never kept offline.
       if (typeof navigator !== "undefined" && !navigator.onLine) return setError(tr("editNeedsConnection"));
       return startTransition(async () => {
-        const r = await editSaleAction(editing.id, input, editReason);
+        const r = await editSaleAction(editing.id, input, editReason, ownerPw || undefined);
         // The old bill is now cancelled, so this screen cannot stay on it: open the new bill.
         if (r.ok) router.replace(`/bills/${r.data.saleId}?edited=1`);
-        else if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
-        else setError(r.error);
+        else failed(r);
       });
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) return saveOffline();
     startTransition(async () => {
       try {
-        const r = await completeSaleAction(input);
+        const r = await completeSaleAction(input, ownerPw || undefined);
         if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total });
-        else if (r.code === "INSUFFICIENT_STOCK_OVERRIDABLE") setStockWarning(r.error);
-        else setError(r.error);
+        else failed(r);
       } catch (e) {
         if (isNetworkError(e)) saveOffline();
         else setError(e instanceof Error ? e.message : String(e));
@@ -534,7 +619,12 @@ export default function PosClient({
                   </button>
                 </li>
               ))}
-              {!suggestions.length && <li className="px-4 py-3 text-slate-500">{searching ? tr("searching") : tr("noProduct")}</li>}
+              {!suggestions.length && (
+                <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-slate-500">
+                  {searching ? tr("searching") : <>{tr("noProduct")}
+                    <button type="button" className="link" onClick={() => { setCustomForm(query.trim()); setQuery(""); }}>{tr("customFromSearch", { name: query.trim() })}</button></>}
+                </li>
+              )}
             </ul>
           )}
         </div>
@@ -594,7 +684,8 @@ export default function PosClient({
       <section id="bill" className="mb-16 flex scroll-mt-16 flex-col rounded-xl border border-slate-200/80 bg-white shadow-card lg:mb-0 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[34rem]">
         <div className="shrink-0 space-y-2 border-b border-slate-200 px-4 pb-2.5 pt-2.5">
           <div className="flex items-center gap-1.5">
-            <h2 className="me-auto text-[1.05rem] font-bold">{tr("billItems", { n: lines.length })}</h2>
+            <h2 className="me-auto text-[1.05rem] font-bold">{tr("bill")} <span className="font-medium text-slate-500">· {lines.length}</span></h2>
+            <button className="btn-light btn-sm !px-2.5" aria-expanded={customForm !== null} onClick={() => setCustomForm(customForm === null ? "" : null)}><Icon name="plus" className="size-4" />{tr("customItem")}</button>
             {(held.length > 0 || (lines.length > 0 && !quotationId && !editing)) && (
               <button className={`btn btn-sm border ${held.length ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}
                 aria-expanded={heldOpen || holdOpen} disabled={pending}
@@ -602,8 +693,9 @@ export default function PosClient({
                 <Icon name="clock" className="size-4" />{held.length ? tr("heldBills", { n: held.length }) : tr("holdBill")}
               </button>
             )}
-            {lines.length > 0 && <button className="btn-ghost btn-sm !px-2 !text-red-600 hover:!bg-red-50" disabled={pending} onClick={reset}><Icon name="x" className="size-4" />{tr("clearBill")}</button>}
+            {lines.length > 0 && <button className="btn-ghost btn-sm !px-2 !text-red-600 hover:!bg-red-50" disabled={pending} title={tr("clearBill")} aria-label={tr("clearBill")} onClick={reset}><Icon name="x" className="size-4" /></button>}
           </div>
+          {customForm !== null && <CustomForm key={customForm} initialName={customForm} showCost={showProfit} needsOwner={customNeedsOwner} onAdd={addCustom} onCancel={() => setCustomForm(null)} />}
           {lines.length > 0 && holdOpen && (
             <div className="flex gap-2">
               <input className="input !py-1.5" autoFocus placeholder={tr("holdLabel")} value={holdLabel}
@@ -703,13 +795,18 @@ export default function PosClient({
                 <li key={l.productId} data-line={l.productId} className="line-in py-2.5">
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex min-w-0 items-center gap-2 text-[0.92rem] font-semibold leading-snug">{paint && <Swatch color={p.shadeColor} small />}{p.name}</div>
-                    <span className="whitespace-nowrap font-bold tabular-nums" dir="ltr"><Bump value={formatRs(lineTotal(linePrice(l), l.qty))} /></span>
+                    <span className="whitespace-nowrap font-bold tabular-nums" dir="ltr"><Bump value={formatRs(Math.max(0, lineTotal(linePrice(l), l.qty)))} /></span>
                   </div>
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <button className="btn-light !size-9 !p-0 text-lg" aria-label={`${tr("qty")} −1`} onClick={() => setQty(p.id, roundQty(l.qty - 1))}>−</button>
                     <QtyInput className="!w-16 !px-1 !py-1.5 font-semibold" qty={l.qty} onQty={(v) => typeQty(p.id, v)} label={`${tr("qty")} ${p.name}`} />
                     <button className="btn-light !size-9 !p-0 text-lg" aria-label={`${tr("qty")} +1`} onClick={() => setQty(p.id, roundQty(l.qty + 1))}>+</button>
-                    <span className="min-w-0 flex-1 truncate ps-1 text-xs text-slate-500" dir="ltr">{p.unit} × {formatRs(linePrice(l))}</span>
+                    {canChangePrice || p.custom ? (
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5 ps-1" dir="ltr">
+                        <span className="min-w-0 truncate text-xs text-slate-500">{p.unit} × Rs</span>
+                        <PriceInput className="!w-[5.5rem] shrink-0 !px-2 !py-1.5 font-semibold" price={linePrice(l)} onPrice={(v) => setPrice(p.id, v)} label={`${tr("price")} ${p.name}`} />
+                      </span>
+                    ) : <span className="min-w-0 flex-1 truncate ps-1 text-xs text-slate-500" dir="ltr">{p.unit} × {formatRs(linePrice(l))}</span>}
                     <button className="grid size-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}><Icon name="x" className="size-4" /></button>
                   </div>
                   {over && <div className="text-xs text-red-600 mt-1">{tr("onlyInStock", { n: avail })}</div>}
@@ -721,10 +818,13 @@ export default function PosClient({
                         value={l.mixNote ?? ""} onChange={(e) => setMix(p.id, e.target.value)} />
                     </label>
                   )}
-                  {l.price !== undefined
+                  {p.custom && <div className="mt-1 text-xs font-medium text-slate-500">{tr("customItem")}{p.costKnown || !showProfit ? "" : ` · ${tr("customCostUnknown")}`}</div>}
+                  {l.manual
+                    ? l.price !== (savedPrice(p.id) ?? priceFor(p)) && <div className="mt-1 flex items-center gap-2 text-xs font-medium text-brand-700">{tr("priceChanged", { amt: formatRs(savedPrice(p.id) ?? priceFor(p)) })}<button className="underline" onClick={() => resetPrice(p.id)}>{tr("priceReset")}</button></div>
+                    : l.price !== undefined
                     ? <div className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700"><Icon name={editing ? "edit" : "quote"} className="size-3.5" />{tr(editing ? "billPriceKept" : "quotedPrice")}</div>
                     : rateType && p.rates?.[rateType] !== undefined && <div className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700"><Icon name="star" className="size-3.5" />{tr(`rate_${rateType}`)}</div>}
-                  {showProfit && p.cost !== undefined && linePrice(l) < p.cost && (
+                  {showProfit && p.cost !== undefined && linePrice(l) >= 0 && linePrice(l) < p.cost && (
                     <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-700"><Icon name="alert" className="size-3.5" />{tr("belowCost")} ({formatRs(p.cost)})</div>
                   )}
                 </li>
@@ -758,15 +858,24 @@ export default function PosClient({
         )}
           {/* Discount */}
           <div className="flex items-center gap-2 text-sm">
-            <label className="me-auto text-slate-600" htmlFor="discount">{tr("discountLabel")}</label>
+            <label className="me-auto text-slate-600" htmlFor="discount">{tr("discount")}</label>
             {discountPaisa > 0 && <span className="whitespace-nowrap text-slate-500 tabular-nums" dir="ltr">{formatRs(subtotal)} − {formatRs(discountPaisa)}</span>}
-            <input id="discount" className="input !w-24 !py-1.5 text-end font-semibold" inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+            <input id="discount" className="input !w-20 !py-1.5 text-end font-semibold" inputMode="decimal" placeholder="0" value={discountNumber}
+              onChange={(e) => { forgetApproval(); const v = e.target.value; setDiscount(v.trim().endsWith("%") || !discountIsPct ? v : `${v}%`); }} />
+            <span className="flex gap-0.5 rounded-lg bg-slate-200/70 p-0.5" role="group" aria-label={tr("discount")}>
+              {([["Rs", false], ["%", true]] as const).map(([label, pct]) => (
+                <button key={label} type="button" aria-pressed={discountIsPct === pct} onClick={() => { forgetApproval(); setDiscount(pct ? `${discountNumber}%` : discountNumber); }}
+                  className={`h-8 w-9 rounded-md text-xs font-bold ${discountIsPct === pct ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}>{label}</button>
+              ))}
+            </span>
           </div>
+
+          {overLimit && <div className="text-xs font-medium text-amber-800">{tr("overDiscountLimit", { n: discountLimit! })}</div>}
 
           {/* Profit: one line, details on click. Helps decide the discount. Never printed on the receipt. */}
           {showProfit && lines.length > 0 && (
             <ProfitPanel
-              lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: linePrice(l), cost: p.cost ?? 0, qty: l.qty }; })}
+              lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: Math.max(0, linePrice(l)), cost: p.cost ?? 0, qty: l.qty }; })}
               discount={discountPaisa}
             />
           )}
@@ -851,6 +960,15 @@ export default function PosClient({
         {/* Always in sight: problems to fix, the total and "Complete Sale". */}
         <div className="shrink-0 space-y-2.5 rounded-b-xl bg-slate-900 px-4 pb-3.5 pt-2.5 text-white lg:sticky lg:bottom-0">
           <ErrorBox error={error} />
+          {approval && (
+            <form className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" onSubmit={(e) => { e.preventDefault(); submit(!!stockWarning); }}>
+              <div className="flex items-start gap-1.5 font-semibold"><Icon name="lock" className="mt-0.5 size-4 shrink-0" />{approval}</div>
+              <div className="flex gap-2">
+                <input className="input !py-1.5" type="password" autoFocus autoComplete="off" placeholder={tr("ownerPassword")} aria-label={tr("ownerPassword")} value={ownerPw} onChange={(e) => setOwnerPw(e.target.value)} />
+                <button className="btn-primary btn-sm" disabled={pending || !ownerPw}>{tr("approve")}</button>
+              </div>
+            </form>
+          )}
         {stockWarning && (
           <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 space-y-2">
             <div>{stockWarning}</div>
@@ -987,6 +1105,34 @@ function AddPhone({ customerId, onSaved }: { customerId: number; onSaved: (phone
       </div>
       {err && <div className="text-sm text-red-700">{err}</div>}
     </div>
+  );
+}
+
+/** "Bahar ki cheez": an item that is not in the product list, billed by name and price. */
+function CustomForm({ initialName, showCost, needsOwner, onAdd, onCancel }: {
+  initialName: string; showCost: boolean; needsOwner: boolean; onAdd: (c: CustomItem) => void; onCancel: () => void;
+}) {
+  const tr = useT();
+  const [name, setName] = useState(initialName);
+  const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("");
+  const [unit, setUnit] = useState("piece");
+  const p = parsePrice(price), c = cost.trim() ? parsePrice(cost) : null;
+  const ok = name.trim().length >= 2 && p > 0 && c !== -1;
+  return (
+    <form className="space-y-2 rounded-lg border border-brand-200 bg-brand-50/50 p-2.5" onSubmit={(e) => { e.preventDefault(); if (ok) onAdd({ name: name.trim(), unit: unit.trim() || "piece", price: p, cost: c }); }}>
+      <input className="input !py-1.5" autoFocus={!initialName} maxLength={80} placeholder={tr("customName")} aria-label={tr("customName")} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="flex gap-2">
+        <input className="input !py-1.5" autoFocus={!!initialName} inputMode="decimal" placeholder={tr("customPrice")} aria-label={tr("customPrice")} value={price} onChange={(e) => setPrice(e.target.value)} />
+        {showCost && <input className="input !py-1.5" inputMode="decimal" placeholder={tr("customCost")} title={tr("customCostHint")} aria-label={tr("customCost")} value={cost} onChange={(e) => setCost(e.target.value)} />}
+        <input className="input !w-24 !py-1.5" maxLength={20} aria-label={tr("unit")} value={unit} onChange={(e) => setUnit(e.target.value)} />
+      </div>
+      {needsOwner && <div className="text-xs text-amber-800">{tr("customNeedsOwner")}</div>}
+      <div className="flex gap-2">
+        <button className="btn-primary btn-sm flex-1" disabled={!ok}>{tr("customAdd")}</button>
+        <button type="button" className="btn-light btn-sm" onClick={onCancel}>{tr("cancel")}</button>
+      </div>
+    </form>
   );
 }
 

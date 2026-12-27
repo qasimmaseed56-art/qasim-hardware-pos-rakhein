@@ -12,7 +12,7 @@ const rs = (paisa: number | null | undefined) => (paisa == null ? null : Math.ro
 
 export function shopSheets(db: DB): Sheet[] {
   type P = Record<string, string | number | null>;
-  const products = db.prepare("SELECT * FROM products ORDER BY section, category, name").all() as P[];
+  const products = db.prepare("SELECT * FROM products WHERE is_custom = 0 ORDER BY section, category, name").all() as P[];
   const stockA: Sheet = {
     name: "Stock - Hardware & Sanitary",
     header: ["Code", "Name", "Brand", "Size", "Category", "Unit", "Quantity", "Reorder level", "Purchase price (Rs)", "Sale price (Rs)", "Stock value at cost (Rs)", "Barcode", "Active"],

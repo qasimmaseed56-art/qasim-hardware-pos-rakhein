@@ -22,7 +22,7 @@ export type ProductRow = PaintFields & {
   section: Section;
   id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; category: string; unit: string;
   purchase_price: number; sale_price: number; quantity: number; reorder_level: number;
-  photo_url: string | null; active: number; is_dummy: number; created_at: string; updated_at: string;
+  photo_url: string | null; active: number; is_dummy: number; is_custom: number; created_at: string; updated_at: string;
 };
 
 /** Product as a given role may see it. Purchase price is removed for roles without product.view_cost. */
@@ -42,14 +42,14 @@ export type ProductFilter = {
 };
 
 function filterSql(opts: ProductFilter) {
-  const where: string[] = [];
+  const where: string[] = ["is_custom = 0"]; // custom items are not products of the shop
   const params: (string | number)[] = [];
   if (!opts.includeInactive) where.push("active = 1");
   if (opts.lowOnly) where.push("quantity <= reorder_level");
   if (opts.category) { where.push("category = ?"); params.push(opts.category); }
   if (opts.section) { where.push("section = ?"); params.push(opts.section); }
   if (opts.withoutShade) where.push("COALESCE(shade_code,'') = '' AND COALESCE(shade_name,'') = ''");
-  return { where: where.length ? "WHERE " + where.join(" AND ") : "", params };
+  return { where: "WHERE " + where.join(" AND "), params };
 }
 
 /** Every matching product (no limit). Screens that list products use `listProductsPage`. */

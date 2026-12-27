@@ -17,6 +17,8 @@ export const LOGIN_MAX_FAILS = 5;
 export const LOGIN_LOCK_MINUTES = 15;
 export const LOGIN_LOCKED = "Bohat dafa ghalat password. Ye login {min} minute ke liye band hai.";
 
+const APPROVAL_LOCKED = "Bohat dafa ghalat password. Kuch der baad koshish karein ya Owner apne login se bill banaye.";
+
 export type UserRow = { id: number; name: string; username: string; role: Role; active: number; language: string; created_at: string };
 
 export function listUsers(db: DB, actor: Actor): UserRow[] {
@@ -123,6 +125,29 @@ export function checkOwnPassword(db: DB, actor: Actor, password: string): boolea
       .run(nowIso(), `(unlock) ${actor.name}`.slice(0, 60), actor.id, locked ? 1 : 0);
   }
   return ok;
+}
+
+/**
+ * An Owner approves something on a Cashier's screen by typing their own password there. Any active Owner's password
+ * works. Wrong tries are recorded and locked like the login page, counted per Cashier, so the Owner's own login stays open.
+ * Call it outside a transaction: a wrong try must stay recorded.
+ */
+export function ownerApproval(db: DB, actor: Actor, password: string): Actor {
+  const key = `(approval) ${actor.id} ${actor.name}`.slice(0, 60);
+  const record = (ok: boolean, blocked: boolean) =>
+    db.prepare("INSERT INTO login_attempts(created_at, username, user_id, success, blocked) VALUES (?,?,NULL,?,?)")
+      .run(nowIso(), key, ok ? 1 : 0, blocked ? 1 : 0);
+  if (loginLockedUntil(db, key, null)) {
+    record(false, true);
+    throw new UserError(APPROVAL_LOCKED, "APPROVAL_WRONG");
+  }
+  // An Owner still on the starting password cannot approve: everybody knows that password.
+  const owners = db.prepare("SELECT id, name, role, password_hash FROM users WHERE role = 'owner' AND active = 1 AND must_change_password = 0").all() as
+    (Actor & { password_hash: string })[];
+  const owner = isDefaultPassword(password) ? undefined : owners.find((o) => bcrypt.compareSync(password, o.password_hash));
+  record(!!owner, false);
+  if (!owner) throw new UserError("Owner ka password ghalat hai.", "APPROVAL_WRONG");
+  return { id: owner.id, name: owner.name, role: owner.role };
 }
 
 export type LoginAttempt = { id: number; created_at: string; username: string; success: number; blocked: number };

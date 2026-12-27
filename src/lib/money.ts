@@ -19,6 +19,20 @@ export function formatRs(paisa: number): string {
   return `${sign}Rs ${r}${p ? "." + String(p).padStart(2, "0") : ""}`;
 }
 
+/**
+ * The bill discount typed in rupees ("50") or in percent ("5%"), in paisa. A percent is rounded to whole rupees, because
+ * the counter gives notes, not paisa. Text that is not a number counts as no discount.
+ */
+export function discountPaisa(text: string, subtotal: number): number {
+  const t = text.trim();
+  if (!t) return 0;
+  const pct = t.endsWith("%");
+  try {
+    const paisa = toPaisa(pct ? t.slice(0, -1) : t); // for a percent: hundredths of a percent
+    return pct ? Math.round((subtotal * paisa) / 10000 / 100) * 100 : paisa;
+  } catch { return 0; }
+}
+
 /** Line total for a quantity (can be fractional, e.g. 2.5 feet) at a unit price in paisa. */
 export function lineTotal(unitPricePaisa: number, qty: number): number {
   return Math.round(unitPricePaisa * qty);

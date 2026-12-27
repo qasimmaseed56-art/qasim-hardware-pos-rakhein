@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { changePasswordAction, createUserAction, removeDummyDataAction, setUserActiveAction, setUserPasswordAction } from "@/app/actions";
+import { changePasswordAction, createUserAction, removeDummyDataAction, setCashierRulesAction, setUserActiveAction, setUserPasswordAction } from "@/app/actions";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
 
@@ -33,6 +33,26 @@ export function ChangePasswordForm() {
       <input name="confirm" type="password" className="input" placeholder={tr("newPw2")} required autoComplete="new-password" />
       <ErrorBox error={state && !state.ok ? state.error : null} />
       {state?.ok && <div className="text-green-700">{tr("pwChanged")}</div>}
+      <button className="btn-primary" disabled={pending}>{tr("save")}</button>
+    </form>
+  );
+}
+
+/** What a Cashier may do on a bill without the Owner's password. */
+export function CashierLimitsForm({ maxDiscountPct, customItems }: { maxDiscountPct: number | null; customItems: boolean }) {
+  const tr = useT();
+  const [state, action, pending] = useActionState(setCashierRulesAction, null);
+  return (
+    <form action={action} className="card space-y-3">
+      <h2 className="section-title">{tr("cashierLimits")}</h2>
+      <p className="muted">{tr("cashierLimitsHint")}</p>
+      <div>
+        <label className="label" htmlFor="maxDiscountPct">{tr("maxDiscountPct")}</label>
+        <input id="maxDiscountPct" name="maxDiscountPct" className="input !w-48" inputMode="decimal" placeholder={tr("noLimitPh")} defaultValue={maxDiscountPct ?? ""} />
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="customItems" defaultChecked={customItems} />{tr("cashierCustomAllowed")}</label>
+      <ErrorBox error={state && !state.ok ? state.error : null} />
+      {state?.ok && <div className="text-green-700">{tr("saved")}</div>}
       <button className="btn-primary" disabled={pending}>{tr("save")}</button>
     </form>
   );

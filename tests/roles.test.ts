@@ -35,6 +35,7 @@ describe("Permission matrix: only Owner and Cashier", () => {
     const ownerOnly: Permission[] = [
       "product.manage", "product.import", "stock.adjust", "purchase.manage", "total_mall.view",
       "settings.manage", "user.manage", "backup.manage", "day_close.reopen", "sale.cancel", "label.create", "expense.review",
+      "sale.change_price", "sale.approve",
     ];
     expect([...OWNER_ONLY].sort()).toEqual([...ownerOnly].sort());
     const cashierCan: Permission[] = [

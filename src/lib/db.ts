@@ -97,6 +97,9 @@ export function migrate(db: DB) {
   addColumn("purchases", "transport_paid_by", "TEXT");     // 'supplier' (on the supplier's bill) or 'shop' (paid separately)
   addColumn("purchases", "transport_method", "TEXT");      // how the shop paid it (cash, bank ...)
   addColumn("purchase_items", "landed_cost", "INTEGER");  // unit cost + transport share (what the product's cost became)
+  // Items that are not in the product list ("Bahar ki cheez"): see services/custom.ts.
+  addColumn("products", "is_custom", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("quotation_items", "cost_price", "INTEGER");   // only for custom items; null = not known
   // Security (17 Dec 2026): starting logins must choose their own password; wrong passwords lock a login for a while.
   addColumn("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
   addColumn("users", "lock_reset_at", "TEXT");            // the Owner set a new password: older wrong tries no longer count
