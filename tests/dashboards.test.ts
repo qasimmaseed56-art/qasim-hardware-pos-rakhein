@@ -96,7 +96,8 @@ describe("sending a bill", () => {
     expect(waNumber("0300")).toBeNull();
     expect(waLink("hi", null)).toBe("https://wa.me/?text=hi");
     const t = billText({ bill_no: "B-1", date: "15 Dec", customer_name: "Ali", total: 500000, discount: 0, paid: 250000, remaining: 250000, due_date: "2026-12-30",
-      items: [{ name: "Tap", qty: 1, unit: "piece", total: 500000 }] });
+      items: [{ name: "Tap", qty: 1, unit: "piece", total: 500000 }] }, "New Shop");
+    expect(t).toContain("*New Shop*");
     expect(t).toContain("Total: Rs 5,000");
     expect(t).toContain("Ada kiye: Rs 2,500");
     expect(t).toContain("Baqi (udhaar): Rs 2,500");

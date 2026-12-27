@@ -1,3 +1,5 @@
+import { getShop } from "@/lib/services/shop-profile";
+import { shopFull } from "@/lib/shop";
 import { Icon } from "@/components/Icon";
 import { parseSection, SECTION_META, SECTIONS } from "@/lib/sections";
 import Link from "next/link";
@@ -26,6 +28,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
   const from = str("from");
   const to = str("to");
   const db = getDb();
+  const shop = shopFull(getShop(db));
   // Filters that the report totals link to (new SRS FR-36: click a total to see its bills).
   const filter: SaleListFilter = {
     q, from: from || undefined, to: to || undefined,
@@ -106,7 +109,7 @@ export default async function BillsPage({ searchParams }: PageProps<"/bills">) {
               const text = billText({
                 bill_no: r.bill_no, date: formatDateTime(r.created_at), customer_name: r.customer_name, total: r.total, discount: r.discount,
                 paid, remaining, due_date: r.due_date, cancelled: r.status === "cancelled",
-              });
+              }, shop);
               return (
                 <tr key={r.id} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap"><Link className="text-brand-700 font-semibold underline" href={`/bills/${r.id}`}>{r.bill_no}</Link></td>

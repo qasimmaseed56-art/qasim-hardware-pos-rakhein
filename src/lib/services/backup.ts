@@ -8,6 +8,7 @@ import { assertCan } from "../permissions";
 import { localDate, localTime, nowIso } from "../time";
 import { buildXlsx } from "../xlsx";
 import { CASHIER_RULES_KEY } from "./cashier-rules";
+import { SHOP_KEY } from "./shop-profile";
 import { type Actor, UserError } from "./actor";
 import { shopSheets } from "./excel";
 import { checkOwnPassword } from "./users";
@@ -363,8 +364,8 @@ export async function restoreBackup(
   const keepBackups = db.prepare("SELECT * FROM backups ORDER BY id").all() as BackupRow[];
   const keepSettings = db.prepare("SELECT key, value, updated_at FROM app_settings").all() as { key: string; value: string; updated_at: string }[];
   const restored = replaceDatabaseFile(file);
-  // The shop's own rules for the Cashier come from the backup when this PC has none (e.g. a new PC).
-  const shopRules = restored.prepare("SELECT key, value, updated_at FROM app_settings WHERE key = ?").all(CASHIER_RULES_KEY) as typeof keepSettings;
+  // The shop's own details and its rules for the Cashier come from the backup when this PC has none (e.g. a new PC).
+  const shopRules = restored.prepare("SELECT key, value, updated_at FROM app_settings WHERE key IN (?,?)").all(CASHIER_RULES_KEY, SHOP_KEY) as typeof keepSettings;
   keepSettings.push(...shopRules.filter((r) => !keepSettings.some((k) => k.key === r.key)));
   restored.transaction(() => {
     restored.exec("DELETE FROM backups; DELETE FROM app_settings; DELETE FROM sessions");

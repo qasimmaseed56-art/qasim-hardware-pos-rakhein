@@ -7,6 +7,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db";
 import { DEFAULT_CASHIER, DEFAULT_OWNER, ensureDefaultCashier } from "@/lib/seed";
 import { completeSale, getSale } from "@/lib/services/sales";
+import { getShop, saveShop, SHOP_KEY } from "@/lib/services/shop-profile";
+import { DEFAULT_SHOP } from "@/lib/shop";
 import { createBackup, restoreBackup, saveDriveConnection } from "@/lib/services/backup";
 import {
   changePassword, checkOwnPassword, createUser, listFailedLogins, LOGIN_LOCK_MINUTES, LOGIN_MAX_FAILS, loginLockedUntil,
@@ -185,8 +187,12 @@ describe("3. Backups never contain login sessions or Google Drive credentials", 
       const db = getDb();
       const owner = { id: 1, role: "owner" as const, name: "Owner" };
       saveDriveConnection(db, owner, TOKEN, null);
+      saveShop(db, owner, { ...DEFAULT_SHOP, name: "New Shop" });
       const b = createBackup(db, owner, "manual");
+      // As on a new PC: no shop details written yet, so they come from the backup.
+      db.prepare("DELETE FROM app_settings WHERE key = ?").run(SHOP_KEY);
       await restoreBackup(db, owner, { backupId: b.id, password: DEFAULT_OWNER.password });
+      expect(getShop(getDb()).name).toBe("New Shop");
       expect(getDb().prepare("SELECT value FROM app_settings WHERE key = 'drive_refresh_token'").get()).toEqual({ value: TOKEN });
       getDb().close();
     } finally {

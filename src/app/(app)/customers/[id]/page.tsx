@@ -1,3 +1,5 @@
+import { getShop } from "@/lib/services/shop-profile";
+import { shopFull, shopTitle } from "@/lib/shop";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -18,7 +20,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   const k = customerKhata(getDb(), user, Number((await params).id));
   if (!k || k.customer.is_walkin) notFound();
   const { customer, openBills, statement, ageing, balanceA, balanceElectric, balancePaint, paintMixes } = k;
-  const reminder = tr("reminderText", { name: customer.name, amt: formatRs(customer.balance) });
+  const reminder = tr("reminderText", { shop: shopFull(shopTitle(getShop(getDb()), tr)), name: customer.name, amt: formatRs(customer.balance) });
 
   return (
     <div className="max-w-5xl space-y-4">

@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT, normLang } from "@/lib/i18n";
+import { getShop } from "@/lib/services/shop-profile";
+import { shopTitle } from "@/lib/shop";
+import ShopMark from "@/components/ShopMark";
 import { Icon } from "@/components/Icon";
 import LoginForm from "./LoginForm";
 
@@ -11,6 +14,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (current) redirect(current.mustChangePassword ? "/change-password" : "/");
   const lang = normLang((await cookies()).get("qh_lang")?.value);
   const tr = makeT(lang);
+  const shop = getShop(getDb());
+  const title = shopTitle(shop, tr);
   const restored = (await searchParams).restored === "1";
   // The first active login of each role, so the Owner / Cashier tab can fill the username.
   const first = (role: string) => (getDb().prepare("SELECT username FROM users WHERE role = ? AND active = 1 ORDER BY id LIMIT 1").get(role) as { username: string } | undefined)?.username;
@@ -20,8 +25,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
       <div className="w-full max-w-[380px]">
         <div className="mb-6 flex flex-col items-center text-center">
-          <span className="grid size-12 place-items-center rounded-xl bg-brand-600 text-white shadow-raised"><Icon name="store" className="size-6" /></span>
-          <h1 className="mt-4 text-xl font-semibold tracking-tight text-slate-900">{tr("shopName")} {tr("shopSub")}</h1>
+          <ShopMark logo={shop.logo} className="size-14 rounded-xl shadow-raised" icon="size-6" />
+          <h1 className="mt-4 text-xl font-semibold tracking-tight text-slate-900">{title.name} {title.sub}</h1>
           <p className="mt-1 text-sm text-slate-500">{tr("shopTagline")}</p>
         </div>
         <div className="card !p-7 shadow-raised">

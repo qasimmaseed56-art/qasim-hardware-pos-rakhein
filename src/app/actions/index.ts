@@ -30,6 +30,7 @@ import {
   ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
 import { setCashierRules } from "@/lib/services/cashier-rules";
+import { saveShop, type ShopInput } from "@/lib/services/shop-profile";
 import { savePdfSettings, saveWaitingPdfs } from "@/lib/services/bill-pdf";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
@@ -351,6 +352,14 @@ export async function setCashierRulesAction(_prev: ActionResult | null, form: Fo
     setCashierRules(getDb(), user, { maxDiscountPct: pct === "" ? null : Number(pct), customItems: form.get("customItems") === "on" });
     return null;
   });
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+/** Name, address, phone, logo, receipt footer and colour of the shop. */
+export async function saveShopAction(input: ShopInput): Promise<ActionResult> {
+  const user = await requireUser("settings.manage");
+  const r = await run(() => { saveShop(getDb(), user, input); return null; });
   if (r.ok) revalidatePath("/", "layout");
   return r;
 }

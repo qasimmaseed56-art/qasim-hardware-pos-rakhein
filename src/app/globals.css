@@ -22,6 +22,48 @@
   --shadow-raised: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.06);
 }
 
+/* The colour the Owner picks in Settings changes only the action colour; blue is the one above. */
+[data-color="green"] {
+  --color-brand-50: #ecf8f1;
+  --color-brand-100: #d2efdf;
+  --color-brand-200: #a5dfc0;
+  --color-brand-500: #16935d;
+  --color-brand-600: #0b7a4b;
+  --color-brand-700: #08613b;
+  --color-brand-800: #074e30;
+  --color-brand-900: #063f27;
+}
+[data-color="teal"] {
+  --color-brand-50: #ebf7fa;
+  --color-brand-100: #d0ecf2;
+  --color-brand-200: #a3d9e5;
+  --color-brand-500: #1a879f;
+  --color-brand-600: #0f6e84;
+  --color-brand-700: #0c586a;
+  --color-brand-800: #0a4756;
+  --color-brand-900: #083a46;
+}
+[data-color="red"] {
+  --color-brand-50: #fef3f2;
+  --color-brand-100: #fee4e2;
+  --color-brand-200: #fecdca;
+  --color-brand-500: #d92d20;
+  --color-brand-600: #b42318;
+  --color-brand-700: #912018;
+  --color-brand-800: #7a271a;
+  --color-brand-900: #5f1c13;
+}
+[data-color="black"] {
+  --color-brand-50: #f1f5f9;
+  --color-brand-100: #e2e8f0;
+  --color-brand-200: #cbd5e1;
+  --color-brand-500: #475569;
+  --color-brand-600: #1e293b;
+  --color-brand-700: #0f172a;
+  --color-brand-800: #0b1220;
+  --color-brand-900: #020617;
+}
+
 /* Tailwind 4 draws borders in the text colour by default; use a soft grey everywhere instead. */
 @layer base {
   *, ::before, ::after, ::backdrop, ::file-selector-button { border-color: var(--color-slate-200); }

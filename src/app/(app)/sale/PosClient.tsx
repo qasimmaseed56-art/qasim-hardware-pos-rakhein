@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction, searchPosProductsAction, lookupPosProductAction, posProductsByIdsAction } from "@/app/actions";
-import { useT } from "@/components/I18n";
+import { useShop, useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import BillDone, { type DoneBill } from "@/components/BillDone";
 import PriceInput, { parsePrice } from "@/components/PriceInput";
@@ -15,6 +15,7 @@ import { methodLabel } from "@/lib/i18n";
 import { billProfit, discountPaisa as discountOf, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { roundQty } from "@/lib/qty";
+import { shopFull } from "@/lib/shop";
 import { billText } from "@/lib/share";
 import { formatDateTime } from "@/lib/time";
 import { makeMatcher, rankProducts } from "@/lib/search";
@@ -74,6 +75,7 @@ export default function PosClient({
   const [openedBill] = useState(!!(fromQuote || editing || openError));
   const paint = section === "paint";
   const tr = useT();
+  const shop = useShop();
   const [category, setCategory] = useState<string | null>(null);
   const [allCats, setAllCats] = useState(false);
   const [heldOpen, setHeldOpen] = useState(false);
@@ -487,7 +489,7 @@ export default function PosClient({
         bill_no: billNo, date: formatDateTime(new Date().toISOString()), customer_name: customer?.name ?? "Walk-in Customer", total, discount: discountPaisa,
         paid: total - credit, remaining: credit, due_date: credit > 0 ? dueDateLabel(dueDays) : null,
         items: lines.map((l) => { const p = byId.get(l.productId)!; return { name: p.name, qty: l.qty, unit: p.unit, total: lineTotal(linePrice(l), l.qty) }; }),
-      }),
+      }, shopFull(shop)),
     });
     // No connection: keep the bill on this device; it is sent automatically later.
     const saveOffline = () => {

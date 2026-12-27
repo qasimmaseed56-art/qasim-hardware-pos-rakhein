@@ -43,6 +43,9 @@ The software is built from **both** of these documents together (owner's decisio
     that computer). Every new bill is also saved by itself as a PDF on the shop PC, `bill-pdf/2026-12/MH-000072.pdf`
     unless the Owner picks another folder in Settings; a cancelled bill's PDF is written again, marked CANCELLED. While
     the folder is away (a USB), bills wait and are saved when it is back. The PDF never shows cost or profit.
+  * The Owner writes the shop's name, second line, phone, address, logo, receipt footer and the software's colour in
+    Settings (`src/lib/services/shop-profile.ts`); they are used on every screen, receipt, PDF, quotation and message.
+    Until then the values in `src/lib/shop.ts` are used. A backup restored on a new PC brings them along.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.
