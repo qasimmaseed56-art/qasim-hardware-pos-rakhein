@@ -9,6 +9,7 @@ import { formatRs, lineTotal } from "@/lib/money";
 import { rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
 import { Icon } from "@/components/Icon";
+import QtyInput from "@/components/QtyInput";
 
 type Item = { id: number; name: string; unit: string; sold: number; returnable: number; unitValue: number };
 type Product = { id: number; name: string; code: string; barcode: string | null; brand: string | null; size: string | null; unit: string; price: number; qty: number };
@@ -141,8 +142,8 @@ export default function ReturnClient({
                   return (
                     <li key={l.productId} className="py-2 flex items-center gap-2">
                       <span className="flex-1">{p.name}</span>
-                      <input className="input !w-20 !py-1 text-center" inputMode="decimal" value={l.qty}
-                        onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setNewLines((ls) => ls.map((x) => (x.productId === l.productId ? { ...x, qty: v } : x)).filter((x) => x.qty > 0)); }} />
+                      <QtyInput className="!w-20" qty={l.qty} label={`${tr("qty")} ${p.name}`}
+                        onQty={(v) => setNewLines((ls) => ls.map((x) => (x.productId === l.productId ? { ...x, qty: v } : x)))} />
                       <span className="w-24 text-end font-semibold" dir="ltr">{formatRs(lineTotal(p.price, l.qty))}</span>
                       <button className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={tr("remove")} onClick={() => setNewLines((ls) => ls.filter((x) => x.productId !== l.productId))}><Icon name="x" className="size-4" /></button>
                     </li>
@@ -193,7 +194,7 @@ export default function ReturnClient({
         {error && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-red-800">{error}</div>}
         <button
           className="btn-success w-full text-lg"
-          disabled={pending || !picked.length || !reason.trim() || (exchangeOn && !newLines.length)}
+          disabled={pending || !picked.length || !reason.trim() || (exchangeOn && (!newLines.length || newLines.some((l) => !(l.qty > 0))))}
           onClick={save}
         >
           {pending ? tr("saving") : exchangeOn ? <><Icon name="refresh" className="size-4" />{tr("saveExchange")}</> : <><Icon name="undo" className="size-4" />{tr("saveReturn")}</>}

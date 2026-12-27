@@ -6,11 +6,13 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
+import QtyInput from "@/components/QtyInput";
 import { ErrorBox, SectionIcon } from "@/components/ui";
 import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
+import { roundQty } from "@/lib/qty";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { PaymentMethod } from "@/lib/services/sales";
 
@@ -148,6 +150,15 @@ export default function PosClient({
     setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== productId) : ls.map((l) => (l.productId === productId ? { ...l, qty } : l))));
   }
 
+  /** Typing in the quantity box never removes the line: an unfinished number is 0 until it is complete. */
+  function typeQty(productId: number, qty: number) {
+    setError(null);
+    setStockWarning(null);
+    setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, qty } : l)));
+  }
+  const missingQty = lines.find((l) => !(l.qty > 0));
+  const missingQtyError = () => tr("qtyMissing", { name: byId.get(missingQty!.productId)!.name });
+
   function setMix(productId: number, mixNote: string) {
     setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, mixNote } : l)));
   }
@@ -188,6 +199,7 @@ export default function PosClient({
   // SRS FR-21: park this bill and start a new one; nothing is sold yet.
   function hold() {
     setError(null);
+    if (missingQty) return setError(missingQtyError());
     startTransition(async () => {
       const r = await holdBillAction({ label: holdLabel, data: { lines, discount, customerId, section } });
       if (!r.ok) return setError(r.error);
@@ -202,6 +214,7 @@ export default function PosClient({
   function saveQuotation() {
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
+    if (missingQty) return setError(missingQtyError());
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
     startTransition(async () => {
       const r = await createQuotationAction({
@@ -241,6 +254,7 @@ export default function PosClient({
   function submit(allowNegativeStock = false) {
     setError(null);
     if (!lines.length) return setError(tr("addProductsFirst"));
+    if (missingQty) return setError(missingQtyError());
     if (discountPaisa > subtotal) return setError(tr("discountTooBig"));
     if (editing && editReason.trim().length < 3) return setError(tr("editReasonNeeded"));
     if (allowNegativeStock && negReason.trim().length < 3) return setError(tr("belowZeroReason"));
@@ -482,14 +496,9 @@ export default function PosClient({
                     <button className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => setQty(p.id, 0)} aria-label={tr("remove")}><Icon name="x" className="size-4" /></button>
                   </div>
                   <div className="flex items-center gap-2 mt-2">
-                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, Math.round((l.qty - 1) * 1000) / 1000)}>−</button>
-                    <input
-                      className="input !w-16 !py-1 !px-1 text-center tabular-nums"
-                      inputMode="decimal"
-                      value={l.qty}
-                      onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setQty(p.id, v); }}
-                    />
-                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, l.qty + 1)}>+</button>
+                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, roundQty(l.qty - 1))}>−</button>
+                    <QtyInput className="!w-16 !px-1" qty={l.qty} onQty={(v) => typeQty(p.id, v)} label={`${tr("qty")} ${p.name}`} />
+                    <button className="btn-light !size-8 !p-0 text-lg" onClick={() => setQty(p.id, roundQty(l.qty + 1))}>+</button>
                     <span className="text-xs text-slate-500" dir="ltr">{p.unit} × {formatRs(linePrice(l))}</span>
                     <span className="ms-auto font-semibold tabular-nums" dir="ltr">{formatRs(lineTotal(linePrice(l), l.qty))}</span>
                   </div>
