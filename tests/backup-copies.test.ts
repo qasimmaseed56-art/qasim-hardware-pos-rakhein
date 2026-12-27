@@ -14,7 +14,8 @@ import { setup } from "./helpers";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qh-copies-"));
 const pc = path.join(tmp, "backups"), usb = path.join(tmp, "usb", "Meezan");
 process.env.BACKUP_DIR = pc;
-afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// Windows does not delete a database that is still open.
+afterAll(() => { getDb().close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 beforeEach(() => { for (const d of [pc, path.dirname(usb)]) fs.rmSync(d, { recursive: true, force: true }); });
 const change = (db: DB, actor: Actor) => createCustomer(db, actor, { name: `C${Math.random()}` });
 const hour = (n: number) => new Date(Date.now() + n * 3600_000);
