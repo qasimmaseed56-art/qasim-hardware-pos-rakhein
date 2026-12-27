@@ -147,6 +147,7 @@ const D = {
   ct_contractor: ["Contractor", "Contractor / Thekedar", "ٹھیکیدار"],
   ct_shopkeeper: ["Shopkeeper", "Dukandar", "دکاندار"],
   editDetails: ["Edit details", "Maloomat badlein", "معلومات بدلیں"],
+  qtyMissing: ["Write the quantity of {name} (for example 1.5).", "{name} ki quantity likhein (maslan 1.5).", "{name} کی مقدار لکھیں (مثلاً 1.5)۔"],
   belowCost: ["Below purchase price!", "Kharid se kam qeemat!", "خرید سے کم قیمت!"],
   belowCostSale: ["Sale price is lower than purchase price.", "Sale price kharid se kam hai.", "فروخت کی قیمت خرید سے کم ہے۔"],
   holdBill: ["Hold bill", "Bill hold karein", "بل روکیں"],
