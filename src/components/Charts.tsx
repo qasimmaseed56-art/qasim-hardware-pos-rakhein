@@ -241,12 +241,10 @@ export function SplitBar({ parts, emptyText }: { parts: SplitPart[]; emptyText: 
   const shown = parts.filter((p) => p.value > 0);
   // Ring: each part is an arc of a circle (r = 15.915 makes the circumference 100), 1.5 gap between arcs.
   const gap = shown.length > 1 ? 1.5 : 0;
-  let start = 0;
-  const arcs = shown.map((p) => {
+  const arcs = shown.map((p, i) => {
     const len = (p.value / total) * 100;
-    const a = { ...p, dash: `${Math.max(0.5, len - gap)} ${100 - Math.max(0.5, len - gap)}`, offset: 25 - start };
-    start += len;
-    return a;
+    const start = shown.slice(0, i).reduce((a, x) => a + (x.value / total) * 100, 0);
+    return { ...p, dash: `${Math.max(0.5, len - gap)} ${100 - Math.max(0.5, len - gap)}`, offset: 25 - start };
   });
   const hp = parts.find((p) => p.key === hover);
   return (

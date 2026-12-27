@@ -212,8 +212,8 @@ export function completeSale(db: DB, actor: Actor, input: SaleInput, approvedBy:
     const saleId = Number(
       db.prepare(
         `INSERT INTO sales(bill_no, client_txn_id, created_at, local_date, user_id, customer_id, subtotal, discount, total,
-                           paid_amount, change_given, credit_amount, due_date, sync_status, section, quotation_id)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                           paid_amount, change_given, credit_amount, due_date, sync_status, section, quotation_id, pdf_saved)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
       ).run(billNo, input.clientTxnId, now, today, actor.id, customerId, subtotal, discount, total,
         total - credit, changeDue, credit, dueDate, offline ? "synced_offline" : "synced", section, quoted ? input.quotationId! : null).lastInsertRowid,
     );
@@ -533,7 +533,7 @@ function voidSale(db: DB, actor: Actor, saleId: number, reason: string) {
     const now = nowIso();
     const today = localDate();
     const r = db.prepare(
-      "UPDATE sales SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=? WHERE id=? AND status='completed'",
+      "UPDATE sales SET status='cancelled', pdf_saved=0, cancel_reason=?, cancelled_by=?, cancelled_at=? WHERE id=? AND status='completed'",
     ).run(reason.trim(), actor.id, now, saleId);
     if (r.changes !== 1) throw new UserError("Bill cancel nahi ho saka.");
     assertDayOpen(db, today);

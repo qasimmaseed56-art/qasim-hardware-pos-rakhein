@@ -39,6 +39,10 @@ The software is built from **both** of these documents together (owner's decisio
     can be billed by name and price without stock, and counts no profit when its purchase price is not written. In
     Settings the Owner can set the Cashier's largest discount and whether they may bill outside items; beyond that an
     Owner types their password on the Cashier's screen, and who approved is recorded. No limit is set until the Owner does.
+  * After "Complete Sale" the receipt is shown on the same screen and prints with one click (or by itself, if ticked on
+    that computer). Every new bill is also saved by itself as a PDF on the shop PC, `bill-pdf/2026-12/MH-000072.pdf`
+    unless the Owner picks another folder in Settings; a cancelled bill's PDF is written again, marked CANCELLED. While
+    the folder is away (a USB), bills wait and are saved when it is back. The PDF never shows cost or profit.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.

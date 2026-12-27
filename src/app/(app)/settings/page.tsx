@@ -1,11 +1,12 @@
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
+import { pdfSettings, waitingPdfs } from "@/lib/services/bill-pdf";
 import { getCashierRules } from "@/lib/services/cashier-rules";
 import { listFailedLogins, listUsers } from "@/lib/services/users";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
-import { CashierLimitsForm, ChangePasswordForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
+import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
   const user = await requireUser("settings.manage");
@@ -36,7 +37,10 @@ export default async function SettingsPage() {
         <p className="text-sm text-slate-500 px-4 pb-4">{tr("cashierRules")}</p>
       </div>
 
-      <CashierLimitsForm key={JSON.stringify(getCashierRules(db))} {...getCashierRules(db)} />
+      <div className="grid md:grid-cols-2 gap-4">
+        <CashierLimitsForm key={JSON.stringify(getCashierRules(db))} {...getCashierRules(db)} />
+        <PdfSettingsForm key={JSON.stringify(pdfSettings(db))} {...pdfSettings(db)} waiting={waitingPdfs(db)} />
+      </div>
 
       <div className="grid md:grid-cols-2 gap-4">
         <NewUserForm />

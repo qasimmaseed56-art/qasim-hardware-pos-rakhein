@@ -4,25 +4,24 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { formatRs } from "@/lib/money";
-import { getSale } from "@/lib/services/sales";
+import { receiptData } from "@/lib/services/receipt";
 import { formatDateTime } from "@/lib/time";
 import { makeT, methodLabel } from "@/lib/i18n";
 import PrintButtons from "./PrintButtons";
 
 // 80 mm thermal receipt. Shows only what the customer may see: never purchase cost or profit.
-export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">) {
+export default async function ReceiptPage({ params, searchParams }: PageProps<"/receipt/[id]">) {
   const user = await requireUser("sale.view");
-  const sale = getSale(getDb(), { ...user, role: "cashier" }, Number((await params).id));
-  if (!sale) notFound();
+  const data = receiptData(getDb(), user, Number((await params).id));
+  if (!data) notFound();
+  const { sale, balance } = data;
+  // Shown inside another screen (after "Complete Sale", or printed from a list): that screen has the buttons.
+  const embed = !!(await searchParams).embed;
   const tr = makeT(user.language);
-  // SRS FR-20: the customer's total remaining udhaar (all bills), as it stands when this receipt is printed.
-  const balance = sale.is_walkin ? 0 : (getDb().prepare(
-    "SELECT COALESCE(SUM(credit_amount - credit_paid), 0) AS b FROM sales WHERE customer_id = ? AND status = 'completed'",
-  ).get(sale.customer_id) as { b: number }).b;
   return (
     <div className="bg-white min-h-screen">
       <style>{`@page { size: 80mm auto; margin: 3mm; } @media print { .receipt { width: 74mm; } }`}</style>
-      <PrintButtons printLabel={tr("print")} closeLabel={tr("close")} />
+      {!embed && <PrintButtons printLabel={tr("print")} closeLabel={tr("close")} />}
       <div className="receipt mx-auto w-[300px] p-2 font-mono text-[12px] leading-tight text-black">
         <div className="text-center">
           <div className="text-[15px] font-bold">{SHOP.name.toUpperCase()}</div>

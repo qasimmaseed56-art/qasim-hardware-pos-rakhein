@@ -99,6 +99,8 @@ export function migrate(db: DB) {
   addColumn("purchase_items", "landed_cost", "INTEGER");  // unit cost + transport share (what the product's cost became)
   // Items that are not in the product list ("Bahar ki cheez"): see services/custom.ts.
   addColumn("products", "is_custom", "INTEGER NOT NULL DEFAULT 0");
+  // PDF of every bill (services/bill-pdf.ts): 0 = still to be written. Bills made before this version count as done.
+  addColumn("sales", "pdf_saved", "INTEGER NOT NULL DEFAULT 1");
   addColumn("quotation_items", "cost_price", "INTEGER");   // only for custom items; null = not known
   // Security (17 Dec 2026): starting logins must choose their own password; wrong passwords lock a login for a while.
   addColumn("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");

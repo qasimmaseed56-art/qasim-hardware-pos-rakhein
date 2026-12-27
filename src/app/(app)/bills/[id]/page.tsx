@@ -103,7 +103,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
         </dl>
         {/* Actions: send / print first, then the money and change actions. */}
         <div className="no-print flex flex-wrap items-center gap-2 border-t border-slate-200 px-6 py-3">
-          <ShareBill phone={sale.customer_phone} receiptHref={`/receipt/${sale.id}`} text={billText({
+          <ShareBill phone={sale.customer_phone} receiptHref={`/receipt/${sale.id}`} pdfHref={`/api/bill-pdf/${sale.id}`} text={billText({
             bill_no: sale.bill_no, date: formatDateTime(sale.created_at), customer_name: sale.customer_name,
             total: sale.total, discount: sale.discount, paid: sale.paid_amount + sale.credit_paid,
             remaining, due_date: sale.due_date, cancelled: !live,
