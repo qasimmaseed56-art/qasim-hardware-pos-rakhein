@@ -106,6 +106,8 @@ export function migrate(db: DB) {
   addColumn("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
   addColumn("users", "lock_reset_at", "TEXT");            // the Owner set a new password: older wrong tries no longer count
   addColumn("login_attempts", "blocked", "INTEGER NOT NULL DEFAULT 0"); // tried while the login was locked
+  addColumn("users", "pin_hash", "TEXT");                 // 4-digit PIN for the counter (services/pin.ts)
+  addColumn("users", "pin_fails", "INTEGER NOT NULL DEFAULT 0");
   db.exec("CREATE INDEX IF NOT EXISTS idx_login_attempts_user ON login_attempts(username, created_at)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_products_section ON products(section)");
   // New Sale searches on the server (up to 10,000 products): a scanned barcode / shade code is found by index.

@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { getShop } from "@/lib/services/shop-profile";
 import ShopForm from "./ShopForm";
-import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
+import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, SetPinButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
   const user = await requireUser("settings.manage");
@@ -33,11 +33,12 @@ export default async function SettingsPage() {
                 <td>{u.name}</td><td>{u.username}</td>
                 <td><Badge color={u.role === "owner" ? "blue" : "gray"}>{tr(u.role)}</Badge></td>
                 <td>{u.active ? <Badge color="green">{tr("active")}</Badge> : <Badge color="red">{tr("inactive")}</Badge>}</td>
-                <td><div className="flex flex-wrap items-center gap-3">{u.id !== user.id && <SetPasswordButton id={u.id} name={u.name} />}{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</div></td>
+                <td><div className="flex flex-wrap items-center gap-3">{u.active ? <SetPinButton id={u.id} name={u.name} hasPin={!!u.has_pin} /> : null}{u.id !== user.id && <SetPasswordButton id={u.id} name={u.name} />}{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</div></td>
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="px-4 pb-2 text-sm text-slate-500">{tr("pinHint")}</p>
         <p className="text-sm text-slate-500 px-4 pb-4">{tr("cashierRules")}</p>
       </div>
 

@@ -23,6 +23,7 @@ export const ACTIVITY: Record<string, Info> = {
   "login.locked": i("system", "Tried to log in while locked", "Band login par koshish", "بند لاگ ان پر کوشش"),
 
   "unlock.fail": i("system", "Wrong password on the locked screen", "Lock screen par ghalat password", "لاک اسکرین پر غلط پاس ورڈ"),
+  "pin.fail": i("system", "Wrong PIN", "Ghalat PIN", "غلط PIN"),
   "approval.fail": i("system", "Wrong Owner password on the Cashier's screen", "Cashier ki screen par Owner ka ghalat password", "کیشیئر کی اسکرین پر مالک کا غلط پاس ورڈ"),
 
   "sale.cancel": i("bills", "Bill cancelled", "Bill cancel kiya", "بل منسوخ کیا"),
@@ -82,6 +83,8 @@ export const ACTIVITY: Record<string, Info> = {
   "user.activate": i("system", "Login turned on", "Login chalu kiya", "لاگ ان چالو کیا"),
   "user.deactivate": i("system", "Login turned off", "Login band kiya", "لاگ ان بند کیا"),
   "user.change_password": a("system", "Own password changed", "Apna password badla", "اپنا پاس ورڈ بدلا"),
+  "user.set_pin": i("system", "PIN given to a login", "Login ko PIN diya", "لاگ ان کو PIN دیا"),
+  "user.remove_pin": a("system", "PIN taken away", "PIN hataya", "PIN ہٹایا"),
   "user.set_password": i("system", "Another login's password changed", "Kisi login ka password badla", "کسی لاگ ان کا پاس ورڈ بدلا"),
   "backup.auto": a("system", "Automatic backup made", "Backup khud bana", "بیک اپ خود بنا"),
   "backup.manual": a("system", "Backup made", "Backup banaya", "بیک اپ بنایا"),

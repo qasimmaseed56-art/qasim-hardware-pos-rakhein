@@ -91,7 +91,7 @@ export function CopySettingsForm({ hourly, state, drives, checked, keep }: { hou
   const [pending, start] = useTransition();
   const set = (patch: Partial<typeof v>) => { setSaved(false); setV({ ...v, ...patch }); };
   return (
-    <form className="card space-y-3" onSubmit={(e) => {
+    <form className="card space-y-3 md:col-span-2" onSubmit={(e) => {
       e.preventDefault();
       start(async () => {
         const r = await saveCopySettingsAction(v);

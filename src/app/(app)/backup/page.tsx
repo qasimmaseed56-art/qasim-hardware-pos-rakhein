@@ -126,6 +126,7 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
         <h2 className="section-title"><Icon name="refresh" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("restoreHelpTitle")}</h2>
         <p>{tr("restoreHelp1")}</p>
         <p>{tr("restoreHelp2")}</p>
+        <p>{tr("restoreHelp3")}</p>
       </div>
     </div>
   );

@@ -136,6 +136,10 @@ main a.underline:not(.btn):hover, main button.underline:hover { text-decoration:
 @keyframes line-in { from { opacity: 0; transform: translateX(14px); } }
 @keyframes done-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
 @keyframes bump { 40% { transform: scale(1.06); } }
+@keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+@keyframes pop { from { transform: scale(0.4); opacity: 0; } 65% { transform: scale(1.12); } }
+.shake { animation: shake 0.35s ease-in-out; }
+.pop { animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .line-in { animation: line-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .done-in { animation: done-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .bump { animation: bump 0.24s ease-out; transform-origin: right; }

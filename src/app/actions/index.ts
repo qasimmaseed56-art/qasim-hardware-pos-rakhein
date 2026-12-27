@@ -25,6 +25,7 @@ import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
 import { type CopyPlace, quickCopy, restoreCopy, saveCopySettings, type SecondState, syncSecond } from "@/lib/services/backup-copies";
+import { checkPin, PIN_STOPPED, PIN_WRONG, setPin } from "@/lib/services/pin";
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import {
   changePassword, checkOwnPassword, createUser, LOGIN_LOCK_MINUTES, LOGIN_LOCKED, loginLockedUntil, mustChangePassword, setUserActive,
@@ -83,6 +84,24 @@ export async function loginAction(_prev: ActionResult | null, form: FormData): P
   await createSession(user.id);
   // Security (17 Dec 2026): a starting login must choose its own password first.
   redirect(mustChangePassword(db, user.id) ? "/change-password" : "/");
+}
+
+/** Login with the 4-digit PIN. A PIN never belongs to a login that must still choose its password (checkPin). */
+export async function loginPinAction(userId: number, pin: string): Promise<ActionResult> {
+  const r = checkPin(getDb(), Number(userId), String(pin ?? ""));
+  if (!r.ok) return pinRefused(r.stopped, (await cookies()).get("qh_lang")?.value ?? "en");
+  await createSession(r.id);
+  redirect("/");
+}
+
+const pinRefused = (stopped: boolean, lang: string): ActionResult =>
+  ({ ok: false, error: translateMessage(stopped ? PIN_STOPPED : PIN_WRONG, lang), code: stopped ? "PIN_STOPPED" : undefined });
+
+/** Opens the idle screen lock with the logged-in user's own PIN. */
+export async function unlockPinAction(pin: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = checkPin(getDb(), user.id, String(pin ?? ""));
+  return r.ok ? { ok: true, data: null } : pinRefused(r.stopped, user.language);
 }
 
 /** Opens the idle screen lock with the logged-in user's own password (SRS US-06). */
@@ -514,6 +533,14 @@ export async function setUserActiveAction(userId: number, active: boolean) {
 export async function setUserPasswordAction(userId: number, password: string) {
   const user = await requireUser();
   const r = await run(() => setUserPassword(getDb(), user, Number(userId), String(password ?? "")));
+  revalidatePath("/", "layout");
+  return r;
+}
+
+/** The Owner gives a login a PIN for the counter, or takes it away (null). */
+export async function setPinAction(userId: number, pin: string | null, password: string): Promise<ActionResult> {
+  const user = await requireUser("user.manage");
+  const r = await run(() => { setPin(getDb(), user, Number(userId), pin === null ? null : String(pin), String(password ?? "")); return null; });
   revalidatePath("/", "layout");
   return r;
 }

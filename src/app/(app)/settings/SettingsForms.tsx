@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { changePasswordAction, createUserAction, removeDummyDataAction, savePdfSettingsAction, setCashierRulesAction, setUserActiveAction, setUserPasswordAction } from "@/app/actions";
+import { changePasswordAction, createUserAction, removeDummyDataAction, savePdfSettingsAction, setCashierRulesAction, setUserActiveAction, setPinAction, setUserPasswordAction } from "@/app/actions";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
 
@@ -115,6 +115,40 @@ export function SetPasswordButton({ id, name }: { id: number; name: string }) {
       <button className="btn-primary btn-sm" disabled={pending}>{tr("save")}</button>
       <button type="button" className="btn-light btn-sm" onClick={() => setOpen(false)}>{tr("cancel")}</button>
       {msg && <span className={`text-sm ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.text}</span>}
+    </form>
+  );
+}
+
+/** The Owner gives a login a 4-digit PIN for the counter; their own password is asked each time. */
+export function SetPinButton({ id, name, hasPin }: { id: number; name: string; hasPin: boolean }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
+  const save = (value: string | null) => start(async () => {
+    const r = await setPinAction(id, value, pw);
+    setPw("");
+    if (!r.ok) return setMsg({ ok: false, text: r.error });
+    setPin(""); setOpen(false);
+    setMsg({ ok: true, text: tr(value === null ? "pinRemoved" : "pinSaved", { name }) });
+  });
+  if (!open) return (
+    <span className="text-sm">
+      <button className="underline" onClick={() => { setOpen(true); setMsg(null); }}>{tr(hasPin ? "pinChange" : "pinSet")}</button>
+      {msg && <span className="ms-2 text-green-700">{msg.text}</span>}
+    </span>
+  );
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); save(pin); }}>
+      <input type="password" inputMode="numeric" maxLength={4} className="input !w-40 !py-1" placeholder={tr("pinNew")} aria-label={tr("pinNew")} value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} autoComplete="off" autoFocus />
+      <input type="password" className="input !w-40 !py-1" placeholder={tr("yourPassword")} aria-label={tr("yourPassword")} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+      <button className="btn-primary btn-sm" disabled={pending || pin.length !== 4 || !pw}>{tr("save")}</button>
+      {hasPin && <button type="button" className="btn-light btn-sm" disabled={pending || !pw} onClick={() => save(null)}>{tr("pinRemove")}</button>}
+      <button type="button" className="btn-light btn-sm" onClick={() => { setOpen(false); setPin(""); setPw(""); setMsg(null); }}>{tr("cancel")}</button>
+      {msg && <span className="text-sm text-red-700">{msg.text}</span>}
     </form>
   );
 }

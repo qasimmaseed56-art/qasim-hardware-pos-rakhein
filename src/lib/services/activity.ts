@@ -37,7 +37,7 @@ const SOURCE = `
     FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.edited_from IS NULL
   UNION ALL
   SELECT 'l', id, created_at, user_id,
-         CASE WHEN username LIKE '(approval)%' THEN 'approval.fail' WHEN username LIKE '(unlock)%' THEN 'unlock.fail'
+         CASE WHEN username LIKE '(pin)%' AND success = 0 THEN 'pin.fail' WHEN username LIKE '(approval)%' THEN 'approval.fail' WHEN username LIKE '(unlock)%' THEN 'unlock.fail'
               WHEN success = 1 THEN 'login.ok' WHEN blocked = 1 THEN 'login.locked' ELSE 'login.fail' END,
          NULL, NULL, NULL, CASE WHEN user_id IS NULL THEN json_object('username', username) END
     FROM login_attempts WHERE success = 0 OR username NOT LIKE '(approval)%'`;

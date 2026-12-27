@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
 import { getDb } from "@/lib/db";
 import { getShop } from "@/lib/services/shop-profile";
+import { hasPin } from "@/lib/services/pin";
 import { can } from "@/lib/permissions";
 import { lowStockCount } from "@/lib/services/products";
 
@@ -48,7 +49,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </main>
       </div>
       {/* SRS US-06: lock after LOCK_MINUTES without use (default 5; 0 turns it off). */}
-      <IdleLock minutes={lockMinutes()} userName={user.name} />
+      <IdleLock minutes={lockMinutes()} userName={user.name} pin={hasPin(db, user.id)} />
     </I18nProvider>
   );
 }
