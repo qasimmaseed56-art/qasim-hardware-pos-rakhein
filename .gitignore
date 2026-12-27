@@ -44,3 +44,4 @@ next-env.d.ts
 # local database (real shop data must never be committed)
 /data/
 /backups/
+/bill-pdf/

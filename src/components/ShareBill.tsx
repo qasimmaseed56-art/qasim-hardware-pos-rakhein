@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { canPrintFrame, printReceipt } from "@/lib/print";
 import { waLink, waNumber } from "@/lib/share";
 import { useT } from "./I18n";
 import { Icon } from "./Icon";
@@ -9,12 +10,18 @@ import { Icon } from "./Icon";
  * Send a bill (owner's request, 15 Dec 2026): WhatsApp with the bill text ready (to the customer's number when the
  * bill has one), copy the text, or open the receipt to print / save as PDF.
  */
-export default function ShareBill({ text, phone, receiptHref, compact = false }: {
-  text: string; phone?: string | null; receiptHref: string; compact?: boolean;
+export default function ShareBill({ text, phone, receiptHref, pdfHref, compact = false }: {
+  text: string; phone?: string | null; receiptHref: string; pdfHref?: string; compact?: boolean;
 }) {
   const tr = useT();
   const [copied, setCopied] = useState(false);
   const hasNumber = !!waNumber(phone);
+  // On a computer it prints right here; a phone opens the receipt.
+  const print = (e: React.MouseEvent) => {
+    if (!canPrintFrame()) return;
+    e.preventDefault();
+    printReceipt(`${receiptHref}?embed=1`);
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -39,7 +46,7 @@ export default function ShareBill({ text, phone, receiptHref, compact = false }:
         <button className={btn} onClick={copy} title={copied ? tr("copied") : tr("copyBill")} aria-label={tr("copyBill")}>
           <Icon name={copied ? "check" : "file"} className="size-4" />
         </button>
-        <a className={btn} href={receiptHref} target="_blank" title={tr("printPdf")} aria-label={tr("printPdf")}>
+        <a className={btn} href={receiptHref} onClick={print} target="_blank" title={tr("print")} aria-label={tr("print")}>
           <Icon name="printer" className="size-4" />
         </a>
       </span>
@@ -51,7 +58,8 @@ export default function ShareBill({ text, phone, receiptHref, compact = false }:
         <Icon name="phone" className="size-4" />{hasNumber ? tr("sendWhatsappTo", { phone: phone ?? "" }) : tr("sendWhatsapp")}
       </a>
       <button className="btn-light" onClick={copy}><Icon name={copied ? "check" : "file"} className="size-4" />{copied ? tr("copied") : tr("copyBill")}</button>
-      <a className="btn-light" href={receiptHref} target="_blank"><Icon name="printer" className="size-4" />{tr("printPdf")}</a>
+      <a className="btn-light" href={receiptHref} onClick={print} target="_blank"><Icon name="printer" className="size-4" />{tr("print")}</a>
+      {pdfHref && <a className="btn-light" href={pdfHref} target="_blank"><Icon name="download" className="size-4" />PDF</a>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { parseSection } from "@/lib/sections";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createSession, destroySession, getCurrentUser, requireUser } from "@/lib/auth";
 import { translateMessage } from "@/lib/messages";
 import { getDb } from "@/lib/db";
@@ -29,6 +30,7 @@ import {
   ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
 import { setCashierRules } from "@/lib/services/cashier-rules";
+import { savePdfSettings, saveWaitingPdfs } from "@/lib/services/bill-pdf";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
 import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/services/pos";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -101,11 +103,16 @@ export async function setLanguageAction(lang: string) {
 }
 
 // ---------- sales ----------
+/** Writes the PDF of the bill that was just made or cancelled, after the answer went out, so the counter never waits for it. */
+function savePdfsLater() {
+  after(() => saveWaitingPdfs(getDb()).catch((e) => console.error("[bill pdf]", e instanceof Error ? e.message : e)));
+}
+
 /** `ownerPassword`: an Owner typed it on the Cashier's screen to approve this one bill (see cashier-rules.ts). */
 export async function completeSaleAction(input: SaleInput, ownerPassword?: string) {
   const user = await requireUser();
   const r = await run(() => completeSale(getDb(), user, input, ownerPassword ? ownerApproval(getDb(), user, String(ownerPassword)) : null));
-  if (r.ok) revalidatePath("/", "layout");
+  if (r.ok) { savePdfsLater(); revalidatePath("/", "layout"); }
   return r;
 }
 
@@ -115,14 +122,14 @@ export async function editSaleAction(saleId: number, input: SaleInput, reason: s
   // editOf is set by the server only.
   const r = await run(() => editSale(getDb(), user, Number(saleId), { ...input, editOf: null }, String(reason ?? ""),
     ownerPassword ? ownerApproval(getDb(), user, String(ownerPassword)) : null));
-  if (r.ok) revalidatePath("/", "layout");
+  if (r.ok) { savePdfsLater(); revalidatePath("/", "layout"); }
   return r;
 }
 
 export async function cancelSaleAction(saleId: number, reason: string) {
   const user = await requireUser();
   const r = await run(() => cancelSale(getDb(), user, saleId, reason));
-  if (r.ok) revalidatePath("/", "layout");
+  if (r.ok) { savePdfsLater(); revalidatePath("/", "layout"); }
   return r;
 }
 
@@ -299,7 +306,7 @@ export async function exchangeAction(input: { ret: ReturnInput; sale: SaleInput 
     const res = exchange(getDb(), user, input);
     return { returnNo: res.ret.returnNo, refund: res.ret.refund, udhaarAdjusted: res.ret.udhaarAdjusted, saleId: res.sale.saleId, billNo: res.sale.billNo };
   });
-  if (r.ok) { revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
+  if (r.ok) { savePdfsLater(); revalidatePath("/bills", "layout"); revalidatePath("/customers", "layout"); revalidatePath("/products", "layout"); }
   return r;
 }
 
@@ -345,6 +352,14 @@ export async function setCashierRulesAction(_prev: ActionResult | null, form: Fo
     return null;
   });
   if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+/** Automatic PDF of every bill: on / off and the folder on the shop PC. */
+export async function savePdfSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser("settings.manage");
+  const r = await run(() => { savePdfSettings(getDb(), user, { auto: form.get("auto") === "on", dir: str(form, "dir") }); return null; });
+  if (r.ok) { savePdfsLater(); revalidatePath("/settings"); }
   return r;
 }
 

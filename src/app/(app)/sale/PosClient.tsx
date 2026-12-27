@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction, searchPosProductsAction, lookupPosProductAction, posProductsByIdsAction } from "@/app/actions";
 import { useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
+import BillDone, { type DoneBill } from "@/components/BillDone";
 import PriceInput, { parsePrice } from "@/components/PriceInput";
 import QtyInput from "@/components/QtyInput";
 import { ErrorBox } from "@/components/ui";
@@ -14,6 +15,8 @@ import { methodLabel } from "@/lib/i18n";
 import { billProfit, discountPaisa as discountOf, formatRs, lineTotal, toPaisa } from "@/lib/money";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { roundQty } from "@/lib/qty";
+import { billText } from "@/lib/share";
+import { formatDateTime } from "@/lib/time";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { CustomItem } from "@/lib/services/custom";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -119,7 +122,7 @@ export default function PosClient({
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
   const [negReason, setNegReason] = useState("");
-  const [done, setDone] = useState<{ saleId: number | null; billNo: string; change: number; credit: number; total: number; offline?: boolean } | null>(null);
+  const [done, setDone] = useState<DoneBill | null>(null);
   const [txnId, setTxnId] = useState(newTxnId);
   const [pending, startTransition] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -478,6 +481,14 @@ export default function PosClient({
       else if (r.code === "NEEDS_OWNER") { setApproval(r.error); setOwnerPw(""); }
       else setError(r.error);
     };
+    const share = (billNo: string) => ({
+      phone: customer?.phone ?? null,
+      text: billText({
+        bill_no: billNo, date: formatDateTime(new Date().toISOString()), customer_name: customer?.name ?? "Walk-in Customer", total, discount: discountPaisa,
+        paid: total - credit, remaining: credit, due_date: credit > 0 ? dueDateLabel(dueDays) : null,
+        items: lines.map((l) => { const p = byId.get(l.productId)!; return { name: p.name, qty: l.qty, unit: p.unit, total: lineTotal(linePrice(l), l.qty) }; }),
+      }),
+    });
     // No connection: keep the bill on this device; it is sent automatically later.
     const saveOffline = () => {
       if (needsOwner) return setError(tr("approvalNeedsConnection"));
@@ -485,7 +496,7 @@ export default function PosClient({
       for (const l of lines) if (l.productId > 0) prices[String(l.productId)] = linePrice(l);
       const tempNo = tempBillNo();
       enqueue({ input: { ...input, allowNegativeStock: false, offline: { createdAt: new Date().toISOString(), prices } }, tempNo, total });
-      setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true });
+      setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true, ...share(tempNo) });
     };
     if (editing) {
       // An edit needs the shop computer: it is never kept offline.
@@ -501,7 +512,7 @@ export default function PosClient({
     startTransition(async () => {
       try {
         const r = await completeSaleAction(input, ownerPw || undefined);
-        if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total });
+        if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total, ...share(r.data.billNo) });
         else failed(r);
       } catch (e) {
         if (isNetworkError(e)) saveOffline();
@@ -526,29 +537,7 @@ export default function PosClient({
     );
   }
 
-  if (done) {
-    return (
-      <div className="max-w-md mx-auto card !p-8 text-center space-y-4 mt-10">
-        <span className={`mx-auto grid size-14 place-items-center rounded-full ring-8 ${done.offline ? "bg-amber-50 text-amber-600 ring-amber-50/50" : "bg-emerald-50 text-emerald-600 ring-emerald-50/50"}`}><Icon name={done.offline ? "wifiOff" : "checkCircle"} className="size-7" /></span>
-        <h1 className="page-title !mb-0">{tr("billSaved")}</h1>
-        {done.offline && <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900">{tr("offlineSaved")}</div>}
-        <div className="text-lg">{done.offline ? tr("tempBillNo") : tr("billNo")}: <b>{done.billNo}</b></div>
-        <div className="text-lg">{tr("total")}: <b>{formatRs(done.total)}</b></div>
-        {done.change > 0 && <div className="text-2xl font-bold text-green-700">{tr("giveChange", { amt: formatRs(done.change) })}</div>}
-        {done.credit > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-            <div>{tr("paidNowAmt")}: <b dir="ltr">{formatRs(done.total - done.credit)}</b></div>
-            <div className="text-lg">{tr("restToKhata")}: <b dir="ltr">{formatRs(done.credit)}</b></div>
-          </div>
-        )}
-        <div className="flex gap-3 justify-center pt-2">
-          {done.saleId && <a className="btn-light" href={`/receipt/${done.saleId}`} target="_blank"><Icon name="printer" className="size-4" />{tr("printReceipt")}</a>}
-          {done.saleId && <a className="btn-light" href={`/bills/${done.saleId}`}><Icon name="link" className="size-4" />{tr("shareBill")}</a>}
-          <button className="btn-primary" onClick={reset} autoFocus>{tr("nextBill")}</button>
-        </div>
-      </div>
-    );
-  }
+  if (done) return <BillDone done={done} onNext={reset} />;
 
   const filteredCustomers = customerQuery.trim()
     ? customers.filter((c) => makeMatcher(customerQuery)!(c.name, c.phone)).slice(0, 8)

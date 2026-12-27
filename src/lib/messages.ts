@@ -5,6 +5,8 @@ import { normLang } from "./i18n";
 type Tr = [en: string, ur: string];
 
 const EXACT: Record<string, Tr> = {
+  "Folder ka poora raasta likhein, maslan D:\\Bills": ["Write the full folder path, for example D:\\Bills", "فولڈر کا پورا راستہ لکھیں، مثلاً D:\\Bills"],
+  "Is folder mein file save nahi ho sakti. Folder ka raasta check karein.": ["Files cannot be saved in this folder. Check the folder path.", "اس فولڈر میں فائل محفوظ نہیں ہو سکتی۔ فولڈر کا راستہ چیک کریں۔"],
   "Bahar ki cheez ka naam likhein.": ["Write the name of the outside item.", "باہر کی چیز کا نام لکھیں۔"],
   "Bahar ki cheez ki qeemat likhein.": ["Write the price of the outside item.", "باہر کی چیز کی قیمت لکھیں۔"],
   "Bahar ki cheez ki kharid qeemat sahi nahi hai.": ["The purchase price of the outside item is not valid.", "باہر کی چیز کی خرید قیمت درست نہیں۔"],

@@ -126,11 +126,13 @@ main a.underline:not(.btn):hover, main button.underline:hover { text-decoration:
 
 /* Small movements on the bill: a new item slides in, a changed amount gives one short pop. Kept short so billing is not slowed. */
 @keyframes line-in { from { opacity: 0; transform: translateX(14px); } }
+@keyframes done-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
 @keyframes bump { 40% { transform: scale(1.06); } }
 .line-in { animation: line-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.done-in { animation: done-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .bump { animation: bump 0.24s ease-out; transform-origin: right; }
 @media (prefers-reduced-motion: reduce) {
-  .line-in, .bump { animation: none; }
+  .line-in, .bump, .done-in { animation: none; }
 }
 
 @media print {
