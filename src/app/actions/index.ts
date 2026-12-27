@@ -24,6 +24,7 @@ import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/ser
 import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
+import { type CopyPlace, quickCopy, restoreCopy, saveCopySettings, type SecondState, syncSecond } from "@/lib/services/backup-copies";
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import {
   changePassword, checkOwnPassword, createUser, LOGIN_LOCK_MINUTES, LOGIN_LOCKED, loginLockedUntil, mustChangePassword, setUserActive,
@@ -288,10 +289,17 @@ export async function importProductsAction(csv: string) {
 }
 
 // ---------- day closing ----------
+/** A copy of the day's work as soon as the day is closed, also on the USB. After the answer, so nobody waits for it. */
+function copyBackupLater() {
+  after(async () => {
+    try { quickCopy(getDb()); await syncSecond(getDb()); } catch (e) { console.error("[backup copy]", e instanceof Error ? e.message : e); }
+  });
+}
+
 export async function closeDayAction(_prev: ActionResult<{ expected: number; difference: number }> | null, form: FormData) {
   const user = await requireUser();
   const r = await run(() => closeDay(getDb(), user, { countedCash: money(form, "counted"), notes: str(form, "notes") }));
-  if (r.ok) revalidatePath("/day-close");
+  if (r.ok) { copyBackupLater(); revalidatePath("/day-close"); }
   return r;
 }
 
@@ -407,14 +415,15 @@ export async function deleteFormulaAction(id: number) {
 }
 
 // ---------- backup, Google Drive, restore (new SRS 6.2) ----------
-export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null }>> {
+export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null; second: SecondState }>> {
   const user = await requireUser();
   const r = await run(async () => {
     const db = getDb();
     const b = createBackup(db, user, "manual");
+    const second = await syncSecond(db);
     // Sent to Drive straight away when there is internet; otherwise the timer tries again later.
     const drive = b.drive_status === "pending" ? await uploadPending(db) : null;
-    return { file: b.db_file, drive };
+    return { file: b.db_file, drive, second };
   });
   revalidatePath("/backup");
   return r;
@@ -435,6 +444,14 @@ export async function saveBackupSettingsAction(_prev: ActionResult | null, form:
   return r;
 }
 
+/** The hourly copy and the second folder (USB). The first files are copied at once, so the Owner sees that it works. */
+export async function saveCopySettingsAction(input: { hourly: boolean; dir: string }): Promise<ActionResult<SecondState>> {
+  const user = await requireUser();
+  const r = await run(() => { saveCopySettings(getDb(), user, { hourly: !!input.hourly, dir: String(input.dir ?? "") }); return syncSecond(getDb()); });
+  if (r.ok) revalidatePath("/backup");
+  return r;
+}
+
 export async function disconnectDriveAction() {
   const user = await requireUser();
   const r = await run(() => disconnectDrive(getDb(), user));
@@ -448,9 +465,12 @@ export async function listDriveBackupsAction() {
 }
 
 /** After a restore everyone logs in again (the restored data has its own users and passwords). */
-export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; password: string }) {
+export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; copy?: { place: CopyPlace; name: string }; password: string }) {
   const user = await requireUser();
-  const r = await run(() => restoreBackup(getDb(), user, input));
+  const password = String(input.password ?? "");
+  const r = await run(() => (input.copy
+    ? restoreCopy(getDb(), user, { place: input.copy.place, name: String(input.copy.name), password })
+    : restoreBackup(getDb(), user, { backupId: input.backupId, driveFileId: input.driveFileId, password })));
   if (r.ok) {
     (await cookies()).delete("qh_session");
     revalidatePath("/", "layout");

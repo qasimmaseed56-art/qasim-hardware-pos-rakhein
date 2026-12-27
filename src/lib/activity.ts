@@ -88,6 +88,7 @@ export const ACTIVITY: Record<string, Info> = {
   "backup.before_restore": a("system", "Safety backup made", "Hifazati backup bana", "حفاظتی بیک اپ بنا"),
   "backup.restore": i("system", "Backup restored", "Backup wapas laya gaya", "بیک اپ واپس لایا گیا"),
   "backup.settings": a("system", "Backup settings changed", "Backup ki setting badli", "بیک اپ کی سیٹنگ بدلی"),
+  "backup.copies": a("system", "Second backup place changed", "Backup ki doosri jagah badli", "بیک اپ کی دوسری جگہ بدلی"),
   "backup.drive_connect": a("system", "Google Drive connected", "Google Drive joda", "گوگل ڈرائیو جوڑا"),
   "backup.drive_disconnect": i("system", "Google Drive disconnected", "Google Drive hataya", "گوگل ڈرائیو ہٹایا"),
   "backup.excel_download": a("system", "All data downloaded in Excel", "Saara data Excel mein nikala", "سارا ڈیٹا ایکسل میں نکالا"),

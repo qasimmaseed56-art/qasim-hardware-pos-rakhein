@@ -122,6 +122,8 @@ Expenses, Day Closing (money in rupees).
 
 * **Backup now** and **Download Excel** buttons.
 * **Daily automatic backup** at the time you choose (default 21:30). If the PC was off at that time, it is made as soon as the app runs that day.
+* **Quick copy** every hour, when the day is closed and when the software is shut, if something changed (newest 24 kept).
+* **Second place (USB)**: choose a folder on a USB or another disk; every backup and quick copy is also put there by itself.
 * **Google Drive**: once connected, every backup goes to the folder *Meezan Hardware and Paint Store Backup* in your own Drive (a shop that already used *Qasim Hardware POS Backup* keeps that folder) (shared with nobody;
   the app can only see files it made). No internet? Billing goes on; waiting backups are sent by themselves when the internet is back.
   Once a backup is on Drive, only the newest 30 are kept on the PC; Drive keeps all of them.

@@ -11,6 +11,7 @@ import CountUp from "@/components/CountUp";
 import MoneyFeed from "@/components/MoneyFeed";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
+import { secondLateDays } from "@/lib/services/backup-copies";
 import { expiringPaints } from "@/lib/services/paints";
 import { PageHeader, Rs, SectionIcon, StatTile } from "@/components/ui";
 import { Icon, type IconName } from "@/components/Icon";
@@ -35,8 +36,11 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const full = can(user.role, "report.profit");
   const today = new Date().toLocaleDateString(user.language === "ur" ? "ur-PK" : "en-GB", { timeZone: SHOP_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
+  const usbLate = can(user.role, "backup.manage") ? secondLateDays(db) : null;
+
   // New SRS FR-03: alerts that need action today. Each one opens the screen with the details.
   const alerts = [
+    usbLate != null && <Alert key="usb" href="/backup" tone="red" icon="database" title={tr("copyLate", { n: usbLate })} />,
     !full && d.udhaar && d.udhaar.overdueCustomers > 0 && (
       <Alert key="due" href="/customers" tone="amber" icon="clock"
         title={<>{tr("dueToday")}: {tr("nCustomers", { n: d.udhaar.overdueCustomers })} · <span dir="ltr">{formatRs(d.udhaar.overdueAmount)}</span></>}

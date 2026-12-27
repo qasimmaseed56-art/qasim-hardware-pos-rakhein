@@ -124,7 +124,7 @@ const FIELDS: Record<string, [LabelKey, Kind]> = {
   amount: ["amount", "money"], refund: ["actRefund", "money"], udhaarAdjusted: ["actUdhaarCut", "money"], method: ["method", "method"],
   date: ["date", "text"], expected: ["dcShould", "money"], counted: ["dcCountedShort", "money"], difference: ["difference", "money"],
   maxDiscountPct: ["maxDiscountPct", "number"], customItems: ["cashierCustomAllowed", "yes"], auto: ["actAuto", "yes"], dir: ["actFolder", "text"], time: ["actTime", "text"],
-  imported: ["actCount", "number"], email: ["actEmail", "text"], dbFile: ["actFile", "text"], from: ["from", "text"], to: ["to", "text"],
+  hourly: ["copyHourly", "yes"], imported: ["actCount", "number"], email: ["actEmail", "text"], dbFile: ["actFile", "text"], from: ["from", "text"], to: ["to", "text"],
 };
 
 function show(tr: T, kind: Kind, v: unknown): string {

@@ -55,6 +55,10 @@ The software is built from **both** of these documents together (owner's decisio
     wrong passwords and the like. Nothing on it can be changed or deleted. A supplier's name, phone and note can be
     corrected. A product's photo comes from the computer or the phone's camera, is made small in the browser, and is kept
     in the database so every backup carries it.
+  * 27 Dec 2026: beside the daily backup there is a quick copy of the database every hour, when the day is closed and when
+    the software is shut (only if something changed, newest 24 kept), and a second folder such as a USB that gets every
+    backup and quick copy (`src/lib/services/backup-copies.ts`). While the USB is away nothing is lost: it is filled when it
+    is back, and the dashboard says so after a day. Both can be restored from the Backup screen, also on a new PC.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.
