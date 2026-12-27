@@ -4,7 +4,7 @@ import { makeT, methodLabel } from "./i18n";
 import { formatRs } from "./money";
 import { parseSection, SECTION_META } from "./sections";
 import type { receiptData } from "./services/receipt";
-import { SHOP } from "./shop";
+import { shopFull } from "./shop";
 import { formatDateTime } from "./time";
 
 // The bill as a PDF: the same 80 mm receipt as src/app/receipt, drawn without a browser so the shop PC can save it by itself.
@@ -38,6 +38,7 @@ class Pen {
   /** Splits text into lines that fit. A word longer than a whole line is cut. */
   private wrap(text: string, width: number, s: Style): string[][] {
     const space = this.width(" ", s);
+    if (!text.trim()) return [];
     const lines: string[][] = [[]];
     let used = 0;
     const queue = text.split(/\s+/).filter(Boolean).map((w) => (ARABIC.test(w) ? w : plain(w)));
@@ -99,14 +100,26 @@ class Pen {
     this.doc.moveTo(MARGIN, this.y).lineTo(WIDTH - MARGIN, this.y).lineWidth(0.6).dash(2, { space: 2 }).stroke().undash();
     this.y += 5;
   }
+  /** A picture in the middle, no larger than the given size. A picture that cannot be read is left out, the bill is still made. */
+  picture(png: Buffer, maxW: number, maxH: number) {
+    try {
+      // A PNG starts with its size.
+      const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+      const k = Math.min(maxW / width, maxH / height);
+      this.doc.image(png, (WIDTH - width * k) / 2, this.y, { width: width * k });
+      this.y += height * k + 4;
+    } catch (e) { console.error("[bill pdf] logo", e instanceof Error ? e.message : e); }
+  }
   gap(n: number) { this.y += n; }
 }
 
-function draw(pen: Pen, { sale, balance }: NonNullable<ReturnType<typeof receiptData>>, now: Date) {
+function draw(pen: Pen, { sale, balance, shop }: NonNullable<ReturnType<typeof receiptData>>, logo: Buffer | null, now: Date) {
   const en = makeT("en");
-  pen.text(SHOP.name.toUpperCase(), { size: 13, bold: true, align: "center" });
-  pen.text(SHOP.sub.toUpperCase(), { align: "center" });
-  pen.text(`Ph: ${SHOP.phone}`, { align: "center" });
+  if (logo) pen.picture(logo, 48 * MM, 19 * MM);
+  pen.text(shop.name.toUpperCase(), { size: 13, bold: true, align: "center" });
+  pen.text(shop.sub.toUpperCase(), { align: "center" });
+  pen.text(shop.address, { align: "center" });
+  if (shop.phone) pen.text(`Ph: ${shop.phone}`, { align: "center" });
   pen.text(SECTION_META[parseSection(sale.section, "A")].printName, { bold: true, align: "center" });
   pen.rule();
   pen.text(`Bill: ${sale.bill_no}`);
@@ -134,23 +147,23 @@ function draw(pen: Pen, { sale, balance }: NonNullable<ReturnType<typeof receipt
   }
   pen.rule();
   if (sale.discount > 0) pen.text(`Aap ko ${formatRs(sale.discount)} discount mila!`, { bold: true, align: "center" });
-  pen.text("Shukriya! Dobara tashreef layein.", { align: "center" });
+  for (const l of shop.footer.split("\n")) pen.text(l, { align: "center" });
 }
 
-export function receiptPdf(data: NonNullable<ReturnType<typeof receiptData>>, now = new Date()): Promise<Buffer> {
+export function receiptPdf(data: NonNullable<ReturnType<typeof receiptData>>, logo: Buffer | null, now = new Date()): Promise<Buffer> {
   const make = (height: number) => new PDFDocument({
-    size: [WIDTH, height], margin: 0, info: { Title: `Bill ${data.sale.bill_no}`, Author: SHOP.full },
+    size: [WIDTH, height], margin: 0, info: { Title: `Bill ${data.sale.bill_no}`, Author: shopFull(data.shop) },
   });
   // Drawn once only to measure it: the page is as long as the bill, like the paper roll.
   const measure = new Pen(make(14400));
-  draw(measure, data, now);
+  draw(measure, data, logo, now);
   return new Promise((resolve, reject) => {
     const doc = make(Math.min(14400, measure.y + MARGIN));
     const parts: Buffer[] = [];
     doc.on("data", (b: Buffer) => parts.push(b));
     doc.on("end", () => resolve(Buffer.concat(parts)));
     doc.on("error", reject);
-    draw(new Pen(doc), data, now);
+    draw(new Pen(doc), data, logo, now);
     doc.end();
   });
 }

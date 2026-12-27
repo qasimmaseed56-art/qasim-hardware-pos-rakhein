@@ -5,7 +5,9 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { logoutAction, setLanguageAction } from "@/app/actions";
 import { LANGS } from "@/lib/i18n";
-import { useT } from "./I18n";
+import { shopTitle } from "@/lib/shop";
+import { useShop, useT } from "./I18n";
+import ShopMark from "./ShopMark";
 import { Icon, type IconName } from "./Icon";
 
 /** `group` starts a new labelled block in the menu (the label is shown once, above its first item). */
@@ -15,6 +17,8 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const tr = useT();
+  const shop = useShop();
+  const title = shopTitle(shop, tr);
   const search = useSearchParams();
   const all = items;
   // A link with a query (e.g. /sale?section=paint) is active only when the query matches;
@@ -54,7 +58,7 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
   return (
     <>
       <div className="no-print sticky top-0 z-40 flex items-center justify-between bg-slate-950 px-4 py-3 text-white md:hidden">
-        <span className="font-semibold">{tr("shopName")} {tr("shopSub")}</span>
+        <span className="font-semibold">{title.name} {title.sub}</span>
         <button className="btn-ghost !text-slate-200 hover:!bg-white/10" onClick={() => setOpen(!open)} aria-label={tr("menu")}>
           <Icon name={open ? "x" : "menu"} className="size-5" /> {tr("menu")}
         </button>
@@ -63,10 +67,10 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
         className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-screen w-64 shrink-0 border-e border-white/5 bg-slate-950 text-white`}
       >
         <div className="flex items-center gap-3 px-5 pt-5 pb-4">
-          <span className="grid size-9 place-items-center rounded-lg bg-brand-600 text-white shadow-sm"><Icon name="store" className="size-5" /></span>
+          <ShopMark logo={shop.logo} className="size-9 rounded-lg shadow-sm ring-1 ring-white/10" icon="size-5" />
           <div className="min-w-0">
-            <div className="truncate text-[0.95rem] font-semibold leading-tight">{tr("shopName")}</div>
-            <div className="truncate text-[0.72rem] text-slate-400">{tr("shopSub")}</div>
+            <div className="truncate text-[0.95rem] font-semibold leading-tight">{title.name}</div>
+            <div className="truncate text-[0.72rem] text-slate-400">{title.sub}</div>
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4">

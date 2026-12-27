@@ -6,6 +6,7 @@ import { assertCan } from "../permissions";
 import { receiptPdf } from "../receipt-pdf";
 import { getSetting, setSetting } from "./backup";
 import { type Actor, UserError } from "./actor";
+import { getShopLogo } from "./shop-profile";
 import { receiptData } from "./receipt";
 
 // Every bill is saved by itself as a PDF on the shop PC: <folder>/2026-12/MH-000072.pdf.
@@ -67,7 +68,7 @@ async function writeAll(db: DB) {
     last = s.id;
     let pdf: Buffer;
     try {
-      pdf = await receiptPdf(receiptData(db, SYSTEM, s.id)!);
+      pdf = await receiptPdf(receiptData(db, SYSTEM, s.id)!, getShopLogo(db));
     } catch (e) {
       // One bill that cannot be drawn must not hold up the others; it keeps waiting.
       console.error("[bill pdf]", s.bill_no, e instanceof Error ? e.message : e);

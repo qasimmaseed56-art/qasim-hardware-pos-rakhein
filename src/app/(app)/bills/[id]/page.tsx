@@ -1,3 +1,5 @@
+import { getShop } from "@/lib/services/shop-profile";
+import { shopFull } from "@/lib/shop";
 import { parseSection, SECTION_META } from "@/lib/sections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -108,7 +110,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
             total: sale.total, discount: sale.discount, paid: sale.paid_amount + sale.credit_paid,
             remaining, due_date: sale.due_date, cancelled: !live,
             items: sale.items.map((i) => ({ name: i.product_name, qty: i.quantity, unit: i.unit, total: i.line_total })),
-          })} />
+          }, shopFull(getShop(getDb())))} />
           <span className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
           {canCollect && <Link className="btn-success" href={`/customers/${sale.customer_id}#collect`}><Icon name="banknote" className="size-4" />{tr("receivePaymentBtn")}</Link>}
           {live && can(user.role, "sale.return") && (

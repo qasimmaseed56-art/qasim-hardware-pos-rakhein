@@ -6,6 +6,8 @@ import { getCashierRules } from "@/lib/services/cashier-rules";
 import { listFailedLogins, listUsers } from "@/lib/services/users";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
+import { getShop } from "@/lib/services/shop-profile";
+import ShopForm from "./ShopForm";
 import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
@@ -18,6 +20,8 @@ export default async function SettingsPage() {
   return (
     <div className="max-w-5xl space-y-4">
       <h1 className="page-title">{tr("settings")}</h1>
+
+      <ShopForm shop={getShop(db)} />
 
       <div className="card !p-0 overflow-x-auto">
         <h2 className="section-title px-5 pt-4 pb-3">{tr("users")}</h2>

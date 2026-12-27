@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+import { getDb } from "@/lib/db";
+import { getShop } from "@/lib/services/shop-profile";
+import { shopFull } from "@/lib/shop";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Meezan Hardware and Paint Store",
-  description: "Billing, stock and khata",
-};
+// The name and colour are the shop's own (Settings), so nothing here is fixed at build time.
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return { title: shopFull(getShop(getDb())), description: "Billing, stock and khata" };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await connection();
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" data-color={getShop(getDb()).color} className="h-full antialiased">
       <body className="min-h-full">{children}</body>
     </html>
   );

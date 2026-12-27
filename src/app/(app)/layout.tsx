@@ -4,6 +4,8 @@ import OfflineStatus from "@/components/OfflineStatus";
 import IdleLock from "@/components/IdleLock";
 import { requireUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
+import { getDb } from "@/lib/db";
+import { getShop } from "@/lib/services/shop-profile";
 import { can } from "@/lib/permissions";
 import { SECTION_META, SECTIONS, saleHref } from "@/lib/sections";
 
@@ -38,7 +40,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   ];
 
   return (
-    <I18nProvider lang={lang}>
+    <I18nProvider lang={lang} shop={getShop(getDb())}>
       <div className="md:flex min-h-screen" dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
         <Sidebar items={items} userName={user.name} role={tr(user.role)} lang={lang} />
         <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-7">

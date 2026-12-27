@@ -86,6 +86,6 @@ describe("PDF of every bill", () => {
     expect(JSON.stringify(data)).not.toMatch(/"(cost_price|profit|returnedCost|profitAfterReturns|marginAfterReturns)"/);
     data.sale.customer_name = "علی محمد Ali (Shop 5)";
     data.sale.items[0].product_name = "X".repeat(200) + " پائپ ½ inch — 20° 工具 \u{1F527}";
-    expect((await receiptPdf(data)).subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await receiptPdf(data, null)).subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

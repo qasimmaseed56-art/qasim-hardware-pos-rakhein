@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { makeT, normLang } from "@/lib/i18n";
+import { getShop } from "@/lib/services/shop-profile";
+import { getDb } from "@/lib/db";
 import { I18nProvider } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import { logoutAction } from "@/app/actions";
@@ -17,7 +19,7 @@ export default async function ChangePasswordPage() {
   const lang = normLang(user.language);
   const tr = makeT(lang);
   return (
-    <I18nProvider lang={lang}>
+    <I18nProvider lang={lang} shop={getShop(getDb())}>
       <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-brand-50),transparent_60%)] p-4"
         dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "ur" ? "ur" : "en"}>
         <div className="w-full max-w-[400px] space-y-4">
