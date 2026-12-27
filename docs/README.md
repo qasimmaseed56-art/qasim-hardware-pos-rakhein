@@ -63,6 +63,9 @@ The software is built from **both** of these documents together (owner's decisio
     After 5 wrong tries the PIN stops until that login uses its password; easy ones (1234, 0000) are refused; a new password
     from the Owner takes the PIN away. The Owner's approval on a Cashier's screen still needs the password. The bill screen
     has short sounds (item added, mistake, bill saved) that can be turned off on each computer.
+  * 27 Dec 2026: Windows gets one setup file (`windows/`, built by `.github/workflows/windows.yml`): Node.js inside, no black
+    window, its own window through Edge or Chrome, print without the print window (Owner can turn it off). The program and the
+    shop's data are in separate folders, so an update or removal cannot touch the data. START.bat keeps working.
   * Every rule is enforced on the server (`CASHIER_PERMISSIONS` / `OWNER_ONLY` in `src/lib/permissions.ts`), proved in
     `tests/roles.test.ts`. Where the SRS or AI-ACTIONS-SPEC.md says profit or purchase price is hidden from the Cashier,
     this decision wins: the Cashier sees them (but never Total Mall), and the AI follows these same permissions.

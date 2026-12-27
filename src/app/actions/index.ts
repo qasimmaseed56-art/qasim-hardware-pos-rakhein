@@ -32,6 +32,7 @@ import {
   ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
 import { setCashierRules } from "@/lib/services/cashier-rules";
+import { setDirectPrint } from "@/lib/services/print-settings";
 import { setProductPhoto } from "@/lib/services/product-photo";
 import { saveShop, type ShopInput } from "@/lib/services/shop-profile";
 import { savePdfSettings, saveWaitingPdfs } from "@/lib/services/bill-pdf";
@@ -389,6 +390,14 @@ export async function setCashierRulesAction(_prev: ActionResult | null, form: Fo
     return null;
   });
   if (r.ok) revalidatePath("/", "layout");
+  return r;
+}
+
+/** Installed Windows version: print without the print window. */
+export async function setDirectPrintAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser("settings.manage");
+  const r = await run(() => { setDirectPrint(getDb(), user, form.get("on") === "on"); return null; });
+  if (r.ok) revalidatePath("/settings");
   return r;
 }
 

@@ -42,7 +42,24 @@ To open from a phone/tablet on the same Wi-Fi: `http://<shop-PC-IP>:3000`.
 
 For development with live reload use `npm run dev` instead of build + start.
 
-### Windows: double-click files
+### Windows: one setup file (easiest)
+
+Download **MeezanPOS-Setup.exe** from the newest [release](https://github.com/qasimmaseed56-art/qasim-hardware-pos-rakhein/releases)
+and open it. No Node.js, Git or black window is needed. Windows may say *"Windows protected your PC"* because the file has no
+paid signature: **More info → Run anyway**.
+
+* If the shop already used START.bat on this PC, the setup asks for that old folder and brings all its data along. The old
+  folder stays as it is; its START.bat then only says that the data has moved.
+* **Meezan POS** on the desktop opens the software in its own window. Closing that window makes a last backup copy and stops it.
+* **Print** goes straight to the PC's default printer. *Settings → Print* turns this off.
+* **Update:** open the newer MeezanPOS-Setup.exe. Data, backups and bill PDFs live in `C:\MeezanPOS` and are never touched by an
+  update or by removing the program.
+* If something is wrong, `C:\MeezanPOS\logs\shop.log` says what happened. Google Drive keys go in `C:\MeezanPOS\.env.local`.
+
+The setup file is built and tried on a real Windows by `.github/workflows/windows.yml` (`windows/check.ps1` lists the checks);
+its parts are in `windows/`. Each push to `main` makes a new release.
+
+### Windows: double-click files (the older way, still works)
 
 * **START.bat** — starts the app and opens the browser (installs and builds the first time by itself).
 * **UPDATE.bat** — downloads the newest version, installs, builds and starts. Close the running app window first.

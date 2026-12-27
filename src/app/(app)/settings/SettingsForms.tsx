@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { changePasswordAction, createUserAction, removeDummyDataAction, savePdfSettingsAction, setCashierRulesAction, setUserActiveAction, setPinAction, setUserPasswordAction } from "@/app/actions";
+import { changePasswordAction, createUserAction, removeDummyDataAction, savePdfSettingsAction, setCashierRulesAction, setDirectPrintAction, setUserActiveAction, setPinAction, setUserPasswordAction } from "@/app/actions";
 import { ErrorBox } from "@/components/ui";
 import { useT } from "@/components/I18n";
 
@@ -72,6 +72,22 @@ export function PdfSettingsForm({ auto, dir, waiting }: { auto: boolean; dir: st
         <input id="pdfDir" name="dir" className="input" dir="ltr" defaultValue={dir} />
       </div>
       {auto && waiting > 0 && <div className="text-sm text-amber-800">{tr("pdfWaiting", { n: waiting })}</div>}
+      <ErrorBox error={state && !state.ok ? state.error : null} />
+      {state?.ok && <div className="text-green-700">{tr("saved")}</div>}
+      <button className="btn-primary" disabled={pending}>{tr("save")}</button>
+    </form>
+  );
+}
+
+/** Only shown in the installed Windows version, which can print without the print window. */
+export function DirectPrintForm({ on }: { on: boolean }) {
+  const tr = useT();
+  const [state, action, pending] = useActionState(setDirectPrintAction, null);
+  return (
+    <form action={action} className="card space-y-3">
+      <h2 className="section-title">{tr("directPrintTitle")}</h2>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="on" defaultChecked={on} />{tr("directPrintOn")}</label>
+      <p className="muted">{tr("directPrintHint")}</p>
       <ErrorBox error={state && !state.ok ? state.error : null} />
       {state?.ok && <div className="text-green-700">{tr("saved")}</div>}
       <button className="btn-primary" disabled={pending}>{tr("save")}</button>

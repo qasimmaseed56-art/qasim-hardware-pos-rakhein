@@ -3,12 +3,13 @@ import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { pdfSettings, waitingPdfs } from "@/lib/services/bill-pdf";
 import { getCashierRules } from "@/lib/services/cashier-rules";
+import { directPrint } from "@/lib/services/print-settings";
 import { listFailedLogins, listUsers } from "@/lib/services/users";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { getShop } from "@/lib/services/shop-profile";
 import ShopForm from "./ShopForm";
-import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, SetPinButton, UserToggle } from "./SettingsForms";
+import { CashierLimitsForm, ChangePasswordForm, DirectPrintForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, SetPinButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
   const user = await requireUser("settings.manage");
@@ -45,6 +46,7 @@ export default async function SettingsPage() {
       <div className="grid md:grid-cols-2 gap-4">
         <CashierLimitsForm key={JSON.stringify(getCashierRules(db))} {...getCashierRules(db)} />
         <PdfSettingsForm key={JSON.stringify(pdfSettings(db))} {...pdfSettings(db)} waiting={waitingPdfs(db)} />
+        {process.env.MEEZAN_WINDOW === "1" && <DirectPrintForm key={String(directPrint(db))} on={directPrint(db)} />}
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">

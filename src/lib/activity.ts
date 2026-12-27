@@ -78,6 +78,7 @@ export const ACTIVITY: Record<string, Info> = {
 
   "settings.shop": a("system", "Shop details changed", "Dukaan ki maloomat badli", "دکان کی معلومات بدلی"),
   "settings.cashier_rules": i("system", "Cashier limits changed", "Cashier ki had badli", "کیشیئر کی حد بدلی"),
+  "settings.direct_print": i("system", "Print setting changed", "Print ki setting badli", "پرنٹ کی سیٹنگ بدلی"),
   "settings.bill_pdf": a("system", "Bill PDF settings changed", "Bill PDF ki setting badli", "بل PDF کی سیٹنگ بدلی"),
   "user.create": i("system", "New login added", "Naya login banaya", "نیا لاگ ان بنایا"),
   "user.activate": i("system", "Login turned on", "Login chalu kiya", "لاگ ان چالو کیا"),
