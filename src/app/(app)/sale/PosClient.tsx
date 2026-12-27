@@ -152,6 +152,7 @@ export default function PosClient({
 
   /** Typing in the quantity box never removes the line: an unfinished number is 0 until it is complete. */
   function typeQty(productId: number, qty: number) {
+    setError(null);
     setStockWarning(null);
     setLines((ls) => ls.map((l) => (l.productId === productId ? { ...l, qty } : l)));
   }
