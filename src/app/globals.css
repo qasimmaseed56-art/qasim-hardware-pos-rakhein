@@ -4,6 +4,9 @@
 @import "@fontsource/noto-nastaliq-urdu/400.css";
 @import "@fontsource/noto-nastaliq-urdu/700.css";
 
+/* A low window: a small laptop, or Windows zoomed to 125-150%. */
+@custom-variant short (@media (max-height: 45rem));
+
 @theme {
   /* One calm blue for actions, neutral greys for everything else. The Owner can pick other colours: lib/theme.ts. */
   --color-brand-50: #eef4ff;

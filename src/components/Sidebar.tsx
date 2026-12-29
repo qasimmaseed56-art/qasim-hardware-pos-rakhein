@@ -42,7 +42,7 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
         href={it.href}
         onClick={() => setOpen(false)}
         aria-current={active ? "page" : undefined}
-        className="menu-item flex items-center gap-3 rounded-lg px-3 py-[0.55rem] text-[0.92rem] font-medium"
+        className="menu-item flex items-center gap-3 rounded-lg px-3 py-[0.55rem] short:py-1 text-[0.92rem] font-medium"
       >
         <Icon name={it.icon} className="size-[1.15rem]" />
         <span className="flex-1 truncate">{it.label}</span>
@@ -64,21 +64,21 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
         </button>
       </div>
       <aside
-        className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-screen w-64 shrink-0 border-e menu menu-line`}
+        className={`no-print ${open ? "flex" : "hidden"} md:flex flex-col fixed md:sticky top-0 z-30 h-dvh w-64 shrink-0 border-e menu menu-line`}
       >
-        <div className="flex items-center gap-3 px-5 pt-5 pb-4">
+        <div className="flex items-center gap-3 px-5 pt-5 pb-4 short:pt-3 short:pb-2">
           <ShopMark logo={shop.logo} className="size-9 rounded-lg shadow-sm ring-1 ring-white/20" icon="size-5" />
           <div className="min-w-0">
             <div className="truncate text-[0.95rem] font-semibold leading-tight">{title.name}</div>
             <div className="truncate text-[0.72rem] menu-dim">{title.sub}</div>
           </div>
         </div>
-        <nav className="flex-1 overflow-y-auto px-3 pb-4">
+        <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 short:pb-1">
           <div className="space-y-0.5">{items.filter((i) => !i.more).map(link)}</div>
           {more.length > 0 && (
             // Opens by itself while one of its screens is on show.
             <details key={String(inMore)} open={inMore} className="group/more mt-0.5">
-              <summary className="menu-item flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-[0.55rem] text-[0.92rem] font-medium [&::-webkit-details-marker]:hidden">
+              <summary className="menu-item flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-[0.55rem] short:py-1 text-[0.92rem] font-medium [&::-webkit-details-marker]:hidden">
                 <Icon name="menu" className="size-[1.15rem]" />
                 <span className="flex-1">{tr("menuMore")}</span>
                 <Icon name="chevronRight" className="size-4 rotate-90 transition-transform group-open/more:-rotate-90" />
@@ -87,8 +87,8 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
             </details>
           )}
         </nav>
-        <div className="border-t menu-line p-3">
-          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+        <div className="border-t menu-line p-3 short:px-3 short:py-1">
+          <div className="flex items-center gap-3 rounded-lg px-2 py-2 short:py-1">
             <span className="grid size-9 place-items-center rounded-full bg-slate-800 text-xs font-semibold text-slate-200 ring-1 ring-white/10">{initials}</span>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{userName}</div>
@@ -100,7 +100,7 @@ export default function Sidebar({ items, userName, role, lang }: { items: NavIte
               </button>
             </form>
           </div>
-          <label className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 menu-item">
+          <label className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 short:mt-0 short:py-0.5 menu-item">
             <Icon name="globe" className="size-4" />
             <select
               className="w-full cursor-pointer bg-transparent text-sm outline-none"
