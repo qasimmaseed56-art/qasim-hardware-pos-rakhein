@@ -183,7 +183,7 @@ purchase receiving / supplier payables / returns, and offline bills syncing once
 * **Products & Stock**: add/edit/deactivate, units, categories, low-stock warning, Owner stock adjustment with reason, full stock history, CSV import.
 * **Customers / Khata**: balances, *Aaj kis se lena hai* list (stays until paid), partial payments applied to the oldest bill first,
   ageing 0–30/31–60/61–90/90+, printable statement, ready reminder message to copy into WhatsApp.
-* **Saved bills**: search, view, reprint, Owner cancel with reason (stock restored once, refund recorded, audit log);
+* **Saved bills**: search, view (cost and profit stay hidden until the eye button is pressed, so a customer can look at the screen), reprint, Owner cancel with reason (stock restored once, refund recorded, audit log);
   Owner or Cashier edit with a mandatory reason (old bill kept and linked, who / when / why shown in the bill's record).
 * **Reports**: today / 7 days / this month / custom; sales, discount, udhaar given/received, money by payment method; profit for Owner and Cashier.
 * **Total Mall** (Owner only) and **Day closing** (expected vs counted cash).
