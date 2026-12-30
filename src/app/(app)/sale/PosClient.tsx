@@ -1006,8 +1006,8 @@ function Pos({
           </div>
         )}
 
-        {/* Always in sight: problems to fix, the total and "Complete Sale". */}
-        <div className="shrink-0 space-y-2.5 rounded-b-xl bg-slate-900 px-4 pb-3.5 pt-2.5 text-white lg:sticky lg:bottom-0">
+        {/* Always in sight: problems to fix, the total and "Complete Sale", in the colour the Owner picked. */}
+        <div className="shrink-0 space-y-2.5 rounded-b-xl border-t border-brand-200 bg-brand-50 px-4 pb-3.5 pt-2.5 lg:sticky lg:bottom-0">
           <ErrorBox error={error} />
           {approval && (
             <form className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" onSubmit={(e) => { e.preventDefault(); submit(!!stockWarning); }}>
@@ -1028,18 +1028,18 @@ function Pos({
           </div>
         )}
           <div className="flex items-end justify-between gap-3">
-            <div className="pb-1 text-sm text-slate-300">
+            <div className="pb-1 text-sm font-medium text-slate-600">
               <div>{tr("total")}</div>
-              {change > 0 && <div className="font-semibold text-emerald-300">{tr("changeDue")}: <span dir="ltr">{formatRs(change)}</span></div>}
-              {credit > 0 && lines.length > 0 && <div className="font-semibold text-amber-300">{tr("restToKhata")}: <span className="whitespace-nowrap" dir="ltr">{formatRs(credit)}</span></div>}
+              {change > 0 && <div className="font-semibold text-emerald-800">{tr("changeDue")}: <span dir="ltr">{formatRs(change)}</span></div>}
+              {credit > 0 && lines.length > 0 && <div className="font-semibold text-amber-800">{tr("restToKhata")}: <span className="whitespace-nowrap" dir="ltr">{formatRs(credit)}</span></div>}
             </div>
-            <span className="whitespace-nowrap text-[2.1rem] font-extrabold leading-tight tracking-tight tabular-nums" dir="ltr"><Bump value={formatRs(total)} /></span>
+            <span className="whitespace-nowrap text-[2.1rem] font-extrabold text-brand-900 leading-tight tracking-tight tabular-nums" dir="ltr"><Bump value={formatRs(total)} /></span>
           </div>
           <div className="flex gap-2">
             {lines.length > 0 && !quotationId && !editing && (
-              <button className="btn !px-3.5 border border-slate-600 text-white hover:bg-white/10" aria-expanded={quoteOpen} disabled={pending} onClick={() => setQuoteOpen(!quoteOpen)}><Icon name="quote" className="size-4" />{tr("quoteShort")}</button>
+              <button className="btn-light !px-3.5" aria-expanded={quoteOpen} disabled={pending} onClick={() => setQuoteOpen(!quoteOpen)}><Icon name="quote" className="size-4" />{tr("quoteShort")}</button>
             )}
-            <button className="btn-success flex-1 !py-3 !text-[1.02rem]" disabled={pending || !lines.length} onClick={() => submit(false)}>
+            <button className="btn-primary flex-1 !py-3 !text-[1.02rem] disabled:bg-brand-100 disabled:text-brand-800 disabled:opacity-100 disabled:shadow-none" disabled={pending || !lines.length} onClick={() => submit(false)}>
               {pending ? tr("saving") : <><Icon name="check" className="size-5" />{editing ? tr("saveEditedBill") : tr("completeSale")}</>}
             </button>
           </div>
