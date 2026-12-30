@@ -24,12 +24,16 @@ import { cancelQuotation, createQuotation, type QuotationInput } from "@/lib/ser
 import {
   createBackup, disconnectDrive, listDriveBackups, restoreBackup, saveBackupSettings, uploadPending, type UploadResult,
 } from "@/lib/services/backup";
+import { type CopyPlace, quickCopy, restoreCopy, saveCopySettings, type SecondState, syncSecond } from "@/lib/services/backup-copies";
+import { checkPin, PIN_STOPPED, PIN_WRONG, setPin } from "@/lib/services/pin";
 import { importOldBackup, parseOldBackup, previewOldBackup } from "@/lib/services/oldimport";
 import {
   changePassword, checkOwnPassword, createUser, LOGIN_LOCK_MINUTES, LOGIN_LOCKED, loginLockedUntil, mustChangePassword, setUserActive,
   ownerApproval, setUserPassword, verifyLogin,
 } from "@/lib/services/users";
 import { setCashierRules } from "@/lib/services/cashier-rules";
+import { setDirectPrint } from "@/lib/services/print-settings";
+import { setProductPhoto } from "@/lib/services/product-photo";
 import { saveShop, type ShopInput } from "@/lib/services/shop-profile";
 import { savePdfSettings, saveWaitingPdfs } from "@/lib/services/bill-pdf";
 import { discardHeldBill, holdBill, resumeHeldBill, type HeldBillData } from "@/lib/services/held";
@@ -37,7 +41,7 @@ import { lookupPosProduct, posProductsByIds, searchPosProducts } from "@/lib/ser
 import type { PaymentMethod } from "@/lib/services/sales";
 import type { Role } from "@/lib/permissions";
 import {
-  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierRefund, supplierReturn,
+  cancelPurchaseOrder, createPurchase, createSupplier, paySupplier, receivePurchase, supplierRefund, supplierReturn, updateSupplier,
   type PurchaseInput, type PurchaseItemInput, type TransportInput,
 } from "@/lib/services/purchases";
 
@@ -81,6 +85,24 @@ export async function loginAction(_prev: ActionResult | null, form: FormData): P
   await createSession(user.id);
   // Security (17 Dec 2026): a starting login must choose its own password first.
   redirect(mustChangePassword(db, user.id) ? "/change-password" : "/");
+}
+
+/** Login with the 4-digit PIN. A PIN never belongs to a login that must still choose its password (checkPin). */
+export async function loginPinAction(userId: number, pin: string): Promise<ActionResult> {
+  const r = checkPin(getDb(), Number(userId), String(pin ?? ""));
+  if (!r.ok) return pinRefused(r.stopped, (await cookies()).get("qh_lang")?.value ?? "en");
+  await createSession(r.id);
+  redirect("/");
+}
+
+const pinRefused = (stopped: boolean, lang: string): ActionResult =>
+  ({ ok: false, error: translateMessage(stopped ? PIN_STOPPED : PIN_WRONG, lang), code: stopped ? "PIN_STOPPED" : undefined });
+
+/** Opens the idle screen lock with the logged-in user's own PIN. */
+export async function unlockPinAction(pin: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = checkPin(getDb(), user.id, String(pin ?? ""));
+  return r.ok ? { ok: true, data: null } : pinRefused(r.stopped, user.language);
 }
 
 /** Opens the idle screen lock with the logged-in user's own password (SRS US-06). */
@@ -214,7 +236,7 @@ function productInput(form: FormData) {
     brand: str(form, "brand") || null, size: str(form, "size") || null,
     category: str(form, "category"), unit: str(form, "unit"),
     purchasePrice: money(form, "purchasePrice"), salePrice: money(form, "salePrice"),
-    reorderLevel: num(form, "reorderLevel"), photoUrl: str(form, "photoUrl") || null,
+    reorderLevel: num(form, "reorderLevel"), photo: str(form, "photo") || undefined,
     section: parseSection(str(form, "section"), "A"),
     rates: {
       contractor: optMoney(form, "rateContractor"), shopkeeper: optMoney(form, "rateShopkeeper"), regular: optMoney(form, "rateRegular"),
@@ -237,6 +259,14 @@ export async function saveProductAction(_prev: ActionResult<number> | null, form
     revalidatePath("/products", "layout");
     redirect(`/products/${r.data}`);
   }
+  return r;
+}
+
+/** Only the photo, from the product's page. null removes it. */
+export async function setProductPhotoAction(id: number, photo: string | null): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { setProductPhoto(getDb(), user, id, photo); return null; });
+  if (r.ok) revalidatePath("/products", "layout");
   return r;
 }
 
@@ -279,10 +309,17 @@ export async function importProductsAction(csv: string) {
 }
 
 // ---------- day closing ----------
+/** A copy of the day's work as soon as the day is closed, also on the USB. After the answer, so nobody waits for it. */
+function copyBackupLater() {
+  after(async () => {
+    try { quickCopy(getDb()); await syncSecond(getDb()); } catch (e) { console.error("[backup copy]", e instanceof Error ? e.message : e); }
+  });
+}
+
 export async function closeDayAction(_prev: ActionResult<{ expected: number; difference: number }> | null, form: FormData) {
   const user = await requireUser();
   const r = await run(() => closeDay(getDb(), user, { countedCash: money(form, "counted"), notes: str(form, "notes") }));
-  if (r.ok) revalidatePath("/day-close");
+  if (r.ok) { copyBackupLater(); revalidatePath("/day-close"); }
   return r;
 }
 
@@ -356,6 +393,14 @@ export async function setCashierRulesAction(_prev: ActionResult | null, form: Fo
   return r;
 }
 
+/** Installed Windows version: print without the print window. */
+export async function setDirectPrintAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const user = await requireUser("settings.manage");
+  const r = await run(() => { setDirectPrint(getDb(), user, form.get("on") === "on"); return null; });
+  if (r.ok) revalidatePath("/settings");
+  return r;
+}
+
 /** Name, address, phone, logo, receipt footer and colour of the shop. */
 export async function saveShopAction(input: ShopInput): Promise<ActionResult> {
   const user = await requireUser("settings.manage");
@@ -398,14 +443,15 @@ export async function deleteFormulaAction(id: number) {
 }
 
 // ---------- backup, Google Drive, restore (new SRS 6.2) ----------
-export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null }>> {
+export async function backupNowAction(): Promise<ActionResult<{ file: string; drive: UploadResult | null; second: SecondState }>> {
   const user = await requireUser();
   const r = await run(async () => {
     const db = getDb();
     const b = createBackup(db, user, "manual");
+    const second = await syncSecond(db);
     // Sent to Drive straight away when there is internet; otherwise the timer tries again later.
     const drive = b.drive_status === "pending" ? await uploadPending(db) : null;
-    return { file: b.db_file, drive };
+    return { file: b.db_file, drive, second };
   });
   revalidatePath("/backup");
   return r;
@@ -426,6 +472,14 @@ export async function saveBackupSettingsAction(_prev: ActionResult | null, form:
   return r;
 }
 
+/** The hourly copy and the second folder (USB). The first files are copied at once, so the Owner sees that it works. */
+export async function saveCopySettingsAction(input: { hourly: boolean; dir: string }): Promise<ActionResult<SecondState>> {
+  const user = await requireUser();
+  const r = await run(() => { saveCopySettings(getDb(), user, { hourly: !!input.hourly, dir: String(input.dir ?? "") }); return syncSecond(getDb()); });
+  if (r.ok) revalidatePath("/backup");
+  return r;
+}
+
 export async function disconnectDriveAction() {
   const user = await requireUser();
   const r = await run(() => disconnectDrive(getDb(), user));
@@ -439,9 +493,12 @@ export async function listDriveBackupsAction() {
 }
 
 /** After a restore everyone logs in again (the restored data has its own users and passwords). */
-export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; password: string }) {
+export async function restoreBackupAction(input: { backupId?: number; driveFileId?: string; copy?: { place: CopyPlace; name: string }; password: string }) {
   const user = await requireUser();
-  const r = await run(() => restoreBackup(getDb(), user, input));
+  const password = String(input.password ?? "");
+  const r = await run(() => (input.copy
+    ? restoreCopy(getDb(), user, { place: input.copy.place, name: String(input.copy.name), password })
+    : restoreBackup(getDb(), user, { backupId: input.backupId, driveFileId: input.driveFileId, password })));
   if (r.ok) {
     (await cookies()).delete("qh_session");
     revalidatePath("/", "layout");
@@ -489,6 +546,14 @@ export async function setUserPasswordAction(userId: number, password: string) {
   return r;
 }
 
+/** The Owner gives a login a PIN for the counter, or takes it away (null). */
+export async function setPinAction(userId: number, pin: string | null, password: string): Promise<ActionResult> {
+  const user = await requireUser("user.manage");
+  const r = await run(() => { setPin(getDb(), user, Number(userId), pin === null ? null : String(pin), String(password ?? "")); return null; });
+  revalidatePath("/", "layout");
+  return r;
+}
+
 export async function changePasswordAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   // Also used on the forced change-password page, so it must not send that login back to the same page.
   const user = await getCurrentUser();
@@ -516,6 +581,13 @@ export async function removeDummyDataAction() {
 export async function createSupplierAction(input: { name: string; phone?: string; notes?: string }) {
   const user = await requireUser();
   const r = await run(() => createSupplier(getDb(), user, input));
+  if (r.ok) revalidatePath("/purchases", "layout");
+  return r;
+}
+
+export async function updateSupplierAction(id: number, input: { name: string; phone?: string; notes?: string }): Promise<ActionResult> {
+  const user = await requireUser();
+  const r = await run(() => { updateSupplier(getDb(), user, id, input); return null; });
   if (r.ok) revalidatePath("/purchases", "layout");
   return r;
 }

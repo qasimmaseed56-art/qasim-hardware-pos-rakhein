@@ -8,6 +8,7 @@ import { useShop, useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
 import BillDone, { type DoneBill } from "@/components/BillDone";
 import PriceInput, { parsePrice } from "@/components/PriceInput";
+import SoundToggle from "@/components/SoundToggle";
 import QtyInput from "@/components/QtyInput";
 import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
@@ -19,6 +20,7 @@ import { roundQty } from "@/lib/qty";
 import { shopFull } from "@/lib/shop";
 import { billText } from "@/lib/share";
 import { formatDateTime } from "@/lib/time";
+import { playSound } from "@/lib/sound";
 import { makeMatcher, rankProducts } from "@/lib/search";
 import type { CustomItem } from "@/lib/services/custom";
 import type { PaymentMethod } from "@/lib/services/sales";
@@ -146,6 +148,7 @@ function Pos({
   const dueDaysOk = Number.isInteger(dueDays) && dueDays >= 1 && dueDays <= 365;
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
+  useEffect(() => { if (error || stockWarning || approval) playSound("error"); }, [error, stockWarning, approval]);
   const [negReason, setNegReason] = useState("");
   const [done, setDone] = useState<DoneBill | null>(null);
   const [txnId, setTxnId] = useState(() => draft?.txnId ?? newTxnId());
@@ -306,6 +309,7 @@ function Pos({
   }, [lastAdded]);
 
   function add(p: PosProduct) {
+    playSound("add");
     forgetApproval();
     setLastAdded({ id: p.id });
     setError(null);
@@ -389,7 +393,7 @@ function Pos({
     const shownForThis = view.forQuery === typed ? suggestions[hi] ?? null : null;
     // Empty the box at once so the next scan starts clean while the server answers.
     setQuery(""); setHi(0);
-    const notFound = () => { if (!queryRef.current.trim()) setQuery(typed); };
+    const notFound = () => { playSound("error"); if (!queryRef.current.trim()) setQuery(typed); };
     void (async () => {
       try {
         const r = await lookupPosProductAction(section, typed);
@@ -623,7 +627,7 @@ function Pos({
               </Link>;
             })}
           </nav>
-          <Link href={`/bills?section=${section}`} className="link text-sm">{tr("oldBills")}</Link>
+          <span className="flex items-center gap-2"><SoundToggle /><Link href={`/bills?section=${section}`} className="link text-sm">{tr("oldBills")}</Link></span>
         </div>
         <div className="relative">
           <input

@@ -1,0 +1,75 @@
+# Builds MeezanPOS-Setup.exe on a real Windows, installs it there over an old shop folder, opens and closes it, updates and
+# removes it, and only then hands the file out. On main it becomes a release that the shop can download.
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build
+        env:
+          MEEZAN_STANDALONE: "1"
+        run: npm run build
+      - name: Pack
+        shell: pwsh
+        run: |
+          node windows/pack.mjs
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:windows\meezan.ico /out:dist\files\MeezanPOS.exe windows\launcher.cs
+          if ($LASTEXITCODE) { exit 1 }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Qp "/DVersion=1.0.${{ github.run_number }}" windows\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, open, close, update and remove
+        shell: pwsh
+        env:
+          MEEZAN_QUIET: "1"
+        run: ./windows/check.ps1
+      - name: What the software said
+        if: always()
+        shell: pwsh
+        run: Get-Content C:\MeezanPOS\logs\shop.log -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeezanPOS-Setup
+          path: dist/MeezanPOS-Setup.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: MeezanPOS-Setup
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "v1.0.${{ github.run_number }}" MeezanPOS-Setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "Meezan POS 1.0.${{ github.run_number }}" --notes "Windows: MeezanPOS-Setup.exe download kar ke chalayein. Update ke liye bhi yehi file."

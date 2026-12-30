@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatRs } from "@/lib/money";
 import { canPrintFrame, printFrame } from "@/lib/print";
 import { waLink, waNumber } from "@/lib/share";
+import { playSound } from "@/lib/sound";
 import { useT } from "./I18n";
 import { Icon } from "./Icon";
 
@@ -25,11 +26,12 @@ export default function BillDone({ done, onNext }: { done: DoneBill; onNext: () 
   const saved = useSyncExternalStore(noSubscribe, () => localStorage.getItem(AUTO_KEY) === "1", () => false);
   const [picked, setPicked] = useState<boolean | null>(null);
   const auto = picked ?? saved;
+  useEffect(() => playSound("done"), []);
   const print = () => (canPrintFrame() ? printFrame(frame.current) : window.open(`/receipt/${done.saleId}`, "_blank"));
   return (
     <div className="mx-auto mt-2 grid max-w-4xl gap-4 md:mt-6 md:grid-cols-[minmax(0,1fr)_360px]">
       <div className="card done-in self-start space-y-4 !p-7">
-        <span className={`grid size-14 place-items-center rounded-full ring-8 ${done.offline ? "bg-amber-50 text-amber-600 ring-amber-50/50" : "bg-emerald-50 text-emerald-600 ring-emerald-50/50"}`}><Icon name={done.offline ? "wifiOff" : "checkCircle"} className="size-7" /></span>
+        <span className={`pop grid size-14 place-items-center rounded-full ring-8 ${done.offline ? "bg-amber-50 text-amber-600 ring-amber-50/50" : "bg-emerald-50 text-emerald-600 ring-emerald-50/50"}`}><Icon name={done.offline ? "wifiOff" : "checkCircle"} className="size-7" /></span>
         <div>
           <h1 className="page-title !mb-1">{tr("billSaved")}</h1>
           <div className="text-slate-600">{done.offline ? tr("tempBillNo") : tr("billNo")}: <b className="text-slate-900">{done.billNo}</b></div>

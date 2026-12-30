@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import {
   backupNowAction, disconnectDriveAction, importOldBackupAction, listDriveBackupsAction, previewOldBackupAction, restoreBackupAction,
-  saveBackupSettingsAction, sendBackupsNowAction,
+  saveBackupSettingsAction, saveCopySettingsAction, sendBackupsNowAction,
 } from "@/app/actions";
 import { formatRs } from "@/lib/money";
 import type { OldBackupPreview, OldImportResult } from "@/lib/services/oldimport";
+import type { CopyFile, SecondState } from "@/lib/services/backup-copies";
 import { useT } from "@/components/I18n";
 import { ErrorBox } from "@/components/ui";
 import { Icon } from "@/components/Icon";
@@ -81,8 +82,76 @@ export function BackupSettingsForm({ auto, time }: { auto: boolean; time: string
   );
 }
 
+/** The second folder (USB) and the hourly copy. */
+export function CopySettingsForm({ hourly, state, drives, checked, keep }: { hourly: boolean; state: SecondState; drives: string[]; checked: string; keep: number }) {
+  const tr = useT();
+  const [v, setV] = useState({ hourly, dir: state.dir });
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [pending, start] = useTransition();
+  const set = (patch: Partial<typeof v>) => { setSaved(false); setV({ ...v, ...patch }); };
+  return (
+    <form className="card space-y-3 md:col-span-2" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => {
+        const r = await saveCopySettingsAction(v);
+        setError(r.ok ? null : r.error);
+        setSaved(r.ok);
+      });
+    }}>
+      <h2 className="section-title"><Icon name="database" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("copyTitle")}</h2>
+      <p className="text-sm text-slate-700">{tr("copyInfo")}</p>
+      <div>
+        <label className="label" htmlFor="copy-dir">{tr("copyFolder")}</label>
+        <input id="copy-dir" className="input" dir="ltr" placeholder="E:\MeezanBackup" value={v.dir} onChange={(e) => set({ dir: e.target.value })} />
+      </div>
+      {drives.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {tr("copyPick")}
+          {drives.map((d) => <button key={d} type="button" className="btn-light btn-sm" dir="ltr" onClick={() => set({ dir: `${d}MeezanBackup` })}>{d}MeezanBackup</button>)}
+        </div>
+      )}
+      <label className="flex items-center gap-2"><input type="checkbox" checked={v.hourly} onChange={(e) => set({ hourly: e.target.checked })} /> {tr("copyHourly")}</label>
+      <p className="text-xs text-slate-500">{tr("copyHourlyHint", { n: keep })}</p>
+      {!state.dir ? <p className="text-sm text-amber-800">{tr("copyNone")}</p>
+        : state.error ? <div className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">{tr(`copyErr_${state.error}`)}</div>
+          : state.okAt && <p className="text-sm text-green-700"><Icon name="check" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("copyOk", { t: checked })}</p>}
+      <ErrorBox error={error} />
+      <div className="flex items-center gap-3">
+        <button className="btn-primary" disabled={pending}>{pending ? tr("saving") : tr("save")}</button>
+        {saved && <span className="text-sm text-green-700">{tr("saved")}</span>}
+      </div>
+    </form>
+  );
+}
+
+/** Copies found in a folder, each with Restore. Closed until needed. */
+export function CopyList({ title, files }: { title: string; files: (CopyFile & { when: string })[] }) {
+  const tr = useT();
+  if (!files.length) return null;
+  return (
+    <details className="card">
+      <summary className="section-title cursor-pointer">{title} ({files.length})</summary>
+      <div className="mt-3 overflow-x-auto">
+        <table className="table">
+          <tbody>
+            {files.map((f) => (
+              <tr key={f.name}>
+                <td>{f.when}</td>
+                <td className="text-sm">{tr(f.quick ? "copyQuick" : "copyFull")}</td>
+                <td className="text-sm text-slate-500" dir="ltr">{(f.size / 1048576).toFixed(1)} MB</td>
+                <td><RestoreButton copy={{ place: f.place, name: f.name }} label={f.when} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 /** Restore asks for the Owner's password and says clearly what happens. */
-export function RestoreButton({ backupId, driveFileId, label }: { backupId?: number; driveFileId?: string; label: string }) {
+export function RestoreButton({ backupId, driveFileId, copy, label }: { backupId?: number; driveFileId?: string; copy?: Pick<CopyFile, "place" | "name">; label: string }) {
   const tr = useT();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -99,7 +168,7 @@ export function RestoreButton({ backupId, driveFileId, label }: { backupId?: num
       <div className="flex gap-2">
         <button className="btn-danger !py-1 !px-2" disabled={pending || !password} onClick={() => start(async () => {
           setError(null);
-          const r = await restoreBackupAction({ backupId, driveFileId, password });
+          const r = await restoreBackupAction({ backupId, driveFileId, copy, password });
           if (!r.ok) return setError(r.error);
           router.replace("/login?restored=1");
         })}>{pending ? tr("restoring") : tr("yesRestore")}</button>

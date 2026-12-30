@@ -4,9 +4,10 @@ import { getDb } from "@/lib/db";
 import { isLoopback } from "@/lib/gdrive";
 import { makeT, type LabelKey } from "@/lib/i18n";
 import { backupDir, backupSettings, driveState, KEEP_LOCAL, listBackups } from "@/lib/services/backup";
+import { copySettings, KEEP_QUICK, listCopies, otherDrives, secondState } from "@/lib/services/backup-copies";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
-import { BackupNow, BackupSettingsForm, DisconnectDrive, DriveRestoreList, OldSoftwareImport, RestoreButton, SendNow } from "./BackupForms";
+import { BackupNow, BackupSettingsForm, CopyList, CopySettingsForm, DisconnectDrive, DriveRestoreList, OldSoftwareImport, RestoreButton, SendNow } from "./BackupForms";
 import { Icon } from "@/components/Icon";
 
 const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -20,6 +21,8 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
   const drive = driveState(db);
   const settings = backupSettings(db);
   const rows = listBackups(db, user);
+  const second = secondState(db);
+  const copies = (place: "pc" | "second") => listCopies(db, user, place).map((c) => ({ ...c, when: formatDateTime(c.at) }));
   const host = (await headers()).get("host") ?? "";
   const flash = typeof sp.drive === "string" ? sp.drive : "";
   const flashKey: Record<string, LabelKey> = {
@@ -74,6 +77,7 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
           )}
         </div>
         <BackupSettingsForm auto={settings.auto} time={settings.time} />
+        <CopySettingsForm key={second.dir} hourly={copySettings(db).hourly} state={second} drives={otherDrives()} checked={second.okAt ? formatDateTime(second.okAt) : ""} keep={KEEP_QUICK} />
       </div>
 
       <div className="card !p-0 overflow-x-auto">
@@ -111,6 +115,9 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
         </table>
       </div>
 
+      <CopyList title={tr("copyQuickList")} files={copies("pc")} />
+      <CopyList title={tr("copySecondList")} files={copies("second")} />
+
       {drive.connected && <DriveRestoreList />}
 
       <OldSoftwareImport />
@@ -119,6 +126,7 @@ export default async function BackupPage({ searchParams }: PageProps<"/backup">)
         <h2 className="section-title"><Icon name="refresh" className="me-2 inline size-[1.1em] align-[-0.2em] text-slate-400" />{tr("restoreHelpTitle")}</h2>
         <p>{tr("restoreHelp1")}</p>
         <p>{tr("restoreHelp2")}</p>
+        <p>{tr("restoreHelp3")}</p>
       </div>
     </div>
   );

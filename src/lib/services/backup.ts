@@ -330,12 +330,16 @@ export function checkBackupFile(file: string): BackupCheck {
  */
 export async function restoreBackup(
   db: DB, actor: Actor, input: { backupId?: number; driveFileId?: string; password: string }, f: Fetch = fetch,
+  /** A backup file found by the server itself (services/backup-copies.ts). Never filled from the request. */
+  copy?: { file: string; label: string },
 ): Promise<{ safetyBackup: string; check: BackupCheck }> {
   assertCan(actor.role, "backup.manage");
   if (!checkOwnPassword(db, actor, input.password ?? "")) throw new UserError("Password ghalat hai.");
   let file: string | null = null;
   let label: string;
-  if (input.backupId) {
+  if (copy) {
+    ({ file, label } = copy);
+  } else if (input.backupId) {
     const row = getBackup(db, input.backupId);
     if (!row) throw new UserError("Backup nahi mila.");
     file = backupFilePath(row, "db");

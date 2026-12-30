@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/time";
 import { makeT, type LabelKey } from "@/lib/i18n";
 import { Badge, Rs } from "@/components/ui";
 import ProductForm from "../ProductForm";
-import { ActiveToggle, AdjustStockForm } from "./ProductActions";
+import { ActiveToggle, AdjustStockForm, ProductPhoto } from "./ProductActions";
 import { Icon } from "@/components/Icon";
 
 
@@ -34,6 +34,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         <Badge color={SECTION_META[p.section].badge}><Icon name={SECTION_META[p.section].icon} className="size-3.5" />{tr(SECTION_META[p.section].label)}</Badge>
         {p.is_dummy ? <Badge>{tr("dummy")}</Badge> : null}
         {can(user.role, "label.print") && !edit && <a href={`/labels?product=${p.id}`} className="btn-light ms-auto">{tr("printLabels")}</a>}
+        {can(user.role, "activity.view") && !edit && <a href={`/activity?target=product:${p.id}`} className="btn-light"><Icon name="clock" className="size-4" />{tr("actSeeRecord")}</a>}
         {manage && !edit && <a href={`?edit=1`} className="btn-light"><Icon name="edit" className="me-1.5 inline size-[1.05em] align-[-0.15em]" />{tr("edit")}</a>}
       </div>
 
@@ -42,7 +43,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           categories={listCategories(db)} units={listUnits(db)} paintTypes={PAINT_TYPES} finishes={PAINT_FINISHES}
           initial={{
             id: p.id, name: p.name, code: p.code, barcode: p.barcode ?? "", brand: p.brand ?? "", size: p.size ?? "", category: p.category, unit: p.unit,
-            purchasePrice: money(p.purchase_price ?? 0), salePrice: money(p.sale_price), reorderLevel: String(p.reorder_level), photoUrl: p.photo_url ?? "",
+            purchasePrice: money(p.purchase_price ?? 0), salePrice: money(p.sale_price), reorderLevel: String(p.reorder_level),
             rateContractor: rates.contractor !== undefined ? money(rates.contractor) : "",
             rateShopkeeper: rates.shopkeeper !== undefined ? money(rates.shopkeeper) : "",
             rateRegular: rates.regular !== undefined ? money(rates.regular) : "",
@@ -52,7 +53,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         />
       ) : (
         <div className="card grid sm:grid-cols-4 gap-4">
-          {p.photo_url && <img src={p.photo_url} alt="" className="w-32 h-32 object-cover rounded sm:row-span-2" />}
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small picture kept by the shop */}
+          {p.photo_url && !manage && <img src={p.photo_url} alt="" className="size-32 rounded-xl object-cover sm:row-span-2" />}
+          {manage && <div className="sm:col-span-4"><ProductPhoto id={p.id} photo={p.photo_url} /></div>}
           <Field label={tr("code")} value={p.code} />
           <Field label={tr("pfBarcode")} value={p.barcode ?? "-"} />
           <Field label={tr("category")} value={p.category} />

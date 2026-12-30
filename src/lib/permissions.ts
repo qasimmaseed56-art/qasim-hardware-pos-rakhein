@@ -38,6 +38,7 @@ export const PERMISSIONS = [
   "settings.manage",
   "backup.manage",         // backup, full Excel download, Google Drive, restore (new SRS DT-08: Owner only)
   "user.manage",
+  "activity.view",         // the record of who did what and when
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

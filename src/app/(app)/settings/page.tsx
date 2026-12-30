@@ -3,12 +3,13 @@ import { getDb } from "@/lib/db";
 import { makeT } from "@/lib/i18n";
 import { pdfSettings, waitingPdfs } from "@/lib/services/bill-pdf";
 import { getCashierRules } from "@/lib/services/cashier-rules";
+import { directPrint } from "@/lib/services/print-settings";
 import { listFailedLogins, listUsers } from "@/lib/services/users";
 import { formatDateTime } from "@/lib/time";
 import { Badge } from "@/components/ui";
 import { getShop } from "@/lib/services/shop-profile";
 import ShopForm from "./ShopForm";
-import { CashierLimitsForm, ChangePasswordForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, UserToggle } from "./SettingsForms";
+import { CashierLimitsForm, ChangePasswordForm, DirectPrintForm, PdfSettingsForm, NewUserForm, RemoveDummyData, SetPasswordButton, SetPinButton, UserToggle } from "./SettingsForms";
 
 export default async function SettingsPage() {
   const user = await requireUser("settings.manage");
@@ -33,17 +34,19 @@ export default async function SettingsPage() {
                 <td>{u.name}</td><td>{u.username}</td>
                 <td><Badge color={u.role === "owner" ? "blue" : "gray"}>{tr(u.role)}</Badge></td>
                 <td>{u.active ? <Badge color="green">{tr("active")}</Badge> : <Badge color="red">{tr("inactive")}</Badge>}</td>
-                <td><div className="flex flex-wrap items-center gap-3">{u.id !== user.id && <SetPasswordButton id={u.id} name={u.name} />}{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</div></td>
+                <td><div className="flex flex-wrap items-center gap-3">{u.active ? <SetPinButton id={u.id} name={u.name} hasPin={!!u.has_pin} /> : null}{u.id !== user.id && <SetPasswordButton id={u.id} name={u.name} />}{u.id !== user.id && <UserToggle id={u.id} active={!!u.active} />}</div></td>
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="px-4 pb-2 text-sm text-slate-500">{tr("pinHint")}</p>
         <p className="text-sm text-slate-500 px-4 pb-4">{tr("cashierRules")}</p>
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
         <CashierLimitsForm key={JSON.stringify(getCashierRules(db))} {...getCashierRules(db)} />
         <PdfSettingsForm key={JSON.stringify(pdfSettings(db))} {...pdfSettings(db)} waiting={waitingPdfs(db)} />
+        {process.env.MEEZAN_WINDOW === "1" && <DirectPrintForm key={String(directPrint(db))} on={directPrint(db)} />}
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">

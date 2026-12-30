@@ -19,11 +19,11 @@ export const LOGIN_LOCKED = "Bohat dafa ghalat password. Ye login {min} minute k
 
 const APPROVAL_LOCKED = "Bohat dafa ghalat password. Kuch der baad koshish karein ya Owner apne login se bill banaye.";
 
-export type UserRow = { id: number; name: string; username: string; role: Role; active: number; language: string; created_at: string };
+export type UserRow = { id: number; name: string; username: string; role: Role; active: number; language: string; created_at: string; has_pin: number };
 
 export function listUsers(db: DB, actor: Actor): UserRow[] {
   assertCan(actor.role, "user.manage");
-  return db.prepare("SELECT id, name, username, role, active, language, created_at FROM users ORDER BY id").all() as UserRow[];
+  return db.prepare("SELECT id, name, username, role, active, language, created_at, pin_hash IS NOT NULL AS has_pin FROM users ORDER BY id").all() as UserRow[];
 }
 
 export function createUser(db: DB, actor: Actor, input: { name: string; username: string; password: string; role: Role }) {
@@ -65,6 +65,9 @@ export function changePassword(db: DB, actor: Actor, current: string, next: stri
   audit(db, { userId: actor.id, action: "user.change_password", target: `user:${actor.id}` });
 }
 
+/** The right password was typed: a PIN that stopped after wrong tries (services/pin.ts) can be used again. */
+const pinWorksAgain = (db: DB, userId: number) => db.prepare("UPDATE users SET pin_fails = 0 WHERE id = ? AND pin_fails > 0").run(userId);
+
 export function verifyLogin(db: DB, username: string, password: string): { id: number } | null {
   const name = username.trim();
   const u = db.prepare("SELECT id, password_hash, active FROM users WHERE username = ?").get(name) as
@@ -84,6 +87,7 @@ export function verifyLogin(db: DB, username: string, password: string): { id: n
   record(ok, false);
   // Still on a starting password (e.g. a database made before this check): must choose a new one first.
   if (ok && u && isDefaultPassword(password)) db.prepare("UPDATE users SET must_change_password = 1 WHERE id = ?").run(u.id);
+  if (ok && u) pinWorksAgain(db, u.id);
   return ok && u ? { id: u.id } : null;
 }
 
@@ -120,7 +124,8 @@ export function checkOwnPassword(db: DB, actor: Actor, password: string): boolea
   // The same lockout as the login page: too many wrong tries and the password is not checked any more for a while.
   const locked = !!u && !!loginLockedUntil(db, u.username, actor.id);
   const ok = !!u && !locked && bcrypt.compareSync(password, u.password_hash);
-  if (!ok) {
+  if (ok) pinWorksAgain(db, actor.id);
+  else {
     db.prepare("INSERT INTO login_attempts(created_at, username, user_id, success, blocked) VALUES (?,?,?,0,?)")
       .run(nowIso(), `(unlock) ${actor.name}`.slice(0, 60), actor.id, locked ? 1 : 0);
   }
@@ -166,8 +171,9 @@ export function setUserPassword(db: DB, actor: Actor, userId: number, next: stri
   if (isDefaultPassword(next)) throw new UserError(NOT_DEFAULT);
   const target = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
   if (!target) throw new UserError("User nahi mila.");
+  // The old PIN may be known to others too: the Owner gives a new one.
   // A new password from the Owner also opens a login that was locked after wrong passwords.
-  db.prepare("UPDATE users SET password_hash = ?, must_change_password = 0, lock_reset_at = ? WHERE id = ?").run(bcrypt.hashSync(next, 10), nowIso(), userId);
+  db.prepare("UPDATE users SET password_hash = ?, must_change_password = 0, pin_hash = NULL, pin_fails = 0, lock_reset_at = ? WHERE id = ?").run(bcrypt.hashSync(next, 10), nowIso(), userId);
   if (userId !== actor.id) db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
   audit(db, { userId: actor.id, action: "user.set_password", target: `user:${userId}` });
 }
