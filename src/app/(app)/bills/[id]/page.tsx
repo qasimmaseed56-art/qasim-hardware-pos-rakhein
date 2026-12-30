@@ -12,6 +12,7 @@ import { listReturnsForSale } from "@/lib/services/returns";
 import { daysBetween, formatDateTime, localDate } from "@/lib/time";
 import { Badge, Rs } from "@/components/ui";
 import CancelBill from "./CancelBill";
+import { ProfitButton, ProfitCover, WhenProfitShown } from "./ProfitCover";
 import { Icon, type IconName } from "@/components/Icon";
 import ShareBill from "@/components/ShareBill";
 import { billText } from "@/lib/share";
@@ -20,7 +21,8 @@ import { billText } from "@/lib/share";
  * One bill, laid out like an invoice (owner's request, 16 Dec 2026): the bill number on top, a header with
  * customer / date / cashier / due date, the items table, a payment summary (paid, remaining, due date), the payment
  * history, the full edit and cancel record (who, when, why), and every action in one row. Cost and profit are shown to
- * whoever has product.view_cost (Owner and Cashier). Editing needs sale.edit (Owner and Cashier, reason required);
+ * whoever has product.view_cost (Owner and Cashier), but only after they press the eye button, because customers look
+ * at this screen too (owner's request, 30 Dec 2026). Editing needs sale.edit (Owner and Cashier, reason required);
  * cancelling needs sale.cancel (Owner only).
  */
 export default async function BillPage({ params, searchParams }: PageProps<"/bills/[id]">) {
@@ -120,13 +122,17 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
         </div>
       </section>
 
+      <ProfitCover key={sale.id}>
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
           {/* Items */}
           <section className="card !p-0 overflow-hidden">
             <div className="flex items-center justify-between px-5 pt-4 pb-3">
               <h2 className="section-title">{tr("product")}</h2>
-              <span className="text-sm text-slate-500">{tr("itemsN", { n: sale.items.length })}</span>
+              <div className="flex items-center gap-2">
+                {showCost && <ProfitButton />}
+                <span className="text-sm text-slate-500">{tr("itemsN", { n: sale.items.length })}</span>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="table whitespace-nowrap">
@@ -134,7 +140,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
                   <tr>
                     <th className="w-10">#</th><th>{tr("product")}</th><th className="text-end">{tr("qty")}</th>
                     <th className="text-end">{tr("unitPrice")}</th><th className="text-end">{tr("total")}</th>
-                    {showCost && <><th className="text-end">{tr("cost")}</th><th className="text-end">{tr("profit")}</th></>}
+                    {showCost && <WhenProfitShown><th className="text-end">{tr("cost")}</th><th className="text-end">{tr("profit")}</th></WhenProfitShown>}
                   </tr>
                 </thead>
                 <tbody>
@@ -148,14 +154,14 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
                       <td className="text-end tabular-nums">{i.quantity} <span className="text-slate-500">{i.unit}</span></td>
                       <td className="text-end"><Rs v={i.sale_price} /></td>
                       <td className="text-end font-semibold text-slate-900"><Rs v={i.line_total} /></td>
-                      {showCost && <><td className="text-end text-slate-500"><Rs v={Math.round((i.cost_price ?? 0) * i.quantity)} /></td><td className={`text-end ${(i.profit ?? 0) < 0 ? "text-red-700" : "text-emerald-700"}`}><Rs v={i.profit ?? 0} /></td></>}
+                      {showCost && <WhenProfitShown><td className="text-end text-slate-500"><Rs v={Math.round((i.cost_price ?? 0) * i.quantity)} /></td><td className={`text-end ${(i.profit ?? 0) < 0 ? "text-red-700" : "text-emerald-700"}`}><Rs v={i.profit ?? 0} /></td></WhenProfitShown>}
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="text-sm"><td colSpan={4} className="text-end font-normal text-slate-500">{tr("subtotal")}</td><td className="text-end"><Rs v={sale.subtotal} /></td>{showCost && <td colSpan={2} />}</tr>
-                  {sale.discount > 0 && <tr className="text-sm"><td colSpan={4} className="text-end font-normal text-slate-500">{tr("discount")}</td><td className="text-end text-red-700">−<Rs v={sale.discount} /></td>{showCost && <td colSpan={2} />}</tr>}
-                  <tr><td colSpan={4} className="text-end">{tr("total")}</td><td className="text-end text-base"><Rs v={sale.total} /></td>{showCost && <td colSpan={2} />}</tr>
+                  <tr className="text-sm"><td colSpan={4} className="text-end font-normal text-slate-500">{tr("subtotal")}</td><td className="text-end"><Rs v={sale.subtotal} /></td>{showCost && <WhenProfitShown><td colSpan={2} /></WhenProfitShown>}</tr>
+                  {sale.discount > 0 && <tr className="text-sm"><td colSpan={4} className="text-end font-normal text-slate-500">{tr("discount")}</td><td className="text-end text-red-700">−<Rs v={sale.discount} /></td>{showCost && <WhenProfitShown><td colSpan={2} /></WhenProfitShown>}</tr>}
+                  <tr><td colSpan={4} className="text-end">{tr("total")}</td><td className="text-end text-base"><Rs v={sale.total} /></td>{showCost && <WhenProfitShown><td colSpan={2} /></WhenProfitShown>}</tr>
                 </tfoot>
               </table>
             </div>
@@ -256,6 +262,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
 
           {/* Profit: only for logins with product.view_cost; getSale leaves cost and profit out for the rest. */}
           {showCost && sale.profit !== undefined && (
+            <WhenProfitShown>
             <section className="card">
               <h2 className="section-title mb-1">{tr("profitPanel")}</h2>
               <p className="mb-3 text-xs text-slate-500">{tr("notOnReceipt")}</p>
@@ -277,6 +284,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
                 )}
               </dl>
             </section>
+            </WhenProfitShown>
           )}
 
           {/* Edit and cancel record */}
@@ -291,6 +299,7 @@ export default async function BillPage({ params, searchParams }: PageProps<"/bil
           </section>
         </div>
       </div>
+      </ProfitCover>
     </div>
   );
 }
