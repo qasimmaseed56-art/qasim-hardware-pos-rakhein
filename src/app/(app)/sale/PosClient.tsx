@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 import { completeSaleAction, editSaleAction, createCustomerAction, setCustomerPhoneAction, createQuotationAction, discardHeldBillAction, holdBillAction, resumeHeldBillAction, searchPosProductsAction, lookupPosProductAction, posProductsByIdsAction } from "@/app/actions";
 import { useShop, useT } from "@/components/I18n";
 import { Icon } from "@/components/Icon";
@@ -13,6 +13,7 @@ import { ErrorBox } from "@/components/ui";
 import { SECTION_META, SECTIONS, saleHref, type Section } from "@/lib/sections";
 import { methodLabel } from "@/lib/i18n";
 import { billProfit, discountPaisa as discountOf, formatRs, lineTotal, toPaisa } from "@/lib/money";
+import { clearDraft, draftCounts, readDraft, writeDraft } from "@/lib/draft";
 import { enqueue, isNetworkError, tempBillNo } from "@/lib/offline";
 import { roundQty } from "@/lib/qty";
 import { shopFull } from "@/lib/shop";
@@ -62,10 +63,19 @@ const METHODS: PaymentMethod[] = ["cash", "card", "bank", "easypaisa", "jazzcash
 
 const newTxnId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export default function PosClient({
+const noSubscribe = () => () => {};
+
+/** The bill kept in this browser tab can only be read in the browser, so the screen starts again once after a page load. */
+export default function PosClient(props: Omit<ComponentProps<typeof Pos>, "inBrowser">) {
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  return <Pos key={String(inBrowser)} {...props} inBrowser={inBrowser} />;
+}
+
+function Pos({
   browse, categories = [], onBill = [], customers: initialCustomers, canOverrideStock, canAddCustomer, showProfit = false, held = [], section: openedSection = "A", fromQuote = null, editing = null, openError = null,
-  canChangePrice = false, discountLimit = null, customNeedsOwner = false,
+  canChangePrice = false, discountLimit = null, customNeedsOwner = false, userId, inBrowser,
 }: {
+  userId: number; inBrowser: boolean;
   browse: PosSearchResult; categories?: string[]; onBill?: PosProduct[]; customers: Customer[]; canOverrideStock: boolean; canAddCustomer: boolean;
   showProfit?: boolean; held?: HeldSummary[]; section?: Section; fromQuote?: FromQuote | null; editing?: EditingBill | null; openError?: string | null;
   canChangePrice?: boolean; /** Largest discount (%) without the Owner; null = no limit. */ discountLimit?: number | null; customNeedsOwner?: boolean;
@@ -73,6 +83,16 @@ export default function PosClient({
   // Both stay as they were when the screen opened: a quotation is closed as soon as its bill is saved.
   const [section] = useState(openedSection);
   const [openedBill] = useState(!!(fromQuote || editing || openError));
+  // A new bill stays in this tab when another section or screen is opened (lib/draft.ts). A quotation or a saved bill does not.
+  const keepDraft = inBrowser && !openedBill;
+  const [draft] = useState(() => {
+    const d = keepDraft ? readDraft<ScreenProduct>(sessionStorage, userId, openedSection) : null;
+    if (!d) return null;
+    // Custom items keep their numbers (-1, -2 …): the next one must not get the same. JSON has no Infinity.
+    lastCustomId = Math.min(lastCustomId, ...d.products.map((p) => p.id));
+    return { ...d, products: d.products.map((p) => (p.custom ? { ...p, qty: Infinity } : p)) };
+  });
+  const [waiting] = useState(() => (inBrowser ? draftCounts(sessionStorage, userId) : null));
   const paint = section === "paint";
   const tr = useT();
   const shop = useShop();
@@ -85,7 +105,7 @@ export default function PosClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [opened] = useState(() => openLines(editing?.lines ?? fromQuote?.lines ?? []));
-  const [lines, setLines] = useState<Line[]>(opened.lines);
+  const [lines, setLines] = useState<Line[]>(draft?.lines ?? opened.lines);
   const [customForm, setCustomForm] = useState<string | null>(null); // open: the name it starts with
   // The Owner approves this one bill with their password (a Cashier went beyond the limit in Settings).
   const [approval, setApproval] = useState<string | null>(null);
@@ -98,11 +118,14 @@ export default function PosClient({
   const [quoteNote, setQuoteNote] = useState("");
   const [quoteDone, setQuoteDone] = useState<{ id: number; quoteNo: string; total: number } | null>(null);
   const [customers, setCustomers] = useState(initialCustomers);
-  const [customerId, setCustomerId] = useState<number | null>(editing ? editing.customerId : fromQuote?.customerId ?? null);
+  const [customerId, setCustomerId] = useState<number | null>(() => {
+    const id = editing ? editing.customerId : fromQuote?.customerId ?? draft?.customerId ?? null;
+    return draft && !initialCustomers.some((c) => c.id === id) ? null : id;
+  });
   const [customerQuery, setCustomerQuery] = useState("");
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const initialDiscount = editing?.discount ?? fromQuote?.discount ?? 0;
-  const [discount, setDiscount] = useState(initialDiscount ? String(initialDiscount / 100) : "");
+  const [discount, setDiscount] = useState(initialDiscount ? String(initialDiscount / 100) : draft?.discount ?? "");
   // Editing a bill starts with the money the customer already gave on it.
   const editPaid = editing?.payments.reduce((a, p) => a + p.amount, 0) ?? 0;
   const editTotal = editing ? editing.lines.reduce((a, l) => a + lineTotal(l.price, l.qty), 0) - editing.discount : 0;
@@ -111,21 +134,22 @@ export default function PosClient({
     ? [{ method: editing.payments[0].method, amount: "" }]
     : editing?.payments.length
     ? editing.payments.map((p) => ({ method: p.method, amount: String(p.amount / 100) }))
-    : editing ? [{ method: "cash", amount: "0" }] : [{ method: "cash", amount: "" }]);
+    : editing ? [{ method: "cash", amount: "0" }] : draft ? draft.pays as PayRow[] : [{ method: "cash", amount: "" }]);
   // Owner's request (15 Dec 2026): pick how the customer paid — full, part now (rest goes to the khata), or all udhaar.
   const [payMode, setPayMode] = useState<"full" | "partial" | "credit">(() =>
-    !editing ? "full" : editPaid === 0 ? "credit" : editPaid < editTotal ? "partial" : "full");
+    !editing ? draft?.payMode ?? "full" : editPaid === 0 ? "credit" : editPaid < editTotal ? "partial" : "full");
   const [editReason, setEditReason] = useState("");
   const paidInputRef = useRef<HTMLInputElement>(null);
   // Udhaar pay-back days: any number the owner chooses (1-365), with quick buttons.
-  const [dueDaysText, setDueDaysText] = useState(String(editing?.dueDays ?? 15));
+  const [dueDaysText, setDueDaysText] = useState(draft?.dueDays ?? String(editing?.dueDays ?? 15));
   const dueDays = Number(dueDaysText);
   const dueDaysOk = Number.isInteger(dueDays) && dueDays >= 1 && dueDays <= 365;
   const [error, setError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
   const [negReason, setNegReason] = useState("");
   const [done, setDone] = useState<DoneBill | null>(null);
-  const [txnId, setTxnId] = useState(newTxnId);
+  const [txnId, setTxnId] = useState(() => draft?.txnId ?? newTxnId());
+  const [tried, setTried] = useState(!!draft?.txnId); // saving this bill was tried
   const [pending, startTransition] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
   const customerBoxRef = useRef<HTMLDivElement>(null);
@@ -139,7 +163,7 @@ export default function PosClient({
 
   // Products are searched on the server (up to 10,000 in the shop). The screen keeps every product it has
   // been sent (search results, bill lines) so bill lines, prices and the profit panel work as before.
-  const [byId, setById] = useState(() => new Map<number, ScreenProduct>([...browse.items, ...onBill, ...opened.customs].map((p) => [p.id, p])));
+  const [byId, setById] = useState(() => new Map<number, ScreenProduct>([...(draft?.products ?? []), ...browse.items, ...onBill, ...opened.customs].map((p) => [p.id, p])));
   const remember = (list: ScreenProduct[]) => {
     if (!list.length) return;
     setById((m) => { const n = new Map(m); for (const p of list) n.set(p.id, p); return n; });
@@ -223,6 +247,24 @@ export default function PosClient({
     } catch { /* offline: the numbers are refreshed after the next bill */ }
   }
 
+  const finished = !!(done || quoteDone);
+  useEffect(() => {
+    if (!keepDraft) return;
+    if (finished) return clearDraft(sessionStorage, userId, section);
+    writeDraft<ScreenProduct>(sessionStorage, userId, section, {
+      lines, products: lines.map((l) => ({ ...byId.get(l.productId)!, photo: null })), discount, customerId, pays, payMode, dueDays: dueDaysText,
+      ...(tried ? { txnId } : {}),
+    });
+  }, [keepDraft, finished, userId, section, lines, byId, discount, customerId, pays, payMode, dueDaysText, tried, txnId]);
+  /** Also when the answer comes after this screen was left. */
+  const forgetDraft = () => { if (keepDraft) clearDraft(sessionStorage, userId, section); };
+  // A bill that comes back: its products with today's stock and price.
+  useEffect(() => {
+    const ids = draft?.lines.map((l) => l.productId).filter((id) => id > 0) ?? [];
+    if (!ids.length) return;
+    posProductsByIdsAction(openedSection, ids).then((r) => { if (r.ok) remember(r.data); }, () => { /* offline: as they were */ });
+  }, [draft, openedSection]);
+
   // Suggestions shown right under the search box while typing (arrow keys + Enter, or click).
   const suggestions = query.trim() ? results.slice(0, 8) : [];
   const [hi, setHi] = useState(0);
@@ -253,8 +295,10 @@ export default function PosClient({
   const listRef = useRef<HTMLDivElement>(null);
   const [lastAdded, setLastAdded] = useState<{ id: number } | null>(null);
   useEffect(() => {
-    const box = listRef.current;
-    const row = lastAdded && box?.querySelector<HTMLElement>(`[data-line="${lastAdded.id}"]`);
+    const list = listRef.current;
+    const row = lastAdded && list?.querySelector<HTMLElement>(`[data-line="${lastAdded.id}"]`);
+    // On a low screen the items scroll together with the payment.
+    const box = list && getComputedStyle(list).overflowY === "auto" ? list : list?.parentElement;
     if (!box || !row) return;
     const b = box.getBoundingClientRect(), l = row.getBoundingClientRect();
     if (l.bottom > b.bottom) box.scrollTop += l.bottom - b.bottom;
@@ -373,7 +417,7 @@ export default function PosClient({
     if (done && !done.offline) void refreshStock(lines.map((l) => l.productId).filter((id) => id > 0));
     setHoldOpen(false); setHoldLabel(""); setHeldOpen(false); setCustomForm(null); setApproval(null); setOwnerPw("");
     setLines([]); setCustomerId(null); setCustomerQuery(""); setDiscount(""); setPays([{ method: "cash", amount: "" }]); setPayMode("full");
-    setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setNegReason(""); setDone(null); setTxnId(newTxnId()); setQuery(""); setNotice(null);
+    setDueDaysText("15"); setFlashCustomer(false); setError(null); setStockWarning(null); setNegReason(""); setDone(null); setTxnId(newTxnId()); setTried(false); setQuery(""); setNotice(null);
     setQuotationId(null); setQuoteOpen(false); setQuoteDone(null); setQuoteName(""); setQuotePhone(""); setQuoteNote("");
     if (openedBill) router.replace(saleHref(section));
     setTimeout(() => searchRef.current?.focus(), 0);
@@ -392,6 +436,7 @@ export default function PosClient({
       });
       const r = await holdBillAction({ label: holdLabel, data: { lines: heldLines, discount, customerId, section } });
       if (!r.ok) return setError(r.error);
+      forgetDraft();
       reset();
       setNotice(tr("heldSaved"));
       router.refresh();
@@ -411,6 +456,7 @@ export default function PosClient({
         items: itemsForServer(),
       });
       if (!r.ok) return setError(r.error);
+      forgetDraft();
       setQuoteDone(r.data);
     });
   }
@@ -498,6 +544,7 @@ export default function PosClient({
       for (const l of lines) if (l.productId > 0) prices[String(l.productId)] = linePrice(l);
       const tempNo = tempBillNo();
       enqueue({ input: { ...input, allowNegativeStock: false, offline: { createdAt: new Date().toISOString(), prices } }, tempNo, total });
+      forgetDraft();
       setDone({ saleId: null, billNo: tempNo, change, credit, total, offline: true, ...share(tempNo) });
     };
     if (editing) {
@@ -511,9 +558,11 @@ export default function PosClient({
       });
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) return saveOffline();
+    setTried(true);
     startTransition(async () => {
       try {
         const r = await completeSaleAction(input, ownerPw || undefined);
+        if (r.ok) forgetDraft();
         if (r.ok) setDone({ saleId: r.data.saleId, billNo: r.data.billNo, change: r.data.change, credit: r.data.credit, total: r.data.total, ...share(r.data.billNo) });
         else failed(r);
       } catch (e) {
@@ -560,16 +609,19 @@ export default function PosClient({
     keeps its total and "Complete Sale" in sight, however long the bill is. On a phone everything is one long page. */}
     <div className="grid gap-4 lg:-my-4 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_420px]">
       {/* Product finder */}
-      <section className="flex min-w-0 flex-col gap-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[34rem]">
+      <section className="flex min-w-0 flex-col gap-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[26rem]">
         <h1 className="sr-only">{tr("saleTitle")} · {tr(SECTION_META[section].label)}</h1>
         {/* Three separate bills (Hardware & Sanitary, Electric, Paints), each with its own colour and products. */}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <nav className="seg">
-            {SECTIONS.map((s) => (
-              <Link key={s} href={saleHref(s)} className="seg-item" data-active={s === section}>
+            {SECTIONS.map((s) => {
+              const n = s === section ? lines.length : waiting?.[s] ?? 0;
+              return <Link key={s} href={saleHref(s)} className="seg-item !px-2.5 2xl:!px-3.5" data-active={s === section}>
                 <Icon name={SECTION_META[s].icon} className={`size-4 ${SECTION_META[s].accent}`} />{tr(SECTION_META[s].label)}
-              </Link>
-            ))}
+                {/* Items waiting in that section's bill. */}
+                {n > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-xs font-bold leading-5 text-white" aria-label={tr("heldItems", { n })}>{n}</span>}
+              </Link>;
+            })}
           </nav>
           <Link href={`/bills?section=${section}`} className="link text-sm">{tr("oldBills")}</Link>
         </div>
@@ -672,7 +724,7 @@ export default function PosClient({
       )}
 
       {/* Current bill: name and customer on top, items in the middle (they scroll), payment, then the total. */}
-      <section id="bill" className="mb-16 flex scroll-mt-16 flex-col rounded-xl border border-slate-200/80 bg-white shadow-card lg:mb-0 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[34rem]">
+      <section id="bill" className="mb-16 flex scroll-mt-16 flex-col rounded-xl border border-slate-200/80 bg-white shadow-card lg:mb-0 lg:h-[calc(100dvh-1.5rem)] lg:min-h-[26rem]">
         <div className="shrink-0 space-y-2 border-b border-slate-200 px-4 pb-2.5 pt-2.5">
           <div className="flex items-center gap-1.5">
             <h2 className="me-auto text-[1.05rem] font-bold">{tr("bill")} <span className="font-medium text-slate-500">· {lines.length}</span></h2>
@@ -757,7 +809,9 @@ export default function PosClient({
         </div>
         </div>
 
-        <div ref={listRef} className="px-4 lg:min-h-[8.5rem] lg:flex-1 lg:overflow-y-auto">
+        {/* On a low screen (a small laptop, or Windows zoom) the items and the payment scroll as one, not as two tiny boxes. */}
+        <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:short:block lg:short:overflow-y-auto">
+        <div ref={listRef} className="px-4 lg:min-h-[8.5rem] lg:flex-1 lg:overflow-y-auto lg:short:min-h-0 lg:short:overflow-visible">
           {(notice || editing || (quotationId && fromQuote)) && <div className="space-y-2 pt-2.5">
         {notice && <div className="rounded-lg bg-green-50 border border-green-200 p-2 text-sm text-green-800">{notice}</div>}
         {editing && (
@@ -824,7 +878,7 @@ export default function PosClient({
           </ul>
         </div>
 
-        <div className="space-y-2.5 border-t border-slate-200 px-4 py-2.5 lg:min-h-0 lg:overflow-y-auto">
+        <div className="space-y-2.5 border-t border-slate-200 px-4 py-2.5 lg:min-h-0 lg:overflow-y-auto lg:short:overflow-visible">
         {lines.length > 0 && quoteOpen && (
           <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3 space-y-2.5">
             <div className="flex items-center gap-1.5 font-semibold text-brand-900"><Icon name="quote" className="size-4" />{tr("makeQuote")}</div>
@@ -862,14 +916,6 @@ export default function PosClient({
           </div>
 
           {overLimit && <div className="text-xs font-medium text-amber-800">{tr("overDiscountLimit", { n: discountLimit! })}</div>}
-
-          {/* Profit: one line, details on click. Helps decide the discount. Never printed on the receipt. */}
-          {showProfit && lines.length > 0 && (
-            <ProfitPanel
-              lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: Math.max(0, linePrice(l)), cost: p.cost ?? 0, qty: l.qty }; })}
-              discount={discountPaisa}
-            />
-          )}
 
           {/* Payment: full / part now (rest to khata) / all udhaar */}
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr("payHow")}>
@@ -947,6 +993,18 @@ export default function PosClient({
             </div>
           )}
         </div>
+
+        </div>
+
+        {/* Profit: one line, always in sight, details on click. Helps decide the discount. Never printed on the receipt. */}
+        {showProfit && inBrowser && (
+          <div className="shrink-0 border-t border-slate-200 px-4 py-1.5">
+            <ProfitPanel
+              lines={lines.map((l) => { const p = byId.get(l.productId)!; return { price: Math.max(0, linePrice(l)), cost: p.cost ?? 0, qty: l.qty }; })}
+              discount={discountPaisa}
+            />
+          </div>
+        )}
 
         {/* Always in sight: problems to fix, the total and "Complete Sale". */}
         <div className="shrink-0 space-y-2.5 rounded-b-xl bg-slate-900 px-4 pb-3.5 pt-2.5 text-white lg:sticky lg:bottom-0">

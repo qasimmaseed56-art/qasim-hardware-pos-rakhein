@@ -42,6 +42,7 @@ export default async function SalePage({ searchParams }: PageProps<"/sale">) {
       // By what was opened, not by what was found: saving the bill of a quotation closes the quotation, and the
       // "Bill saved" screen (change to give, print) must stay.
       key={sp.quote ? `quote-${sp.quote}` : sp.edit ? `edit-${sp.edit}` : section}
+      userId={user.id}
       openError={quoteError && translateMessage(quoteError, user.language)}
       fromQuote={fromQuote}
       editing={editing}
